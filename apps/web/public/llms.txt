@@ -1,0 +1,55 @@
+# Own Your Post
+
+> Own Your Post schedules and publishes social media posts for people who run more than one small business or product, from one calendar, and checks posts after they publish wherever the platform lets it. Agents can read a business's accounts and posts and save posts through an MCP server or a REST API. Nothing an agent saves is published until a person approves it in Own Your Post.
+
+The hosted version runs at https://ownyourpost.io. The same app is open source under AGPL-3.0 for anyone who wants to run it themselves.
+
+## Connect an agent
+
+- MCP server: `https://ownyourpost.io/mcp`. Streamable HTTP, MCP revision 2025-06-18, plain JSON answers, POST only.
+- Sign in with OAuth: apps that support MCP sign-in (for example Claude's connectors) are sent to Own Your Post, where the person picks one business and either read only or read and write. To change the business or the access later, revoke the connected app in Own Your Post under Settings, API and webhooks, then connect again. Discovery file: `https://ownyourpost.io/.well-known/oauth-protected-resource/mcp`.
+- Or paste a key: an owner or admin makes one in Own Your Post under Settings, API and webhooks (only the owner, where the business asks its owner to approve posts), then sends `Authorization: Bearer sst_...` on every call. A key belongs to one business and is read only or read and write.
+- Claude Code with OAuth: `claude mcp add --transport http own-your-post https://ownyourpost.io/mcp`, then sign in from `/mcp`.
+- Claude Code with a key: `claude mcp add --transport http own-your-post https://ownyourpost.io/mcp --header "Authorization: Bearer sst_..."`
+
+## MCP tools
+
+- `list_accounts` (read): the business's accounts with `id`, `platform`, `handle`, `name`, `postedBy` (`sentstamp` means Own Your Post posts it; `by_hand` means the owner gets a reminder and posts it) and `needsReconnect`. Call this first.
+- `list_posts` (read, `from`, `to`): posts in a window. Default 7 days back to 30 days ahead, at most 93 days and 200 posts; `truncated` says when more were left out.
+- `get_post` (read, `postId`): one post with its status and, per account, its status, live link where there is one, and any problem.
+- `create_post` (write, `caption`, `accounts`, `scheduledAt`, `media`): with `scheduledAt` null or left out it saves a draft, which a person later opens in Own Your Post and gives a time. With a time (ISO 8601 with a zone) it waits for a person to approve it. Each account can carry its own caption.
+- `cancel_post` (write, `postId`): cancels whatever is still waiting on a post. Anything already published stays up. It is refused while any part is going out or its result is not known yet, and, where the business asks its owner to approve posts, while a part is approved or scheduled.
+
+Photos are uploaded through the REST API (`POST /api/v1/media`) with a key for the same business, which returns a media id for `create_post`.
+
+## Rules an agent cannot get around
+
+- Nothing is published without a person. A post with a time always waits for approval in Own Your Post.
+- No key or connected app can approve a post, delete a post, disconnect an account, agree to TikTok's terms, confirm child consent for a photo, or change billing.
+- Each business can block platforms. Own Your Post checks captions and photos against each platform's rules and lists what to fix. Saving a post does not prove every video meets a platform's limits.
+- Limits: 120 calls a minute per key, 30 of them changes.
+
+## Errors
+
+The REST API refuses with JSON: `{"error": {"code": "...", "message": "..."}}`. Over MCP, a refused tool call (a bad field, a rule, a read-only connection) comes back as a tool result with `isError: true` carrying the same body, so read the message, fix the request and try again. A malformed MCP message gets a JSON-RPC error. Common codes: `read_only`, `invalid_post` (with a `problems` list; an agent cannot post to an automatic TikTok account, which is refused this way or with `tiktok_needs_person`), `unknown_account`, `unknown_photo`, `platform_blocked`, `time_in_past`, `empty_caption`, `child_consent_needed`, `tiktok_needs_person`.
+
+A missing, wrong, revoked or expired key or token, the rate limit and server faults are HTTP errors instead: 401 (sign in again or ask the owner for a key), 429 (wait the `Retry-After` seconds) and 5xx. After a 5xx on `create_post`, check `list_posts` before trying again: the post may have been saved.
+
+## REST API
+
+All under `https://ownyourpost.io/api/v1/`, same key, same rules. Sign-in tokens from OAuth work on the MCP server only; the REST API takes keys.
+
+- `GET /accounts`
+- `GET /posts?from=&to=`
+- `GET /posts/{id}`
+- `POST /posts` with `{"caption": "...", "scheduledAt": null, "accounts": [{"id": "...", "caption": "optional"}], "media": ["media id"]}`. For a timed post, `scheduledAt` is a future time such as `"2027-01-15T09:00:00-05:00"`.
+- `POST /posts/{id}/cancel`
+- `POST /media?alt=...` with one JPEG or PNG as the body, up to 4,000,000 bytes. `alt` is the photo's description.
+
+Signed webhooks report `post.published`, `post.failed`, `post.needs_approval` and `account.needs_reconnect`.
+
+## Docs
+
+- [API, MCP server and webhooks](https://github.com/mack-levine/ownyourpost-app/blob/main/docs/api.md): the full reference.
+- [Agent skill](https://github.com/mack-levine/ownyourpost-app/tree/main/skills/own-your-post): a ready-made workflow for drafting posts with Own Your Post.
+- [Source code](https://github.com/mack-levine/ownyourpost-app): AGPL-3.0.
