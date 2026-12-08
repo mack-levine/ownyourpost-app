@@ -654,7 +654,7 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
 .step-n { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: var(--accent); color: var(--accent-ink); }
 .site-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .site-grid article > svg { color: var(--accent); }
-.site-platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.site-platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .site-platforms > div { padding: 22px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
 .site-platforms h3 { font: 800 21px/1.2 var(--font); letter-spacing: -0.025em; margin: 0; }
 .site-platforms p { margin: 0; }
