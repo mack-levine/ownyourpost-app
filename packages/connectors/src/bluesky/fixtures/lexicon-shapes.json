@@ -1,0 +1,21 @@
+{
+  "_source": "Shapes written from the lexicons on 2026-10-30, not recorded from a live server. scripts/verify-bluesky.ts writes real, sanitized responses to fixtures/recorded/, and shapes.test.ts checks every recorded response has these keys.",
+  "createSession": {
+    "accessJwt": "<jwt>",
+    "refreshJwt": "<jwt>",
+    "handle": "example.bsky.social",
+    "did": "did:plc:example",
+    "didDoc": { "@context": ["https://www.w3.org/ns/did/v1"], "id": "did:plc:example", "alsoKnownAs": ["at://example.bsky.social"], "service": [] },
+    "active": true
+  },
+  "createRecord": {
+    "uri": "at://did:plc:example/app.bsky.feed.post/3l000000000000",
+    "cid": "bafyreiexample",
+    "commit": { "cid": "bafyreicommit", "rev": "3l000000000000" },
+    "validationStatus": "valid"
+  },
+  "blob": { "$type": "blob", "ref": { "$link": "bafkreiexample" }, "mimeType": "image/jpeg", "size": 1000 },
+  "getRecord": { "uri": "at://did:plc:example/app.bsky.feed.post/3l000000000000", "cid": "bafyreiexample", "value": { "$type": "app.bsky.feed.post", "text": "", "createdAt": "2026-10-30T00:00:00.000Z" } },
+  "postView": { "uri": "", "cid": "bafyreiexample", "author": { "did": "did:plc:example", "handle": "example.bsky.social" }, "record": {}, "indexedAt": "2026-10-30T00:00:00.000Z", "likeCount": 3, "repostCount": 1, "replyCount": 2, "quoteCount": 1, "bookmarkCount": 4 },
+  "profileView": { "did": "did:plc:example", "handle": "example.bsky.social", "followersCount": 42, "followsCount": 10, "postsCount": 5 }
+}

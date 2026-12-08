@@ -1,0 +1,10 @@
+{
+  "name": "@sentstamp/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": { "typecheck": "tsc -p tsconfig.json" }
+}

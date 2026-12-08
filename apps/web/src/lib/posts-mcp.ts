@@ -1,0 +1,206 @@
+// The posting MCP server at /mcp: lets an agent (Claude, ChatGPT, Cursor, n8n and the like) read a business's
+// accounts and posts and save posts, with the same key, limits and rules as the public API (docs/api.md).
+// Every tool is a call to the public API's own handler, so nothing here can do more than the API can:
+// a post with a time waits for a person to approve it, and a post with no time is a draft.
+import { authenticate, cancelPost, createPost, getPost, listAccounts, listPosts, readCapped, type ApiDeps } from './api-v1';
+
+interface Tool {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint: boolean };
+}
+
+const obj = (properties: Record<string, unknown>, required: string[] = []): Record<string, unknown> =>
+  ({ type: 'object', properties, required, additionalProperties: false });
+const postId = { type: 'string', description: 'The post id that create_post or list_posts returned.' };
+const READ = { readOnlyHint: true, openWorldHint: false } as const;
+
+export const POSTS_TOOLS: readonly Tool[] = [
+  {
+    name: 'list_accounts',
+    title: 'List connected accounts',
+    description: 'List the social media accounts connected to this business in Own Your Post: id, platform, handle, and whether Own Your Post posts to it or the owner posts it by hand. Use the ids in create_post.',
+    inputSchema: obj({}),
+    annotations: READ,
+  },
+  {
+    name: 'list_posts',
+    title: 'List posts',
+    description: 'List this business\'s posts between two times, for a calendar view or to see what went out. Defaults to the last 7 days through the next 30. Each post has its status and, once live, a link per account.',
+    inputSchema: obj({
+      from: { type: 'string', description: 'ISO 8601 time with a zone, like 2026-12-01T00:00:00-05:00.' },
+      to: { type: 'string', description: 'ISO 8601 time with a zone.' },
+    }),
+    annotations: READ,
+  },
+  {
+    name: 'get_post',
+    title: 'Get one post',
+    description: 'Read one post: caption, time, media, and per account its status, the live link once published, and any problem.',
+    inputSchema: obj({ postId }, ['postId']),
+    annotations: READ,
+  },
+  {
+    name: 'create_post',
+    title: 'Save a post for approval',
+    description: 'Save a post to one or more of this business\'s accounts. With no scheduledAt it is a draft. With a time it waits for the owner to approve it in Own Your Post. Nothing is published until a person approves it. The caption is checked against each platform\'s rules, and any problems come back listed so you can fix them.',
+    inputSchema: obj({
+      caption: { type: 'string', description: 'The words of the post, up to 10,000 characters.' },
+      accounts: {
+        type: 'array', minItems: 1, maxItems: 20, description: 'Accounts from list_accounts.',
+        items: obj({ id: { type: 'string' }, caption: { type: 'string', description: 'Different words for this account only. Optional.' } }, ['id']),
+      },
+      scheduledAt: { type: ['string', 'null'], description: 'ISO 8601 time with a zone, like 2026-12-08T09:00:00-05:00, or null for a draft.' },
+      media: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Media ids from the API\'s POST /media. Optional.' },
+    }, ['caption', 'accounts']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'cancel_post',
+    title: 'Cancel a post',
+    description: 'Cancel what is still waiting on a post: a draft, an approval, a scheduled time or a reminder. Anything already published stays up.',
+    inputSchema: obj({ postId }, ['postId']),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+];
+
+
+// Only the revision this server speaks: plain JSON answers over POST, no batches, no server-sent stream.
+// A client that asks for another revision is offered this one and decides whether to go on.
+const PROTOCOLS = ['2025-06-18'];
+const MAX_MESSAGE_BYTES = 300 * 1024;
+const HEADERS = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' };
+const WRITE_TOOLS = new Set(['create_post', 'cancel_post']);
+
+const rpcResult = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id: id ?? null, result });
+const rpcError = (id: unknown, message: string, code = -32000) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+const reply = (body: unknown, status = 200, extra: Record<string, string> = {}) => Response.json(body, { status, headers: { ...HEADERS, ...extra } });
+
+/** Where an app finds out how to sign a person in (RFC 9728), named on every 401 as MCP's authorization rules ask. */
+export const resourceMetadataUrl = (requestUrl: string) => new URL('/.well-known/oauth-protected-resource/mcp', requestUrl).toString();
+
+/** The API's answer as an MCP answer. A refused key, the rate limit or a server fault stays an HTTP error; anything else is the tool's result. */
+async function fromApi(id: unknown, res: Response, requestUrl: string): Promise<Response> {
+  const body = await res.json().catch(() => null) as { error?: { message?: string } } | null;
+  if (res.status === 401 || res.status === 429 || res.status >= 500) {
+    const retry = res.headers.get('retry-after');
+    const extra: Record<string, string> = retry ? { 'retry-after': retry } : {};
+    if (res.status === 401) extra['www-authenticate'] = `Bearer resource_metadata="${resourceMetadataUrl(requestUrl)}"`;
+    return reply(rpcError(id, body?.error?.message ?? 'The key could not be checked.'), res.status, extra);
+  }
+  const failed = res.status >= 400;
+  const payload = body ?? (failed ? { error: { message: 'The call failed. Try again.' } } : {});
+  return reply(rpcResult(id, {
+    content: [{ type: 'text', text: JSON.stringify(payload) }],
+    structuredContent: payload,
+    isError: failed,
+  }));
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A refusal shaped like the API's, for arguments that do not match a tool's schema. */
+const badArgs = (message: string) => Response.json({ error: { code: 'bad_arguments', message } }, { status: 400 });
+
+/** Arguments the tool's schema does not allow are refused, so a misspelled field never turns into a silent default. */
+function checkArgs(tool: Tool, args: Record<string, unknown>): Response | null {
+  const allowed = Object.keys((tool.inputSchema.properties ?? {}) as Record<string, unknown>);
+  const extra = Object.keys(args).find((k) => !allowed.includes(k));
+  if (extra) return badArgs(`${tool.name} has no argument named ${extra}. It takes: ${allowed.join(', ') || 'nothing'}.`);
+  for (const field of ['from', 'to', 'postId', 'caption'] as const) {
+    if (args[field] !== undefined && typeof args[field] !== 'string') return badArgs(`${field} must be text.`);
+  }
+  if ((tool.name === 'get_post' || tool.name === 'cancel_post') && !str(args.postId)) return badArgs('postId is required.');
+  if (tool.name === 'create_post' && Array.isArray(args.accounts)) {
+    const odd = args.accounts.find((a) => !isObject(a) || Object.keys(a).some((k) => k !== 'id' && k !== 'caption'));
+    if (odd !== undefined) return badArgs('Each account is {"id": "...", "caption": "optional"}.');
+  }
+  return null;
+}
+
+/** Runs one tool by calling the public API's handler. The key was already checked and counted, so the handler does not count it again. */
+async function callTool(request: Request, deps: ApiDeps, name: string, args: Record<string, unknown>): Promise<Response> {
+  const api = (path: string, init: RequestInit = {}) => new Request(new URL(`/api/v1${path}`, request.url), {
+    ...init, headers: { ...(init.body ? { 'content-type': 'application/json' } : {}) },
+  });
+  switch (name) {
+    case 'list_accounts':
+      return listAccounts(api('/accounts'), deps);
+    case 'list_posts': {
+      const q = new URLSearchParams();
+      if (str(args.from)) q.set('from', str(args.from));
+      if (str(args.to)) q.set('to', str(args.to));
+      return listPosts(api(`/posts${q.size ? `?${q}` : ''}`), deps);
+    }
+    case 'get_post':
+      return getPost(api('/posts/x'), deps, str(args.postId));
+    case 'create_post': {
+      const body = { caption: args.caption, accounts: args.accounts, scheduledAt: args.scheduledAt ?? null, ...(args.media !== undefined ? { media: args.media } : {}) };
+      return createPost(api('/posts', { method: 'POST', body: JSON.stringify(body) }), deps);
+    }
+    case 'cancel_post':
+      return cancelPost(api('/posts/x/cancel', { method: 'POST' }), deps, str(args.postId));
+    default:
+      return badArgs(`There is no tool named ${name}.`);
+  }
+}
+
+/** One JSON-RPC message over HTTP POST (MCP's Streamable HTTP transport, plain JSON answers). */
+export async function handlePostsMcp(request: Request, deps: ApiDeps): Promise<Response> {
+  // A web page must not be able to drive this from someone's browser. Agents and servers send no Origin.
+  const origin = request.headers.get('origin');
+  if (origin !== null && origin !== new URL(request.url).origin) return reply(rpcError(null, 'This origin may not call the server.', -32600), 403);
+  const version = request.headers.get('mcp-protocol-version');
+  if (version !== null && !PROTOCOLS.includes(version)) return reply(rpcError(null, `Protocol version ${version || '(empty)'} is not supported. Use ${PROTOCOLS.join(' or ')}.`, -32600), 400);
+
+  // The body is read before the key is checked only to know whether the call writes. Every answer before the
+  // key check is about the message's shape, never about tools, posts or accounts.
+  const raw = await readCapped(request, MAX_MESSAGE_BYTES);
+  if (!raw) return reply(rpcError(null, 'The message is over 300 KB.', -32600), 413);
+  let message: unknown;
+  try { message = JSON.parse(new TextDecoder().decode(raw)); } catch { return reply(rpcError(null, 'The body is not valid JSON.', -32700), 400); }
+  if (Array.isArray(message)) return reply(rpcError(null, 'Send one message at a time.', -32600), 400);
+  if (!isObject(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+    return reply(rpcError(null, 'Expected a JSON-RPC 2.0 message.', -32600), 400);
+  }
+  const method = message.method;
+  const hasId = 'id' in message;
+  const id = message.id;
+  if (hasId && typeof id !== 'string' && !Number.isInteger(id)) return reply(rpcError(null, 'A request id is text or a whole number.', -32600), 400);
+  if (message.params !== undefined && !isObject(message.params)) return reply(rpcError(hasId ? id : null, 'params must be an object.', -32602), 400);
+  const params = (message.params ?? {}) as Record<string, unknown>;
+  const toolName = method === 'tools/call' ? str(params.name) : '';
+
+  // Every message needs a working key, so a stranger learns nothing, not even the tool names.
+  // If the key cannot be checked (the database is down), nothing goes through. A write tool is counted as a write.
+  const key = await authenticate(request, deps, WRITE_TOOLS.has(toolName));
+  if (key instanceof Response) return fromApi(hasId ? id : null, key, request.url);
+  const checked: ApiDeps = { ...deps, verified: key };
+
+  // A notification has no id and gets no answer.
+  if (!hasId) return new Response(null, { status: 202, headers: HEADERS });
+
+  if (method === 'initialize') {
+    const asked = str(params.protocolVersion);
+    return reply(rpcResult(id, {
+      protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
+      capabilities: { tools: {} },
+      serverInfo: { name: 'own-your-post', title: 'Own Your Post', version: '1.0.0' },
+      instructions: 'Own Your Post schedules social media posts for small businesses. Call list_accounts first. Posts you save wait for the owner to approve them; nothing is published without a person.',
+    }));
+  }
+  if (method === 'ping') return reply(rpcResult(id, {}));
+  if (method === 'tools/list') return reply(rpcResult(id, { tools: POSTS_TOOLS }));
+  if (method === 'tools/call') {
+    const tool = POSTS_TOOLS.find((t) => t.name === toolName);
+    if (!tool) return reply(rpcError(id, `There is no tool named ${toolName}.`, -32602));
+    if (params.arguments !== undefined && !isObject(params.arguments)) return fromApi(id, badArgs('arguments must be an object.'), request.url);
+    const args = (params.arguments ?? {}) as Record<string, unknown>;
+    const refused = checkArgs(tool, args);
+    return fromApi(id, refused ?? await callTool(request, checked, toolName, args), request.url);
+  }
+  return reply(rpcError(id, `Unsupported method ${method}`, -32601));
+}

@@ -1,0 +1,252 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Icon } from '@/app/ui/icons';
+import { Pf, platformLabel } from '@/app/ui/platform';
+import { requireWorkspaceAction } from '@/lib/auth';
+import { dayKey, addDays, dayTitle } from '@/lib/calendar';
+import { can } from '@/lib/permissions';
+import { RESULT_LABELS, RESULT_METRICS, delayText, engagement, hasReactions, summarize } from '@/lib/results';
+import { RANGES, loadSent, rangeOf, type SentRow } from '@/lib/results-data';
+import { formatInZone } from '@/lib/status';
+import { refreshBluesky } from './actions';
+
+export const metadata: Metadata = { title: 'Results' };
+
+const COLORS: Record<string, string> = {
+  x: '#3b3b44', threads: '#6b6b76', tiktok: '#fe2c55', bluesky: '#1185fe', facebook_page: '#0b4fb3', linkedin: '#0a66c2',
+  instagram: '#dc2743', youtube: '#e62117', pinterest: '#c8232c', google_business: '#34a853',
+};
+/** Posts Own Your Post sent itself: the Bluesky button leaves them to the automatic reads (results/actions.ts). */
+const READ_ITSELF = new Set(['read_back', 'accepted_only']);
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const NOTICES: Record<string, (n: string) => { kind: 'ok' | 'bad'; text: string }> = {
+  bluesky_read: (n) => ({ kind: 'ok', text: `Read the numbers for ${n === '1' ? '1 Bluesky post' : `${n} Bluesky posts`}.` }),
+  bluesky_none: () => ({ kind: 'bad', text: 'No hand-posted Bluesky posts went out in this range. Own Your Post reads the ones it sent by itself.' }),
+  bluesky_no_links: () => ({ kind: 'bad', text: 'None of the Bluesky posts in this range has a link to the live post, so there was nothing to read. Paste the link when you mark a post as posted.' }),
+  bluesky_down: () => ({ kind: 'bad', text: 'We could not reach Bluesky just now. Nothing changed. Try again in a minute.' }),
+  bluesky_not_saved: () => ({ kind: 'bad', text: 'Bluesky gave the numbers, but we could not save them. Nothing changed. Try again in a minute.' }),
+};
+const percent = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : 'n/a');
+const num = (n: number | undefined) => (n === undefined ? '' : n.toLocaleString('en-US'));
+
+// What went out, whether it went out on time and with proof, and how it did, for one business.
+export default async function ResultsPage({ params, searchParams }: PageProps<'/w/[workspaceId]/results'>) {
+  const { workspaceId } = await params;
+  const sp = await searchParams;
+  const days = rangeOf(sp.days);
+  const n = typeof sp.notice === 'string' ? NOTICES[sp.notice]?.(typeof sp.n === 'string' ? sp.n : '0') : undefined;
+  const { workspace, role } = await requireWorkspaceAction(workspaceId, 'workspace.read');
+  const tz = workspace.timezone;
+  const { sent, results, error, cutShort } = await loadSent(workspaceId, days);
+  const all = summarize(sent, results);
+  const base = `/w/${workspaceId}`;
+
+  // Posts per day, stacked by platform.
+  const today = dayKey(new Date(), tz);
+  const dayKeys = Array.from({ length: days }, (_, i) => addDays(today, i - days + 1));
+  const perDay = new Map<string, Map<string, number>>(dayKeys.map((k) => [k, new Map()]));
+  for (const s of sent) {
+    const d = perDay.get(dayKey(s.published_at, tz));
+    if (d) d.set(s.platform, (d.get(s.platform) ?? 0) + 1);
+  }
+  const peak = Math.max(1, ...[...perDay.values()].map((m) => [...m.values()].reduce((a, b) => a + b, 0)));
+  const platforms = [...new Set(sent.map((s) => s.platform))].sort();
+
+  const group = (key: (s: SentRow) => string | null) => {
+    const m = new Map<string, SentRow[]>();
+    for (const s of sent) { const k = key(s); if (k) m.set(k, [...(m.get(k) ?? []), s]); }
+    return [...m.entries()].map(([k, rows]) => ({ key: k, ...summarize(rows, results) })).sort((a, b) => b.sent - a.sent);
+  };
+  const byPlatform = group((s) => s.platform);
+  const byLabel = group((s) => s.campaign);
+
+  const scored = sent.flatMap((s) => { const r = results.get(s.id); return r && hasReactions(r.values) ? [{ s, r, score: engagement(r.values) }] : []; }).sort((a, b) => b.score - a.score);
+  const missing = sent.filter((s) => !results.has(s.id));
+  const shownMetrics = RESULT_METRICS.filter((m) => all.totals[m] !== undefined);
+
+  // When posts went out: weekday by hour, in the business's time zone.
+  const heat = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
+  for (const s of sent) {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(s.published_at));
+    const wd = DOW.indexOf(parts.find((p) => p.type === 'weekday')?.value ?? '');
+    const hr = Number(parts.find((p) => p.type === 'hour')?.value ?? -1);
+    if (wd >= 0 && hr >= 0 && hr < 24) heat[wd]![hr]!++;
+  }
+  const hottest = Math.max(1, ...heat.flat());
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Results</h1>
+          <p className="sub">What went out in the last {days} days, and how it did</p>
+        </div>
+        <div className="row">
+          <nav className="seg" aria-label="Time range">
+            {RANGES.map((d) => <Link key={d} href={`${base}/results?days=${d}`} aria-current={d === days ? 'true' : undefined}>{d} days</Link>)}
+          </nav>
+          {can(role, 'post.draft') && (cutShort || sent.some((s) => s.platform === 'bluesky' && !READ_ITSELF.has(s.confirmation ?? ''))) && (
+            <form action={refreshBluesky.bind(null, workspaceId)}>
+              <input type="hidden" name="days" value={days} />
+              <button type="submit" className="secondary"><Pf platform="bluesky" /> Read Bluesky numbers</button>
+            </form>
+          )}
+          <a className="button secondary" href={`${base}/results/export?days=${days}`}><Icon name="download" /> Spreadsheet</a>
+        </div>
+      </div>
+      {n && <p className={`notice ${n.kind}`} role="status">{n.text}</p>}
+      {error && <p className="notice bad" role="alert">We could not load all of the results. What you see may be incomplete. Refresh to try again.</p>}
+      {cutShort && <p className="notice warn" role="status">This range holds more posts or saved numbers than this page reads. Pick a shorter range for exact figures.</p>}
+
+      {sent.length === 0 ? (
+        <section className="card"><div className="empty">
+          <Icon name="chart" size={28} />
+          <strong>Nothing went out in the last {days} days</strong>
+          <span>Once posts go out, this page shows how many, how punctual, and how they did.</span>
+          {can(role, 'post.draft') && <Link className="button" href={`${base}/posts/new`}><Icon name="plus" /> New post</Link>}
+        </div></section>
+      ) : (
+        <>
+          <div className="tiles">
+            <div className="tile"><span className="n">{all.sent}</span><span className="l">{all.sent === 1 ? 'post went out' : 'posts went out'}</span></div>
+            <div className="tile"><span className="n">{percent(all.withLink, all.sent)}</span><span className="l">have a link as proof</span></div>
+            <div className="tile"><span className="n">{percent(all.onTime, all.timed)}</span><span className="l">went out within 30 min of their time</span></div>
+            <div className="tile"><span className="n">{all.medianDelayMin === null ? 'n/a' : delayText(all.medianDelayMin)}</span><span className="l">typical wait after the scheduled time</span></div>
+          </div>
+
+          <section className="card">
+            <div className="card-head">
+              <h2>Posts per day</h2>
+              <span className="legend">{platforms.map((p) => <span key={p}><i style={{ background: COLORS[p] ?? '#888' }} />{platformLabel(p)}</span>)}</span>
+            </div>
+            <div className="bars" role="img" aria-label={`Posts per day for the last ${days} days. The busiest day had ${peak}.`}>
+              {dayKeys.map((k) => {
+                const m = perDay.get(k)!;
+                const total = [...m.values()].reduce((a, b) => a + b, 0);
+                return (
+                  <div key={k} className="bar" title={`${dayTitle(k, { month: 'short', day: 'numeric' })}: ${total === 1 ? '1 post' : `${total} posts`}`}>
+                    {platforms.map((p) => m.get(p) ? <div key={p} className="seg-v" style={{ height: `${(m.get(p)! / peak) * 100}%`, background: COLORS[p] ?? '#888' }} /> : null)}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="bars-x"><span>{dayTitle(dayKeys[0]!, { month: 'short', day: 'numeric' })}</span><span>Today</span></div>
+          </section>
+
+          <section className="card">
+              <h2>By platform</h2>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th scope="col">Platform</th><th scope="col" className="r">Posted</th><th scope="col" className="r">With link</th><th scope="col" className="r">On time</th>
+                    {shownMetrics.map((m) => <th key={m} scope="col" className="r">{RESULT_LABELS[m]}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {byPlatform.map((p) => (
+                      <tr key={p.key}>
+                        <td><span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><Pf platform={p.key} /> {platformLabel(p.key)}</span></td>
+                        <td className="r num">{p.sent}</td><td className="r num">{percent(p.withLink, p.sent)}</td><td className="r num">{percent(p.onTime, p.timed)}</td>
+                        {shownMetrics.map((m) => (
+                          <td key={m} className="r num">
+                            {num(p.totals[m])}
+                            {p.totals[m] !== undefined && (p.counted[m] ?? 0) < p.withNumbers && <span className="muted"> from {p.counted[m]}</span>}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {all.withNumbers < all.sent && (
+                <p className="muted">Numbers are in for {all.withNumbers} of {all.sent} posts. Totals count only those.</p>
+              )}
+              <p className="muted">“From 3” means only 3 of the posts with numbers had that one. Reach is not added up here: the same people are counted on each post. Open a post to see its reach.</p>
+          </section>
+
+          <div className="grid-2">
+            <section className="card">
+              <h2>By label</h2>
+              {byLabel.length === 0 ? <p className="muted">Give posts a label in the composer (a campaign or a theme) to compare them here.</p> : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th scope="col">Label</th><th scope="col" className="r">Posted</th><th scope="col" className="r">Reactions</th><th scope="col" className="r">Views</th></tr></thead>
+                    <tbody>
+                      {byLabel.map((l) => (
+                        <tr key={l.key}>
+                          <td><span className="chip">{l.key}</span></td><td className="r num">{l.sent}</td>
+                          <td className="r num">{l.withReactions ? engagement(l.totals).toLocaleString('en-US') : ''}{l.withReactions > 0 && l.withReactions < l.withNumbers && <span className="muted"> from {l.withReactions}</span>}</td><td className="r num">{num(l.totals.views)}{l.totals.views !== undefined && (l.counted.views ?? 0) < l.withNumbers && <span className="muted"> from {l.counted.views}</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="muted">Reactions are likes, comments, shares and saves together.</p>
+            </section>
+
+            <section className="card">
+              <h2>Best posts</h2>
+              {scored.length === 0 ? <p className="muted">No numbers yet. Open a post that went out and add its numbers.</p> : (
+                <ul className="list">
+                  {scored.slice(0, 5).map(({ s, r, score }) => (
+                    <li key={s.id}>
+                      <Link href={`${base}/posts/${s.postId}`}>
+                        <span className="post-line">
+                          <Pf platform={s.platform} />
+                          <span className="clip clamp" style={{ flex: '1 1 auto' }}>{s.caption}</span>
+                          <span className="chips">
+                            <span className="chip green"><strong className="num">{score.toLocaleString('en-US')}</strong> reactions</span>
+                            {r.values.views !== undefined && <span className="chip"><span className="num">{r.values.views.toLocaleString('en-US')}</span> views</span>}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          <div className="grid-2">
+            <section className="card">
+              <div className="card-head"><h2>Waiting for numbers</h2><span className="muted">{missing.length} of {sent.length}</span></div>
+              {missing.length === 0 ? <p className="muted">Every post in this range has its numbers.</p> : (
+                <>
+                  <ul className="list">
+                    {missing.slice(0, 5).map((s) => (
+                      <li key={s.id}>
+                        <Link href={`${base}/posts/${s.postId}`}>
+                          <span className="post-line">
+                            <Pf platform={s.platform} />
+                            <span className="clip clamp" style={{ flex: '1 1 auto' }}>{s.caption}</span>
+                            <span className="muted">{formatInZone(s.published_at, tz, { month: 'short', day: 'numeric' })}</span>
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted">Own Your Post reads the numbers by itself for posts it sent to Instagram, Facebook, Threads and Bluesky, from an hour after they go out. Bluesky posts you marked as posted can be read with the button at the top. For the rest, open a post and choose “Add its numbers”.</p>
+                </>
+              )}
+            </section>
+
+            <section className="card">
+            <div className="card-head"><h2>When posts went out</h2><span className="muted">Darker means more posts in that hour</span></div>
+            <div className="heat" role="img" aria-label="Posts by weekday and hour">
+              <span />
+              {Array.from({ length: 24 }, (_, h) => <span key={h} style={{ textAlign: 'center' }}>{h % 6 === 0 ? (h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? `${h}a` : `${h - 12}p`) : ''}</span>)}
+              {heat.map((row, wd) => [
+                <span key={`l${wd}`}>{DOW[wd]}</span>,
+                ...row.map((count, h) => (
+                  <b key={`${wd}-${h}`} title={`${DOW[wd]} ${h}:00, ${count === 1 ? '1 post' : `${count} posts`}`}
+                    style={count ? { background: `color-mix(in srgb, var(--accent) ${25 + Math.round((count / hottest) * 75)}%, var(--sunk))` } : undefined} />
+                )),
+              ])}
+            </div>
+            </section>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

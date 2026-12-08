@@ -1,0 +1,149 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import type { ReactNode } from 'react';
+import { requireUser } from '@/lib/auth';
+import { appOrigin, callbackUrl, isOperator, META_PROVIDERS, platformAppId, type MetaProvider } from '@/lib/platform-apps';
+import { saveMetaApp } from './actions';
+
+export const metadata: Metadata = { title: 'Meta setup' };
+export const dynamic = 'force-dynamic';
+
+function noticeFor(notice: unknown, label: string): { kind: 'ok' | 'bad'; text: string } | undefined {
+  switch (notice) {
+    case 'saved': return { kind: 'ok', text: `Saved. Now open a business, go to Accounts, and press Connect with ${label} on its ${label} account.` };
+    case 'bad_app_id': return { kind: 'bad', text: `The ${label} app ID is numbers only. Copy it again from the dashboard.` };
+    case 'bad_secret': return { kind: 'bad', text: `That does not look like the ${label} app secret. Press Show next to it in the dashboard, then copy all of it.` };
+    case 'bad_config_id': return { kind: 'bad', text: 'The configuration ID is numbers only. Copy it again from the configuration in the dashboard. Nothing changed.' };
+    case 'not_live': return { kind: 'bad', text: 'Switch the app to Live first and tick the box. Until then the public cannot see posts Own Your Post makes on Facebook.' };
+    case 'not_ready': return { kind: 'bad', text: 'Automatic posting is not switched on for this site yet. Nothing changed.' };
+    case 'failed': return { kind: 'bad', text: 'That did not save. Nothing changed. Try again.' };
+    default: return undefined;
+  }
+}
+
+// One-time setup, for the person who runs this copy of Own Your Post: the Meta app that every business here
+// signs in to Threads, Instagram and Facebook through. Anyone else gets "not found". The steps follow Meta's
+// pages as read on 2026-11-10 (Threads), 2026-12-02 (Facebook) and 2026-12-03 (Instagram's Unified login, and
+// the dashboard as it looked that day).
+export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
+  const { user } = await requireUser();
+  if (!(await isOperator(user.id))) notFound();
+  const { notice, p } = await searchParams;
+  const [origin, threads, instagram, facebook] = await Promise.all([appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook')]);
+  const removed = (provider: MetaProvider) => `${origin}/api/connect/${provider}/removed`;
+  const shown = typeof p === 'string' && p in META_PROVIDERS ? (p as MetaProvider) : null;
+
+  const section = (provider: MetaProvider, appId: string | null, intro: string, steps: ReactNode, after: string, extra?: ReactNode) => {
+    const { platform, label } = META_PROVIDERS[provider];
+    const n = shown === provider ? noticeFor(notice, label) : undefined;
+    return (
+      <section className="card" id={platform}>
+        <h2>{appId ? `${label} is set up` : `Set up ${label}, once`}</h2>
+        {n && <p className={`notice ${n.kind}`} role="status">{n.text}</p>}
+        <p className="muted">{appId ? `Using ${label} app ${appId}. To change it, paste a new ID and secret below.` : intro}</p>
+        <ol className="plain">{steps}</ol>
+        <form action={saveMetaApp.bind(null, provider)} className="stack">
+          <label>
+            {label} app ID
+            <input name="app_id" required inputMode="numeric" pattern="[0-9]{5,25}" autoComplete="off" spellCheck={false} />
+          </label>
+          <label>
+            {label} app secret
+            <input name="app_secret" type="password" required minLength={16} maxLength={128} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+          </label>
+          {extra}
+          <div className="row"><button type="submit">Save {label}</button></div>
+        </form>
+        <p className="muted">{after}</p>
+      </section>
+    );
+  };
+
+  const createApp = (
+    <li>
+      Open{' '}
+      <a href="https://developers.facebook.com/apps/creation/" target="_blank" rel="noopener noreferrer">Meta’s Create an app page</a>{' '}
+      and sign in with your Facebook account. The first time, Meta asks you to register as a developer. One app can hold Threads,
+      Instagram and Facebook: if you already made it, open it and add the next use case.
+    </li>
+  );
+
+  return (
+    <main id="main" className="shell">
+      <Link href="/" className="muted back">← All businesses</Link>
+      <h1>Threads, Instagram and Facebook setup</h1>
+      {section('instagram', instagram,
+        'Meta gives Own Your Post an app ID, a secret and a login configuration ID. You make them in Meta’s developer dashboard and paste them here. It takes about 15 minutes and is free.',
+        <>
+          {createApp}
+          <li>
+            For the use case choose the one for <strong>managing messaging and content on Instagram</strong>. Instagram’s sign-in needs the app to
+            belong to a business portfolio of its own: make one named for this site, not one of the businesses that will post through it.
+          </li>
+          <li>Under <strong>Permissions and features</strong>, make sure <code>instagram_basic</code>, <code>instagram_content_publish</code> and <code>instagram_manage_insights</code> are added. The last one lets Own Your Post read each post’s views, reach, shares and saves.</li>
+          <li>
+            Open <strong>API setup with Unified login</strong> and press <strong>Create new configuration</strong>. Choose a system-user token that
+            never expires, with Instagram accounts as the assets, and add <code>instagram_manage_insights</code> to its permissions. Then
+            register this redirect URL and save: <code>{callbackUrl(origin, 'instagram')}</code>
+          </li>
+          <li>
+            Open <strong>App roles</strong>, then <strong>Roles</strong>, and add each Instagram account Own Your Post should publish to as an{' '}
+            <strong>Instagram Tester</strong>. Then, signed in to Instagram on the web as that account, open Settings, Website permissions, Apps and
+            websites, Tester invites, and accept. It must be a business or creator account, in a business portfolio you fully control.
+          </li>
+          <li>Under <strong>App settings</strong>, <strong>Basic</strong>, copy the <strong>App ID</strong> and <strong>App secret</strong>. Copy the configuration’s ID from the configuration you made. Paste all three here.</li>
+        </>,
+        'The secret is encrypted before it is saved and is never shown again. Meta says people with a role on the app can test without app review. When you connect, Meta asks you to pick a business portfolio and its Instagram accounts: pick the one that holds this account. After the first post, open its link while signed out of Instagram to check that everyone can see it.',
+        <label>
+          Configuration ID
+          <input name="config_id" required inputMode="numeric" pattern="[0-9]{5,25}" autoComplete="off" spellCheck={false} />
+        </label>)}
+      {section('facebook', facebook,
+        'Meta gives Own Your Post an app ID and a secret. Facebook also needs the app switched to Live, and that needs a privacy policy address.',
+        <>
+          {createApp}
+          <li>Add the use case for <strong>managing everything on your Page</strong>, and make sure <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code> and <code>read_insights</code> are all added. The last one lets Own Your Post read each post’s views and reach.</li>
+          <li>
+            In the Facebook Login settings, paste this under Valid OAuth Redirect URIs: <code>{callbackUrl(origin, 'facebook')}</code>
+            <br />If it asks for a deauthorize address: <code>{removed('facebook')}</code>
+          </li>
+          <li>
+            Under <strong>App settings</strong>, <strong>Basic</strong>, fill in the privacy policy ({origin}/privacy), the terms ({origin}/terms),
+            the data deletion address <code>{removed('facebook')}?kind=delete</code>, an icon and a category. The privacy policy and terms are
+            drafts until a lawyer has read them.
+          </li>
+          <li>Switch the app to <strong>Live</strong>. While it is in development, Facebook hides its posts from the public.</li>
+          <li>Copy the <strong>App ID</strong> and <strong>App secret</strong> from the same screen and paste them here.</li>
+        </>,
+        'The secret is encrypted before it is saved and is never shown again. Until Meta reviews the app, it can post only to Pages run by people with a role on it. Meta does not say whether the public sees those posts, so check the first one while signed out.',
+        <label className="check">
+          <input type="checkbox" name="live" required /> <span>The app is switched to Live</span>
+        </label>)}
+      {section('threads', threads,
+        'Meta gives Own Your Post an app ID and a secret. You make them in Meta’s developer dashboard and paste them here. It takes about 15 minutes and is free.',
+        <>
+          {createApp}
+          <li>For the use case choose <strong>Access the Threads API</strong>. You can skip the business portfolio.</li>
+          <li>
+            In the app, open <strong>Use cases</strong>, then <strong>Customize</strong> on Access the Threads API. Make sure{' '}
+            <code>threads_basic</code>, <code>threads_content_publish</code> and <code>threads_manage_insights</code> are all added. The last one lets Own Your Post read each post’s numbers.
+          </li>
+          <li>
+            On that screen open <strong>Settings</strong> and paste these three addresses, then save:
+            <br />Redirect Callback URLs: <code>{callbackUrl(origin, 'threads')}</code>
+            <br />Uninstall Callback URL: <code>{removed('threads')}</code>
+            <br />Delete Callback URL: <code>{removed('threads')}?kind=delete</code>
+          </li>
+          <li>
+            Open <strong>App roles</strong>, then <strong>Roles</strong>, press <strong>Add People</strong>, choose <strong>Threads Tester</strong> and
+            enter each Threads account Own Your Post should publish to. Then, signed in to Threads as that account, open{' '}
+            <a href="https://www.threads.com/settings/account" target="_blank" rel="noopener noreferrer">Settings, Account, Website permissions</a>{' '}
+            and accept the invite.
+          </li>
+          <li>Back in the dashboard, under <strong>App settings</strong>, <strong>Basic</strong>, copy the <strong>Threads app ID</strong> and the <strong>Threads app secret</strong> (not the plain App ID and secret above them) and paste them here.</li>
+        </>,
+        'The secret is encrypted before it is saved and is never shown again. Until Meta reviews the app, it can post only for the Threads accounts you add as testers, which is all your own accounts need.')}
+    </main>
+  );
+}

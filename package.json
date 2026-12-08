@@ -1,0 +1,32 @@
+{
+  "name": "sentstamp",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "ci": "npm run typecheck && npm run lint && npm run test",
+    "verify:bluesky": "tsx packages/connectors/scripts/verify-bluesky.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.13",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.13.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

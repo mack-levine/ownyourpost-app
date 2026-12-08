@@ -1,0 +1,33 @@
+'use server';
+
+import { notFound, redirect } from 'next/navigation';
+import { requireUser } from '@/lib/auth';
+import { isOperator, META_PROVIDERS, sealAppSecret, type MetaProvider } from '@/lib/platform-apps';
+import { adminClient } from '@/lib/supabase/admin';
+import { hasTokenKey } from '@/lib/token-box';
+
+// Saves Own Your Post's Threads, Instagram or Facebook app ID and secret, from Meta's developer dashboard.
+// Operators only: every business on this copy of Own Your Post signs in through this one app. The secret is
+// encrypted before it is stored and is never shown again.
+export async function saveMetaApp(provider: MetaProvider, form: FormData) {
+  const { user } = await requireUser();
+  if (!(await isOperator(user.id))) notFound();
+  if (!(provider in META_PROVIDERS)) notFound();
+  const back = (notice: string): never => redirect(`/setup?notice=${notice}&p=${provider}#${META_PROVIDERS[provider].platform}`);
+  const appId = String(form.get('app_id') ?? '').trim();
+  const secret = String(form.get('app_secret') ?? '').trim();
+  if (!/^[0-9]{5,25}$/.test(appId)) back('bad_app_id');
+  if (!/^[A-Za-z0-9]{16,128}$/.test(secret)) back('bad_secret');
+  // Until the app is Live, Facebook shows its posts only to people with a role on it, and says nothing.
+  if (provider === 'facebook' && form.get('live') !== 'on') back('not_live');
+  // Instagram's Unified login names a Login for Business configuration instead of listing permissions.
+  const configId = String(form.get('config_id') ?? '').trim();
+  if (provider === 'instagram' && !/^[0-9]{5,25}$/.test(configId)) back('bad_config_id');
+  if (!hasTokenKey()) back('not_ready');
+  const ciphertext = sealAppSecret(provider, secret);
+  // Instagram's three values are saved together, so the app is never paired with another app's configuration.
+  const { error } = provider === 'instagram'
+    ? await adminClient().rpc('set_instagram_app', { p_actor: user.id, p_app_id: appId, p_ciphertext: ciphertext, p_config_id: configId })
+    : await adminClient().rpc('set_platform_app', { p_actor: user.id, p_provider: provider, p_app_id: appId, p_ciphertext: ciphertext });
+  back(error ? 'failed' : 'saved');
+}

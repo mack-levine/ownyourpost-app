@@ -1,0 +1,497 @@
+'use client';
+
+import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '@/app/ui/icons';
+import { Pf, handleText, platformLabel } from '@/app/ui/platform';
+import { MediaView } from '@/app/ui/media-view';
+import { RepeatFields } from '@/app/ui/repeat-fields';
+import { MEDIA_ACCEPT, prepareMedia, uploadMedia } from '@/lib/upload-client';
+import { withCredit } from '@/lib/music';
+import { createPostAction, revisePostAction, type ComposeState } from './actions';
+import { MusicDialog, type MusicResult, type MusicSettings } from './music-panel';
+
+export interface ComposerAccount { id: string; label: string; platform: string; handle: string; max: number | null; weighted: boolean; auto: boolean }
+export interface LibraryPhoto { id: string; url: string; alt: string | null; video?: boolean }
+
+interface Photo {
+  key: string; preview: string; alt: string; assetId?: string; error?: string; video?: boolean;
+  /** The video before music was mixed in, kept so the music can be changed or taken off again. */
+  original?: { preview: string; assetId: string };
+  music?: { label: string; credit: string | null; settings: MusicSettings };
+  /** Set while a mixed video uploads; an upload that finishes after the music changed again is ignored. */
+  mixId?: string;
+}
+
+const revoke = (url: string | undefined) => { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); };
+
+// Which original a mixed video came from, kept in this browser so a reopened draft can still change or take
+// off its music instead of mixing a second song over the first.
+interface MusicLink { originalAssetId: string; label: string; credit: string | null; settings: MusicSettings }
+const linkKey = (mixedAssetId: string) => `oyp.music.v1.${mixedAssetId}`;
+function saveLink(mixedAssetId: string, link: MusicLink) {
+  try { localStorage.setItem(linkKey(mixedAssetId), JSON.stringify(link)); } catch { /* private mode: the link is only lost */ }
+}
+function readLink(mixedAssetId: string): MusicLink | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(linkKey(mixedAssetId)) ?? 'null') as MusicLink | null;
+    return v && typeof v.originalAssetId === 'string' && v.settings ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ComposerInitial {
+  caption: string; picked: string[]; overrides: Record<string, string>; photos: LibraryPhoto[]; label: string;
+}
+
+const MAX_PHOTOS = 10; // the most any platform takes here; the server checks each platform's own limit
+
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter() : null;
+const URL_RE = /https?:\/\/\S+/g;
+const graphemes = (s: string) => (segmenter ? [...segmenter.segment(s)].map((g) => g.segment) : [...s]);
+
+// A quick count for the live hint. The server checks the exact rule for each platform before saving.
+function roughLength(text: string, weighted: boolean): number {
+  if (!weighted) return graphemes(text).length;
+  const urls = text.match(URL_RE) ?? [];
+  return graphemes(text.replace(URL_RE, '')).length + urls.length * 23; // X counts every link as 23
+}
+
+/** The date and time right now, plus some minutes, as the business's own clock reads it. */
+function clock(tz: string, plusMinutes: number): { date: string; time: string } {
+  const at = new Date(Date.now() + plusMinutes * 60_000);
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  return { date, time };
+}
+const plusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey }: {
+  workspaceId: string; business: string; color: string; accounts: ComposerAccount[]; library: LibraryPhoto[]; labels: string[];
+  today: string; timezone: string; childConsent: boolean;
+  /** The date and time the form opens with. */
+  start: { date: string; time: string };
+  /** True when this person's posts wait for someone else's yes. */
+  needsApproval: boolean;
+  initial?: ComposerInitial;
+  /** Editing a post that has not gone out: everything about it can change. */
+  edit?: { postId: string; hasTime: boolean; waiting?: boolean };
+  /** A new post: made once per page load, so sending the same repeating post twice opens the first one. */
+  submissionKey?: string;
+}) {
+  const save = useMemo(
+    () => (edit ? revisePostAction.bind(null, workspaceId, edit.postId) : createPostAction.bind(null, workspaceId)),
+    [workspaceId, edit],
+  );
+  const [state, action, pending] = useActionState<ComposeState, FormData>(save, { errors: [] });
+  const [caption, setCaption] = useState(initial?.caption ?? '');
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(initial?.picked.length ? initial.picked : accounts.length === 1 ? [accounts[0]!.id] : []));
+  const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
+  const [tab, setTab] = useState<string>('all');
+  // Controlled, because a form reset after a failed save would otherwise wipe the date and time.
+  const [date, setDate] = useState(start.date);
+  const [time, setTime] = useState(start.time);
+  const [photos, setPhotos] = useState<Photo[]>(() => (initial?.photos ?? []).map((p) => ({ key: p.id, preview: p.url, alt: p.alt ?? '', assetId: p.id, video: p.video })));
+  const [dragging, setDragging] = useState(false);
+  const [choosing, setChoosing] = useState<Set<string>>(new Set());
+  const [musicFor, setMusicFor] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
+  // The latest photos, for code that finishes after an upload and would otherwise see the list as it was.
+  const photosNow = useRef(photos);
+  useEffect(() => { photosNow.current = photos; }, [photos]);
+  // Which mix each video is waiting on, set at once so an upload that fails straight away still finds it.
+  const activeMix = useRef(new Map<string, string>());
+
+  const chosen = accounts.filter((a) => picked.has(a.id));
+  const uploading = photos.some((p) => !p.assetId && !p.error);
+  const ready = photos.filter((p) => p.assetId);
+  const textFor = (id: string) => overrides[id] ?? caption;
+  const activeAccount = tab === 'all' ? null : chosen.find((a) => a.id === tab) ?? null;
+  const editing = activeAccount ? textFor(activeAccount.id) : caption;
+
+  useEffect(() => { if (state.errors.length) errorBox.current?.focus(); }, [state]);
+  // A video from a saved draft or the library may be a mix made earlier in this browser. Mark its music (and put
+  // its credit back) so a second song is never mixed over the first, and find its original again when the
+  // library has it, so the music can be changed or taken off.
+  const linked = useRef(new Set<string>());
+  useEffect(() => {
+    const found = photos.flatMap((p) => {
+      if (!p.video || !p.assetId || p.music || p.mixId || linked.current.has(p.key)) return [];
+      linked.current.add(p.key);
+      const link = readLink(p.assetId);
+      return link ? [{ key: p.key, link, source: library.find((l) => l.id === link.originalAssetId) }] : [];
+    });
+    if (!found.length) return;
+    for (const f of found) swapCredit(f.key, null, f.link.credit);
+    setPhotos((ps) => ps.map((p) => {
+      const f = found.find((x) => x.key === p.key);
+      if (!f) return p;
+      const music = { label: f.link.label, credit: f.link.credit, settings: f.link.settings };
+      return { ...p, music, original: f.source ? { preview: f.source.url, assetId: f.source.id } : undefined };
+    }));
+  }, [library, photos]);
+  useEffect(() => { if (tab !== 'all' && !picked.has(tab)) setTab('all'); }, [picked, tab]);
+
+  function setText(value: string) {
+    if (!activeAccount) return setCaption(value);
+    setOverrides((o) => ({ ...o, [activeAccount.id]: value }));
+  }
+  const clearOverride = (id: string) => setOverrides((o) => { const n = { ...o }; delete n[id]; return n; });
+
+  async function addFiles(files: File[]) {
+    const room = MAX_PHOTOS - photos.length;
+    const batch = files.filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/') || /\.(heic|heif)$/i.test(f.name)).slice(0, Math.max(0, room))
+      .map((file) => ({ file, key: crypto.randomUUID() }));
+    setPhotos((ps) => [...ps, ...batch.map(({ file, key }) => ({ key, preview: URL.createObjectURL(file), alt: '', video: file.type.startsWith('video/') }))]);
+    // One at a time keeps a phone on a slow connection from stalling every upload at once.
+    for (const { file, key } of batch) {
+      const update = (patch: Partial<Photo>) => setPhotos((ps) => ps.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+      try {
+        update({ assetId: await uploadMedia(workspaceId, await prepareMedia(file)) });
+      } catch (e) {
+        update({ error: (e as Error).message });
+      }
+    }
+  }
+  function removePhoto(key: string) {
+    const gone = photos.find((p) => p.key === key);
+    activeMix.current.delete(key);
+    if (gone?.music) swapCredit(key, gone.music.credit, null);
+    setPhotos((ps) => {
+      const g = ps.find((p) => p.key === key);
+      revoke(g?.preview);
+      revoke(g?.original?.preview);
+      return ps.filter((p) => p.key !== key);
+    });
+  }
+
+  // A CC BY track's credit goes at the end of the main wording and of every account's own wording. It is only
+  // taken off when no other video in the post still uses that track.
+  function swapCredit(key: string, oldCredit: string | null, newCredit: string | null) {
+    if (oldCredit === newCredit) return;
+    const keep = oldCredit !== null && photosNow.current.some((o) => o.key !== key && o.music?.credit === oldCredit);
+    const gone = keep ? null : oldCredit;
+    setCaption((c) => withCredit(c, gone, newCredit));
+    setOverrides((o) => Object.fromEntries(Object.entries(o).map(([id, text]) => [id, withCredit(text, gone, newCredit)])));
+  }
+
+  async function applyMusic(key: string, r: MusicResult) {
+    const p = photos.find((x) => x.key === key);
+    if (!p?.assetId) return;
+    const original = p.original ?? { preview: p.preview, assetId: p.assetId };
+    const music = { label: r.label, credit: r.credit, settings: r.settings };
+    const mixId = crypto.randomUUID();
+    activeMix.current.set(key, mixId);
+    // Only touches the video while this mix is still the one it is waiting for.
+    const update = (patch: Partial<Photo>) => setPhotos((ps) => ps.map((x) => (x.key === key && x.mixId === mixId ? { ...x, ...patch } : x)));
+    if (p.original) revoke(p.preview); // the earlier mix; the original stays
+    swapCredit(key, p.music?.credit ?? null, r.credit);
+    const mixedUrl = URL.createObjectURL(r.blob);
+    setPhotos((ps) => ps.map((x) => (x.key === key ? { ...x, preview: mixedUrl, assetId: undefined, error: undefined, original, music, mixId } : x)));
+    setMusicFor(null);
+    try {
+      const file = new File([r.blob], 'video-with-music.mp4', { type: 'video/mp4' });
+      const assetId = await uploadMedia(workspaceId, await prepareMedia(file));
+      saveLink(assetId, { originalAssetId: original.assetId, ...music });
+      if (activeMix.current.get(key) === mixId) activeMix.current.delete(key);
+      update({ assetId, mixId: undefined });
+    } catch (e) {
+      // Never leave the post without its video: put the original back and say what happened. Skipped when the
+      // owner already took this music off, removed the video or chose another track while it uploaded.
+      if (activeMix.current.get(key) !== mixId) return;
+      activeMix.current.delete(key);
+      revoke(mixedUrl);
+      swapCredit(key, r.credit, null);
+      update({ preview: original.preview, assetId: original.assetId, original: undefined, music: undefined, mixId: undefined,
+        error: `The video with music did not upload (${(e as Error).message}). The video without music is still attached.` });
+    }
+  }
+
+  function removeMusic(key: string) {
+    const p = photos.find((x) => x.key === key);
+    if (!p?.original) return;
+    activeMix.current.delete(key);
+    revoke(p.preview);
+    swapCredit(key, p.music?.credit ?? null, null);
+    const back = p.original;
+    setPhotos((ps) => ps.map((x) => (x.key === key ? { ...x, preview: back.preview, assetId: back.assetId, error: undefined, original: undefined, music: undefined, mixId: undefined } : x)));
+  }
+  const musicPhoto = musicFor ? photos.find((p) => p.key === musicFor) : undefined;
+  const movePhoto = (i: number, by: number) => setPhotos((ps) => {
+    const j = i + by;
+    if (j < 0 || j >= ps.length) return ps;
+    const next = [...ps];
+    [next[i], next[j]] = [next[j]!, next[i]!];
+    return next;
+  });
+  function addFromLibrary() {
+    const have = new Set(photos.map((p) => p.assetId));
+    const add = library.filter((l) => choosing.has(l.id) && !have.has(l.id)).slice(0, MAX_PHOTOS - photos.length);
+    // A fresh key: after a mix the same library item can be picked again while the mixed copy is still attached.
+    setPhotos((ps) => [...ps, ...add.map((l) => ({ key: crypto.randomUUID(), preview: l.url, alt: l.alt ?? '', assetId: l.id, video: l.video }))]);
+    setChoosing(new Set());
+    dialog.current?.close();
+  }
+
+  const set = (v: { date: string; time: string }) => { setDate(v.date); setTime(v.time); };
+  const scheduleLabel = pending ? 'Saving…' : needsApproval ? 'Send for approval' : edit?.waiting ? 'Save and approve' : edit?.hasTime ? 'Save changes' : 'Schedule';
+  const autoCount = chosen.filter((a) => a.auto).length;
+
+  return (
+    <form action={action} className="grid-2">
+      <div className="stack" style={{ gap: 16 }}>
+        <div ref={errorBox} tabIndex={-1} role="alert" style={{ outline: 'none' }}>
+          {state.errors.length > 0 && (
+            <div className="notice bad"><ul className="alerts-list">{state.errors.map((e) => <li key={e}>{e}</li>)}</ul></div>
+          )}
+        </div>
+
+        <section className="card">
+          <h2>Where it goes</h2>
+          <div className="pick" role="group" aria-label="Accounts to post to">
+            {accounts.map((a) => (
+              <label key={a.id}>
+                <input
+                  type="checkbox" name="account" value={a.id} checked={picked.has(a.id)}
+                  onChange={(e) => setPicked((s) => { const n = new Set(s); if (e.target.checked) n.add(a.id); else n.delete(a.id); return n; })}
+                />
+                <Pf platform={a.platform} />
+                <span>{platformLabel(a.platform)} <span className="muted">{handleText(a.platform, a.handle)}</span></span>
+              </label>
+            ))}
+          </div>
+          {chosen.length > 0 && (
+            <p className="muted">
+              {autoCount === chosen.length ? 'This goes out automatically at its time.'
+                : autoCount === 0 ? 'You post these by hand: we remind you at the time, with the words ready.'
+                : `Own Your Post publishes ${autoCount} of these by itself. For the rest it reminds you at the time, with the words ready.`}
+            </p>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2><label htmlFor="caption" style={{ fontSize: 'inherit' }}>What it says</label></h2>
+            {activeAccount && overrides[activeAccount.id] !== undefined && (
+              <button type="button" className="ghost sm" onClick={() => clearOverride(activeAccount.id)}><Icon name="undo" size={15} /> Use the main wording</button>
+            )}
+          </div>
+          {chosen.length > 1 && (
+            <div className="tabs" role="tablist" aria-label="Wording for each account">
+              <button type="button" role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>Every account</button>
+              {chosen.map((a) => (
+                <button key={a.id} type="button" role="tab" aria-selected={tab === a.id} onClick={() => setTab(a.id)}>
+                  <Pf platform={a.platform} /> {platformLabel(a.platform)}{overrides[a.id] !== undefined ? ' •' : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          <textarea
+            id="caption" rows={7} value={editing} onChange={(e) => setText(e.target.value)} aria-describedby="caption-count"
+            placeholder={activeAccount ? `Wording just for ${platformLabel(activeAccount.platform)}` : 'Write the post'}
+          />
+          <input type="hidden" name="caption" value={caption} />
+          {submissionKey && <input type="hidden" name="submission" value={submissionKey} />}
+          {chosen.map((a) => overrides[a.id] !== undefined && overrides[a.id] !== caption && (
+            <input key={a.id} type="hidden" name={`caption_${a.id}`} value={overrides[a.id]} />
+          ))}
+          <p id="caption-count" className="counter" aria-live="polite">
+            {chosen.length === 0 ? 'Pick an account to see its character limit.' : chosen.filter((a) => a.max !== null).map((a) => {
+              const n = roughLength(textFor(a.id), a.weighted);
+              return <span key={a.id} className={n > a.max! ? 'over' : undefined}><Pf platform={a.platform} /> {n}/{a.max}{n > a.max! ? ` · ${n - a.max!} over` : ''}</span>;
+            })}
+          </p>
+          {chosen.length > 1 && tab === 'all' && <p className="muted">Need different wording somewhere? Pick that account’s tab above.</p>}
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Photos and video</h2>
+            <span className="muted">Optional · up to 4 photos for X and Bluesky, or one video</span>
+          </div>
+          {photos.length > 0 && (
+            <ul className="shots">
+              {photos.map((p, i) => (
+                <li key={p.key} className="shot">
+                  <MediaView src={p.preview} video={p.video} alt={p.alt || `${p.video ? 'Video' : 'Photo'} ${i + 1}`} className={p.assetId ? undefined : 'busy'} />
+                  <div className="body">
+                    {p.error ? <span className="notice bad small">{p.error}</span> : !p.assetId && <span className="muted" aria-live="polite">Uploading…</span>}
+                    {p.assetId && (
+                      <>
+                        <input type="hidden" name="media" value={p.assetId} />
+                        <textarea
+                          name={`alt_${p.assetId}`} rows={2} maxLength={1000} value={p.alt} placeholder="Describe it for people who can’t see it"
+                          aria-label={`Description of photo ${i + 1}`}
+                          onChange={(e) => setPhotos((ps) => ps.map((x) => (x.key === p.key ? { ...x, alt: e.target.value } : x)))}
+                        />
+                      </>
+                    )}
+                    {p.video && p.music && <span className="muted small"><Icon name="music" size={14} /> {p.music.label}</span>}
+                    {p.video && p.music && !p.original && p.assetId && (
+                      <span className="muted small">To change this music, add the video without music again.</span>
+                    )}
+                    {p.video && (p.assetId || p.original) && (!p.music || p.original) && (
+                      <div className="row" style={{ gap: 6 }}>
+                        <button type="button" className="secondary sm" onClick={() => setMusicFor(p.key)} disabled={!p.assetId}>
+                          <Icon name="music" size={15} /> {p.music ? 'Change music' : 'Add music'}
+                        </button>
+                        {p.music && <button type="button" className="ghost sm" onClick={() => removeMusic(p.key)}>Take the music off</button>}
+                      </div>
+                    )}
+                    <div className="tools">
+                      <span className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                        <button type="button" className="secondary sm icon" onClick={() => movePhoto(i, -1)} disabled={i === 0} aria-label={`Move photo ${i + 1} earlier`}><Icon name="left" size={15} /></button>
+                        <button type="button" className="secondary sm icon" onClick={() => movePhoto(i, 1)} disabled={i === photos.length - 1} aria-label={`Move photo ${i + 1} later`}><Icon name="right" size={15} /></button>
+                      </span>
+                      <button type="button" className="ghost sm icon" onClick={() => removePhoto(p.key)} aria-label={`Remove photo ${i + 1}`} title="Remove this photo"><Icon name="trash" size={15} /></button>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {photos.length < MAX_PHOTOS && (
+            <div
+              className={`dropzone${dragging ? ' over' : ''}`}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => { e.preventDefault(); setDragging(false); void addFiles([...e.dataTransfer.files]); }}
+            >
+              <Icon name="upload" size={22} />
+              <span>Drop photos or a video here, or</span>
+              <div className="row" style={{ justifyContent: 'center' }}>
+                <label className="button secondary sm" style={{ flexDirection: 'row' }}>
+                  Choose from this device
+                  <input
+                    type="file" multiple accept={MEDIA_ACCEPT}
+                    onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; if (files.length) void addFiles(files); e.currentTarget.value = ''; }}
+                  />
+                </label>
+                {library.length > 0 && (
+                  <button type="button" className="secondary sm" onClick={() => dialog.current?.showModal()}><Icon name="image" size={15} /> Pick from the library</button>
+                )}
+              </div>
+            </div>
+          )}
+          {ready.length > 0 && childConsent && (
+            <label className="check">
+              <input type="checkbox" name="child_ok" required />
+              {ready.some((p) => p.video)
+                ? 'No child appears or is heard in this video, or a parent has said yes'
+                : ready.length === 1 ? 'No child appears in this photo, or a parent has said yes' : 'No child appears in these photos, or a parent has said yes'}
+            </label>
+          )}
+          {uploading && <p className="muted" role="status">Waiting for the upload to finish.</p>}
+        </section>
+
+        <section className="card">
+          <h2>When</h2>
+          <div className="row">
+            <label>Date<input type="date" name="date" min={edit ? undefined : today} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+            <label>Time<input type="time" name="time" step={60} value={time} onChange={(e) => setTime(e.target.value)} /></label>
+            <label style={{ flex: '1 1 160px' }}>
+              <span>Label <span className="hint">(optional)</span></span>
+              <input name="label" list="labels" maxLength={40} defaultValue={initial?.label ?? ''} placeholder="Campaign or theme" autoComplete="off" />
+              <datalist id="labels">{labels.map((l) => <option key={l} value={l} />)}</datalist>
+            </label>
+          </div>
+          <div className="quick" role="group" aria-label="Quick times">
+            <button type="button" onClick={() => set(clock(timezone, 2))}>Now</button>
+            <button type="button" onClick={() => set(clock(timezone, 60))}>In 1 hour</button>
+            <button type="button" onClick={() => set({ date: plusDays(clock(timezone, 0).date, 1), time: '09:00' })}>Tomorrow 9:00 AM</button>
+            <button type="button" onClick={() => set({ date: plusDays(clock(timezone, 0).date, 1), time: '12:00' })}>Tomorrow noon</button>
+            <button type="button" onClick={() => set({ date: plusDays(clock(timezone, 0).date, 1), time: '19:00' })}>Tomorrow 7:00 PM</button>
+          </div>
+          {!edit && <RepeatFields firstDate={date || null} needsApproval={needsApproval} />}
+          <p className="muted">
+            Times are in {timezone.replace(/_/g, ' ')}.
+            {needsApproval ? ' Your posts wait for approval before they are scheduled.' : ''}
+            {!needsApproval && edit?.waiting ? ' This post is waiting for approval. Saving it with a time approves it and puts it on the schedule; “Move to drafts” keeps it off.' : ''}
+          </p>
+          <div className="row">
+            <button type="submit" name="intent" value="schedule" disabled={pending || uploading}>{scheduleLabel}</button>
+            <button type="submit" name="intent" value="draft" className="secondary" disabled={pending || uploading}>
+              {edit?.hasTime ? 'Move to drafts' : 'Save as a draft'}
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <aside className="stack sticky" aria-label="Preview">
+        <div className="card-head"><h2>Preview</h2><span className="muted">A sketch; each app adds its own look</span></div>
+        {chosen.length === 0 && <div className="card flat"><div className="empty"><span>Pick an account to see how the post reads there.</span></div></div>}
+        {chosen.map((a) => {
+          const text = textFor(a.id);
+          const cells = graphemes(text);
+          const over = a.max !== null && !a.weighted && cells.length > a.max;
+          const shown = ready.slice(0, 4);
+          return (
+            <div key={a.id} className="preview" style={{ ['--biz' as string]: color }}>
+              <div className="preview-head">
+                <span className="avatar" aria-hidden="true">{business.slice(0, 1).toUpperCase()}</span>
+                <span className="clip"><strong>{business}</strong><br /><span className="muted">{handleText(a.platform, a.handle)}</span></span>
+                <span style={{ marginLeft: 'auto' }}><Pf platform={a.platform} large /></span>
+              </div>
+              {text.trim()
+                ? <p className="caption">{over ? <>{cells.slice(0, a.max!).join('')}<span className="cut">{cells.slice(a.max!).join('')}</span></> : text}</p>
+                : <p className="muted">Nothing written yet.</p>}
+              {shown.length > 0 && (
+                <div className={`preview-photos${shown.length === 1 ? ' one' : ''}`}>
+                  {shown.map((p) => <MediaView key={p.key} src={p.preview} video={p.video} alt={p.alt} controls={p.video} />)}
+                </div>
+              )}
+              <span className="muted">
+                {a.auto ? 'Posted by Own Your Post' : 'Posted by you'}
+                {ready.length > 4 ? ` · ${ready.length} photos` : ''}
+                {overrides[a.id] !== undefined && overrides[a.id] !== caption ? ' · its own wording' : ''}
+              </span>
+            </div>
+          );
+        })}
+      </aside>
+
+      {musicPhoto && (
+        <MusicDialog
+          key={musicPhoto.key}
+          workspaceId={workspaceId}
+          videoUrl={musicPhoto.original?.preview ?? musicPhoto.preview}
+          open
+          onClose={() => setMusicFor(null)}
+          onApply={(r) => void applyMusic(musicPhoto.key, r)}
+          current={musicPhoto.music ? { label: musicPhoto.music.label, settings: musicPhoto.music.settings } : null}
+        />
+      )}
+
+      <dialog ref={dialog} aria-labelledby="lib-title" onClose={() => setChoosing(new Set())}>
+        <div className="dialog-body">
+          <div className="card-head">
+            <h2 id="lib-title">Pick from the library</h2>
+            <button type="button" className="ghost sm icon" onClick={() => dialog.current?.close()} aria-label="Close"><Icon name="x" /></button>
+          </div>
+          <ul className="lib-pick">
+            {library.map((l) => {
+              const used = photos.some((p) => p.assetId === l.id);
+              return (
+                <li key={l.id}>
+                  <button
+                    type="button" disabled={used} aria-pressed={choosing.has(l.id)} title={l.alt ?? undefined}
+                    onClick={() => setChoosing((s) => { const n = new Set(s); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; })}
+                  >
+                    <MediaView src={l.url} video={l.video} alt={l.alt ?? `${l.video ? 'Video' : 'Photo'} without a description`} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
+            <button type="button" onClick={addFromLibrary} disabled={choosing.size === 0}>
+              {choosing.size === 0 ? 'Add photos' : choosing.size === 1 ? 'Add 1 photo' : `Add ${choosing.size} photos`}
+            </button>
+          </div>
+        </div>
+      </dialog>
+    </form>
+  );
+}

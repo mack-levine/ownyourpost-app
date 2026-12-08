@@ -1,0 +1,259 @@
+'use server';
+
+import { localToUtc } from '@sentstamp/engine';
+import { redirect } from 'next/navigation';
+import { requireWorkspaceAction } from '@/lib/auth';
+import { inputsFor } from '@/lib/calendar';
+import { readRepeat, ruleJson } from '@/lib/repeat';
+import { webEngine } from '@/lib/engine';
+import { adminClient } from '@/lib/supabase/admin';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Where an action returns to. A form may carry `back` (the home page's to-do list, the calendar); only a
+// path on this site is honored. Otherwise it returns to the post.
+function done(workspaceId: string, postId: string | null, notice: string, form?: FormData | null): never {
+  const raw = form ? String(form.get('back') ?? '') : '';
+  const ok = raw.length < 300 && (raw === '/' || /^\/w\/[0-9a-f-]{36}\/[a-z0-9/?=&_.%-]*$/i.test(raw));
+  const url = new URL(ok ? raw : postId ? `/w/${workspaceId}/posts/${postId}` : `/w/${workspaceId}/posts`, 'http://local');
+  url.searchParams.set('notice', notice);
+  redirect(url.pathname + url.search);
+}
+
+// Target actions check the caller's role, then that the target belongs to a post in this business.
+async function ownTarget(workspaceId: string, postId: string, targetId: string, form?: FormData | null) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { data } = await adminClient().from('post_targets').select('id, posts!inner(workspace_id)')
+    .eq('id', targetId).eq('post_id', postId).eq('posts.workspace_id', workspaceId).maybeSingle();
+  if (!data) done(workspaceId, postId, 'failed', form);
+  return { userId };
+}
+
+export async function markPosted(workspaceId: string, postId: string, targetId: string, form: FormData) {
+  const { userId } = await ownTarget(workspaceId, postId, targetId, form);
+  const link = String(form.get('link') ?? '').trim();
+  if (link && !/^https:\/\/\S+$/.test(link)) done(workspaceId, postId, 'bad_link', form);
+  const ok = await webEngine().markPosted(targetId, link || null, { kind: 'user', id: userId });
+  done(workspaceId, postId, ok ? 'marked' : 'not_marked', form);
+}
+
+// Takes the "scheduled in <app>" label off an account, for a post that was cancelled or changed in that app.
+// The account stays cancelled here and the post drops off the calendars and the feed.
+export async function clearScheduledInApp(workspaceId: string, postId: string, targetId: string, form?: FormData) {
+  const { userId } = await ownTarget(workspaceId, postId, targetId, form);
+  const { error } = await adminClient().rpc('clear_scheduled_in_app', { p_actor: userId, p_workspace_id: workspaceId, p_target: targetId });
+  done(workspaceId, postId, error ? 'failed' : 'in_app_cleared', form);
+}
+
+// Changes the words Own Your Post shows for one account scheduled inside another app (migration 0030), after
+// the person changed them in that app. Nothing is sent anywhere.
+export async function setInAppWords(workspaceId: string, postId: string, targetId: string, form: FormData) {
+  const { userId } = await ownTarget(workspaceId, postId, targetId, form);
+  const caption = String(form.get('caption') ?? '');
+  const { error } = await adminClient().rpc('set_in_app_words', { p_actor: userId, p_workspace_id: workspaceId, p_target_id: targetId, p_caption: caption });
+  done(workspaceId, postId, !error ? 'in_app_words' : /empty_caption/.test(error.message) ? 'words_empty' : /caption_too_long/.test(error.message) ? 'words_long' : 'failed', form);
+}
+
+// Records a new time for a post scheduled inside another app, after it was moved there (migration 0031).
+export async function setInAppTime(workspaceId: string, postId: string, form: FormData) {
+  const { userId, workspace } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(form.get('date') ?? ''));
+  const t = /^(\d{2}):(\d{2})$/.exec(String(form.get('time') ?? ''));
+  if (!d || !t) done(workspaceId, postId, 'pick_time', form);
+  const at = new Date(localToUtc({ year: +d![1]!, month: +d![2]!, day: +d![3]!, hour: +t![1]!, minute: +t![2]! }, workspace.timezone).utcMs).toISOString();
+  const { error } = await adminClient().rpc('set_in_app_time', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_scheduled_at: at });
+  done(workspaceId, postId, !error ? 'in_app_time' : /time_in_past/.test(error.message) ? 'time_passed_here' : /has_live_accounts/.test(error.message) ? 'has_live' : /repeat_slot_taken/.test(error.message) ? 'slot_taken' : 'failed', form);
+}
+
+export async function cancelTarget(workspaceId: string, postId: string, targetId: string, form?: FormData) {
+  const { userId } = await ownTarget(workspaceId, postId, targetId, form);
+  const ok = await webEngine().cancel(targetId, { kind: 'user', id: userId });
+  done(workspaceId, postId, ok ? 'cancelled' : 'failed', form);
+}
+
+/** Cancels the post for every account still waiting. What already went out keeps its record. */
+export async function cancelPost(workspaceId: string, postId: string, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { data: targets } = await adminClient().from('post_targets').select('id, status, posts!inner(workspace_id)')
+    .eq('post_id', postId).eq('posts.workspace_id', workspaceId);
+  const waiting = (targets ?? []).filter((t) => ['draft', 'pending_approval', 'approved', 'scheduled', 'awaiting_owner', 'at_risk', 'failed'].includes(t.status));
+  if (!waiting.length) done(workspaceId, postId, 'failed', form);
+  let ok = 0;
+  for (const t of waiting) if (await webEngine().cancel(t.id, { kind: 'user', id: userId })) ok++;
+  done(workspaceId, postId, ok === waiting.length ? 'cancelled_all' : 'failed', form);
+}
+
+const DELETE_ERRORS: [RegExp, string][] = [[/post_has_proof/, 'has_proof'], [/post_in_flight/, 'in_flight']];
+
+/** Takes a post off the calendar. A post that went out is the record and stays. */
+export async function deletePost(workspaceId: string, postId: string, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { error } = await adminClient().rpc('delete_post', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId });
+  if (error) done(workspaceId, postId, DELETE_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'failed', form);
+  done(workspaceId, null, 'deleted', form);
+}
+
+export async function restorePost(workspaceId: string, postId: string) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { error } = await adminClient().rpc('restore_post', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId });
+  done(workspaceId, postId, error
+    ? (/replaced_by_repeat/.test(error.message) ? 'restore_replaced' : /repeat_slot_taken/.test(error.message) ? 'restore_slot_taken' : 'failed')
+    : 'restored');
+}
+
+// A post that didn't go out on an account Own Your Post publishes to itself: try once more, now. The engine starts
+// a fresh attempt only from "failed", where it has already checked that nothing was posted.
+// Retrying sends the post out now, so it takes the same right as scheduling without approval: the owner,
+// or an admin unless the business makes every change wait for the owner.
+export async function retryTarget(workspaceId: string, postId: string, targetId: string, form?: FormData) {
+  const { userId, role } = await requireWorkspaceAction(workspaceId, 'post.schedule_without_approval');
+  const db = adminClient();
+  const [{ data: target }, { data: holds }] = await Promise.all([
+    db.from('post_targets').select('id, posts!inner(workspace_id)').eq('id', targetId).eq('post_id', postId).eq('posts.workspace_id', workspaceId).maybeSingle(),
+    db.from('workspace_holds').select('require_owner_approval_for_changes').eq('workspace_id', workspaceId).maybeSingle(),
+  ]);
+  if (!target) done(workspaceId, postId, 'failed', form);
+  if (role !== 'owner' && holds?.require_owner_approval_for_changes) done(workspaceId, postId, 'owner_only_retry', form);
+  const ok = await webEngine().retry(targetId, { kind: 'user', id: userId });
+  done(workspaceId, postId, ok ? 'retrying' : 'failed', form);
+}
+
+// Approve a post that is waiting, or send it back to its author with a note. decide_post re-checks the
+// role, and where the business makes every change wait for the owner, that it is the owner deciding.
+// `version` is the version of the post the page showed; decide_post refuses if it has been edited since.
+async function decide(workspaceId: string, postId: string, version: number, approve: boolean, comment: string | null, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.approve');
+  const { error } = await adminClient().rpc('decide_post', {
+    p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_version: version, p_approve: approve, p_comment: comment,
+  });
+  const notice = !error ? (approve ? 'approved' : 'sent_back')
+    : /time_in_past/.test(error.message) ? 'time_passed'
+    : /owner_only/.test(error.message) ? 'owner_only'
+    : /post_changed/.test(error.message) ? 'changed'
+    : /scheduled_in_app/.test(error.message) ? 'in_app_no_send_back'
+    : /nothing_waiting/.test(error.message) ? 'nothing_waiting' : 'failed';
+  done(workspaceId, postId, notice, form);
+}
+
+export async function approvePost(workspaceId: string, postId: string, version: number, form?: FormData) {
+  await decide(workspaceId, postId, version, true, null, form);
+}
+
+export async function sendBackPost(workspaceId: string, postId: string, version: number, form: FormData) {
+  await decide(workspaceId, postId, version, false, String(form.get('comment') ?? '').trim().slice(0, 500) || null);
+}
+
+const METRICS = ['likes', 'comments', 'shares', 'views', 'clicks', 'saves', 'reach'] as const;
+
+/** Saves the numbers a person read off the platform for a post that went out. Blank boxes are left out. */
+export async function saveResults(workspaceId: string, postId: string, targetId: string, form: FormData) {
+  const { userId } = await ownTarget(workspaceId, postId, targetId, form);
+  const numbers: Record<string, number> = {};
+  for (const m of METRICS) {
+    const raw = String(form.get(m) ?? '').replace(/[,\s]/g, '');
+    if (raw === '') continue;
+    if (!/^\d{1,10}$/.test(raw)) done(workspaceId, postId, 'bad_numbers', form);
+    numbers[m] = Number(raw);
+  }
+  if (!Object.keys(numbers).length) done(workspaceId, postId, 'no_numbers', form);
+  const { error } = await adminClient().rpc('record_results', {
+    p_actor: userId, p_workspace_id: workspaceId, p_target_id: targetId, p_metrics: numbers, p_source: 'entered by hand',
+  });
+  done(workspaceId, postId, error ? 'failed' : 'results_saved', form);
+}
+
+/** The new moment for a post moved to another day: same time of day, in the business's time zone. */
+function sameTimeOn(date: string, scheduledAt: string, tz: string): string | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const t = /^(\d{2}):(\d{2})$/.exec(inputsFor(scheduledAt, tz).time);
+  if (!d || !t) return null;
+  return new Date(localToUtc({ year: +d[1]!, month: +d[2]!, day: +d[3]!, hour: +t[1]!, minute: +t[2]! }, tz).utcMs).toISOString();
+}
+
+const MOVE_ERRORS: [RegExp, string][] = [
+  [/time_in_past/, 'That day and time have already passed.'],
+  [/post_in_flight/, 'This post is going out or has gone out, so it can’t be moved.'],
+  [/post_cancelled/, 'This post was cancelled.'],
+  [/scheduled_in_app/, 'Part of this post is scheduled inside another app, so move it there. Own Your Post keeps its copy as it is.'],
+  [/repeat_slot_taken/, 'Another post of this repeat already goes out on that account at that time. Pick a different time.'],
+];
+
+/** Drag and drop on the calendar: move a post to another day, keeping its time of day. */
+export async function movePostToDay(workspaceId: string, postId: string, date: string): Promise<{ ok: boolean; message?: string }> {
+  const { userId, workspace } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  if (!UUID.test(postId)) return { ok: false, message: 'That post is no longer here.' };
+  const db = adminClient();
+  const { data: post } = await db.from('posts').select('id, scheduled_at').eq('id', postId).eq('workspace_id', workspaceId).is('deleted_at', null).maybeSingle();
+  if (!post?.scheduled_at) return { ok: false, message: 'That post is no longer here.' };
+  const at = sameTimeOn(date, post.scheduled_at, workspace.timezone);
+  if (!at) return { ok: false, message: 'Pick a day on the calendar.' };
+  // reschedule_post reads the words itself, under a lock, so a move never undoes someone's edit.
+  const { error } = await db.rpc('reschedule_post', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_scheduled_at: at });
+  if (error) return { ok: false, message: MOVE_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'That did not save. Nothing changed.' };
+  return { ok: true };
+}
+
+/** One action for many posts ticked on the calendar's list: delete them, or move them all to one day. */
+export async function bulkPosts(workspaceId: string, form: FormData) {
+  const { userId, workspace } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const ids = [...new Set(form.getAll('post').map(String).filter((id) => UUID.test(id)))].slice(0, 100);
+  const intent = String(form.get('intent') ?? '');
+  if (!ids.length) done(workspaceId, null, 'none_picked', form);
+  const db = adminClient();
+  let ok = 0;
+  if (intent === 'delete') {
+    for (const id of ids) {
+      const { error } = await db.rpc('delete_post', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: id });
+      if (!error) ok++;
+    }
+  } else if (intent === 'move') {
+    const date = String(form.get('date') ?? '');
+    const { data: posts } = await db.from('posts').select('id, scheduled_at').eq('workspace_id', workspaceId).is('deleted_at', null).in('id', ids);
+    for (const p of posts ?? []) {
+      const at = p.scheduled_at ? sameTimeOn(date, p.scheduled_at, workspace.timezone) : null;
+      if (!at) continue;
+      const { error } = await db.rpc('reschedule_post', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: p.id, p_scheduled_at: at });
+      if (!error) ok++;
+    }
+  } else {
+    done(workspaceId, null, 'failed', form);
+  }
+  const url = new URL(`/w/${workspaceId}/posts`, 'http://local');
+  const back = String(form.get('back') ?? '');
+  if (/^\/w\/[0-9a-f-]{36}\/posts[a-z0-9?=&_.%-]*$/i.test(back)) { const b = new URL(back, 'http://local'); url.search = b.search; }
+  url.searchParams.set('notice', ok === ids.length ? (intent === 'delete' ? 'bulk_deleted' : 'bulk_moved') : 'bulk_partial');
+  url.searchParams.set('n', String(ok));
+  url.searchParams.set('of', String(ids.length));
+  redirect(url.pathname + url.search);
+}
+
+const REPEAT_ERRORS: [RegExp, string][] = [
+  [/repeat_needs_time/, 'repeat_needs_time'], [/repeat_slideshow/, 'repeat_slideshow'], [/post_cancelled/, 'repeat_cancelled'],
+  [/bad_repeat|repeat_needs_end/, 'repeat_bad'], [/has_blanks/, 'repeat_blanks'], [/repeat_later_kept/, 'repeat_later_kept'],
+  [/repeat_stopped/, 'repeat_was_stopped'], [/repeat_restarted/, 'repeat_was_restarted'], [/unknown_post/, 'failed'],
+  // A repeat met the publishing engine on the same post; Postgres cancelled this side. Nothing changed.
+  [/deadlock detected|could not serialize|post_in_flight/, 'repeat_busy'],
+];
+
+/** Starts a repeat from this post, or changes the series from this post on (migration 0040). */
+export async function setRepeat(workspaceId: string, postId: string, form: FormData) {
+  const { userId, workspace } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { data: post } = await adminClient().from('posts').select('id, scheduled_at').eq('id', postId).eq('workspace_id', workspaceId).is('deleted_at', null).maybeSingle();
+  if (!post) done(workspaceId, postId, 'failed', form);
+  if (!post.scheduled_at) done(workspaceId, postId, 'repeat_needs_time', form);
+  const errors: string[] = [];
+  const rule = readRepeat(form, inputsFor(post.scheduled_at, workspace.timezone).date, errors);
+  if (!rule) done(workspaceId, postId, 'repeat_bad', form);
+  const { error } = await adminClient().rpc('set_post_repeat', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_rule: ruleJson(rule),
+    // Only the "Start it again" form sends this: the time of the stop it was shown for. A page left open from
+    // before a stop, or from before a newer one, can't restart it.
+    p_restart_stop: String(form.get('restart_stop') ?? '') || null });
+  done(workspaceId, postId, error ? REPEAT_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'failed' : 'repeat_saved', form);
+}
+
+/** Stops the series after this post. Later repeats that have not gone out are deleted (restorable). */
+export async function stopRepeat(workspaceId: string, postId: string, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { error } = await adminClient().rpc('stop_post_repeat', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId });
+  done(workspaceId, postId, error ? (/deadlock detected|could not serialize|post_in_flight/.test(error.message) ? 'repeat_busy' : 'failed') : 'repeat_stopped', form);
+}

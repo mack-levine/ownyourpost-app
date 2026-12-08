@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.ownyourpost/own-your-post",
+  "title": "Own Your Post",
+  "description": "Draft and schedule social media posts for your businesses. Nothing goes out until you approve it.",
+  "version": "1.0.0",
+  "websiteUrl": "https://ownyourpost.io",
+  "icons": [
+    { "src": "https://ownyourpost.io/logo.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }
+  ],
+  "remotes": [
+    { "type": "streamable-http", "url": "https://ownyourpost.io/mcp" }
+  ]
+}

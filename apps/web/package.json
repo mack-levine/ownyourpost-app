@@ -1,0 +1,35 @@
+{
+  "name": "@sentstamp/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc -p tsconfig.json --noEmit",
+    "practice": "node scripts/practice.mjs"
+  },
+  "dependencies": {
+    "@sentstamp/connectors": "*",
+    "@sentstamp/engine": "*",
+    "@sentstamp/media": "*",
+    "@sentstamp/slideshow": "*",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.118.0",
+    "@trigger.dev/sdk": "^4.8.3",
+    "mediabunny": "1.66.5",
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

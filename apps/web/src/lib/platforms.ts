@@ -1,0 +1,16 @@
+export const PLATFORM_LABELS = {
+  instagram: 'Instagram',
+  facebook_page: 'Facebook Page',
+  threads: 'Threads',
+  tiktok: 'TikTok',
+  youtube: 'YouTube',
+  pinterest: 'Pinterest',
+  linkedin: 'LinkedIn',
+  x: 'X',
+  bluesky: 'Bluesky',
+  google_business: 'Google Business Profile',
+  mastodon: 'Mastodon',
+  telegram: 'Telegram',
+  discord: 'Discord',
+  slack: 'Slack',
+} as const;
