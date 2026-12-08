@@ -22,13 +22,14 @@ export interface LegalFacts {
 }
 
 export const LEGAL: LegalFacts = {
-  // Fill these for your own deployment. The pages stay in draft until every blank is set and approved.
-  approved: false,
+  // The values for ownyourpost.io. Running your own copy? Put your own here. The pages stay in draft
+  // until every blank is filled, nothing is left in placeholders, and pproved is true.
+  approved: true,
   updated: '7 December 2026',
-  operator: '',
-  governingLaw: '',
+  operator: '', // Legal name of the company that runs the hosted version; not filled yet.
+  governingLaw: 'New Jersey',
   minimumAge: 18,
-  placeholders: [],
+  placeholders: ['governingLaw'], // Not confirmed yet.
 };
 
 /** Names of the blanks still empty or only placeholders, in page order. */
