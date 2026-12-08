@@ -25,6 +25,11 @@ describe('public brand', () => {
       origin: 'https://app.example',
       mediaOrigin: 'https://media.example',
       supportEmail: 'hello@example.com',
+      sourceUrl: 'https://github.com/mack-levine/ownyourpost-app',
     });
+  });
+
+  it('points the source link at a changed copy’s own code when it says where that is', () => {
+    expect(brand({ ...empty, NEXT_PUBLIC_SOURCE_URL: 'https://git.example/north-post/' }).sourceUrl).toBe('https://git.example/north-post');
   });
 });

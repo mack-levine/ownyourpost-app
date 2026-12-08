@@ -5,32 +5,42 @@ import { Icon, Mark } from './ui/icons';
 import { Pf } from './ui/platform';
 import { SiteFooter } from './site-footer';
 
-const DESCRIPTION = 'Schedule posts for every business you run. Where a platform allows it they go out on their own; everywhere else you get a reminder with the words ready.';
+const DESCRIPTION =
+  'Open-source social media scheduler for people who run more than one business. Your agent drafts through MCP and you approve. ' +
+  'Posts by itself to Bluesky, Mastodon, Telegram, Discord and Slack, and reminds you with the words ready everywhere else.';
 
 export function marketingMetadata(name: string): Metadata {
   return {
-    title: { absolute: `${name}: every social media post, for every business` },
+    title: { absolute: `${name}: schedule posts from your agent or your calendar` },
     description: DESCRIPTION,
     robots: { index: true, follow: true },
     openGraph: { title: name, description: DESCRIPTION, type: 'website' },
   };
 }
 
-// Kept in step with what the app does today (lib/link-accounts.ts POSTS_ITSELF). Nothing here is a plan.
-const POSTS_ITSELF = ['instagram', 'facebook_page', 'threads', 'bluesky', 'mastodon', 'telegram', 'discord', 'slack'];
+// Kept in step with what the app does today (lib/link-accounts.ts POSTS_ITSELF and META_PLATFORMS). Nothing here is a plan.
+// The Meta three post by themselves in the code, but nobody outside the app's own testers can connect them until Meta
+// approves the app, so the page shows them on their own and says so.
+const POSTS_ITSELF = ['bluesky', 'mastodon', 'telegram', 'discord', 'slack'];
+const WAITS_ON_META = ['instagram', 'facebook_page', 'threads'];
 const REMINDS = ['x', 'tiktok', 'youtube', 'linkedin', 'pinterest', 'google_business'];
 
 export function Marketing() {
-  const { name } = brand();
+  const { name, origin, sourceUrl } = brand();
+  const mcpUrl = `${origin}/mcp`;
+  // The skill and API links are paths inside a GitHub repository (HEAD is its default branch). A copy whose code lives
+  // elsewhere gets a plain "Source code" link and no deep links that might not exist there.
+  const onGitHub = /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+$/.test(sourceUrl);
   return (
     <div className="site">
       <header className="site-bar">
         <Link href="/" className="brand"><Mark size={28} /> {name}</Link>
         <nav className="row" aria-label="Main">
           <a href="#how">How it works</a>
+          <a href="#agents">Agents</a>
           <a href="#platforms">Platforms</a>
-          <a href="#studio">Slideshow Studio</a>
           <a href="#pricing">Pricing</a>
+          <a href={sourceUrl}>{onGitHub ? 'GitHub' : 'Source code'}</a>
           <Link href="/login">Sign in</Link>
           <Link className="button" href="/login">Start free</Link>
         </nav>
@@ -39,50 +49,54 @@ export function Marketing() {
       <main id="main">
         <section className="site-hero">
           <div className="site-hero-copy">
-            <p className="eyebrow">For people who run more than one business</p>
-            <h1>Every social media post, for <mark>every business.</mark></h1>
+            <p className="eyebrow">Open source, for people who run more than one business</p>
+            <h1>Schedule posts from your agent or <mark>your calendar.</mark></h1>
             <p className="lede">
-              Write a post once and pick the accounts. At its time, {name} publishes it to Instagram, Facebook, Threads and five more
-              through each platform’s official connection. Where a platform won’t allow that, it reminds you with the words and photos
+              Write a post yourself, or let Claude or another agent draft it for you to approve. At its time, {name} publishes it
+              to Bluesky, Mastodon, Telegram, Discord and Slack. On X, YouTube and the rest it reminds you with the words and photos
               ready, and you mark it posted.
             </p>
             <div className="row">
               <Link className="button lg" href="/login">Start free</Link>
-              <a className="button secondary lg" href="#how">See how it works</a>
+              <a className="button secondary lg" href="#agents">Connect an agent</a>
             </div>
-            <p className="site-fine">No card. Accounts connect through each platform’s own sign-in or a token you make there, and {name} never asks for your main password.</p>
+            <p className="site-fine">
+              No card. Open source under AGPL-3.0: use this hosted version or <a href={sourceUrl}>run your own copy</a>.
+              Accounts connect through each platform’s own sign-in or a token you make there, and {name} never asks for your main
+              password.
+            </p>
           </div>
           <div className="site-proof" aria-hidden="true">
             <div className="proof-card">
               <div className="proof-head">
                 <span className="dot" style={{ ['--biz' as string]: 'var(--accent)' }} />
-                <strong>Mail day is Thursday</strong>
-                <span className="muted">Thu 9:00 am</span>
+                <strong>Kiln opens Saturday</strong>
+                <span className="muted">Sat 9:00 am</span>
               </div>
               <ul className="proof-rows">
-                <li><Pf platform="instagram" /> Instagram <span className="chip green"><Icon name="check" size={13} /> Live</span></li>
-                <li><Pf platform="facebook_page" /> Facebook <span className="chip green"><Icon name="check" size={13} /> Live</span></li>
-                <li><Pf platform="threads" /> Threads <span className="chip green"><Icon name="check" size={13} /> Live</span></li>
-                <li><Pf platform="tiktok" /> TikTok <span className="chip amber">Your turn</span></li>
+                <li><Pf platform="bluesky" /> Bluesky <span className="chip green"><Icon name="check" size={13} /> Live</span></li>
+                <li><Pf platform="mastodon" /> Mastodon <span className="chip green"><Icon name="check" size={13} /> Live</span></li>
+                <li><Pf platform="discord" /> Discord <span className="chip green"><Icon name="check" size={13} /> Sent</span></li>
+                <li><Pf platform="x" /> X <span className="chip amber">Your turn</span></li>
               </ul>
-              <p className="proof-foot">Checked on each platform at 9:00 am. Links saved.</p>
+              <p className="proof-foot">Drafted by an agent, approved by the owner, checked where the platform allows.</p>
             </div>
           </div>
         </section>
 
         <section id="how" className="site-block">
           <p className="eyebrow">How it works</p>
-          <h2>You write it once. It goes out on time, and you can see that it did.</h2>
+          <h2>You write it once, or your agent does. It goes out on time, and you can see that it did.</h2>
           <div className="site-steps">
             <article>
               <span className="step-n">1</span>
               <h3>Connect each account</h3>
-              <p>Approve {name} on Instagram’s, Facebook’s or Threads’ own screen, or paste a Bluesky app password. Each business keeps its own accounts, color and rules.</p>
+              <p>Paste a Bluesky app password, sign in on your Mastodon server, or paste a Telegram bot token, a Discord webhook address or a Slack token. Each business keeps its own accounts, color and rules.</p>
             </article>
             <article>
               <span className="step-n">2</span>
               <h3>Write and schedule</h3>
-              <p>One post, with its own wording per platform if you want it. For posts it sends itself, photo shapes, caption lengths and video limits are checked before you save, not at 9 am.</p>
+              <p>One post, with its own wording per platform if you want it. For posts it sends itself, photo shapes and caption lengths are checked before you save, not at 9 am.</p>
             </article>
             <article>
               <span className="step-n">3</span>
@@ -90,6 +104,44 @@ export function Marketing() {
               <p>Where the platform allows it, {name} reads each post back after it goes out and keeps the link. If something fails, you get one plain sentence saying why and what to press.</p>
             </article>
           </div>
+        </section>
+
+        <section id="agents" className="site-block">
+          <p className="eyebrow">For agents</p>
+          <h2>Let your agent write the week. Nothing goes out until a person approves it.</h2>
+          <div className="site-grid two">
+            <article>
+              <Icon name="link" />
+              <h3>Connect in one line</h3>
+              <p>{name} runs an MCP server. In Claude Code:</p>
+              <pre className="site-cmd"><code>claude mcp add --transport http own-your-post {mcpUrl}</code></pre>
+              <p>
+                Cursor and other agents that take a server address use the same one. Sign in, pick one business, and choose read only
+                or read and write. Or paste a key you make under Settings.
+              </p>
+            </article>
+            <article>
+              <Icon name="check" />
+              <h3>What an agent can do</h3>
+              <p>
+                List a business’s accounts and posts, save drafts, save posts with a time, cancel a post still waiting on a person, and check
+                each post’s status, with its live link where the platform gives one. A post with a time always waits for a person
+                to approve it in {name}.
+              </p>
+              <p>
+                It can never approve a post, delete one, disconnect an account, agree to a platform’s terms or change billing.
+              </p>
+            </article>
+          </div>
+          <p className="site-fine">
+            <a href="/llms.txt">Agent guide</a>
+            {onGitHub ? (
+              <>
+                {' · '}<a href={`${sourceUrl}/tree/HEAD/skills/own-your-post`}>Agent skill</a>
+                {' · '}<a href={`${sourceUrl}/blob/HEAD/docs/api.md`}>API and webhooks</a>
+              </>
+            ) : null}
+          </p>
         </section>
 
         <section className="site-block">
@@ -105,14 +157,14 @@ export function Marketing() {
               <p>Official connections only. No stored passwords, no automatic likes or follows, and no “made with” labels added to your posts.</p>
             </article>
             <article>
-              <Icon name="chart" />
-              <h3>Numbers from the source</h3>
-              <p>For posts it sends to Instagram, Facebook, Threads and Bluesky, {name} reads likes and comments, plus views and reach where the platform gives them, for 90 days. Each number names the field it came from.</p>
-            </article>
-            <article>
               <Icon name="users" />
               <h3>Approvals that hold</h3>
-              <p>Owners, admins, editors and approvers. A business can require the owner’s OK on everything, and nothing in it goes out until the owner says yes.</p>
+              <p>Owners, admins, editors and approvers. A business can require the owner’s OK, and from then on its new posts wait until the owner says yes.</p>
+            </article>
+            <article>
+              <Icon name="chart" />
+              <h3>For your own tools</h3>
+              <p>A public API with a key per business, and signed webhooks when a post goes live, fails or needs approval.</p>
             </article>
           </div>
         </section>
@@ -124,7 +176,12 @@ export function Marketing() {
             <div>
               <h3>Posts by itself</h3>
               <ul className="plat-chips">{POSTS_ITSELF.map((p) => <li key={p}><Pf platform={p} large /></li>)}</ul>
-              <p className="muted">Words, photos, carousels and Reels where the platform takes them.</p>
+              <p className="muted">Words and photos where the platform takes them.</p>
+            </div>
+            <div>
+              <h3>Waiting on Meta’s approval</h3>
+              <ul className="plat-chips">{WAITS_ON_META.map((p) => <li key={p}><Pf platform={p} large /></li>)}</ul>
+              <p className="muted">Posting by itself is built. Until Meta approves the app, add these accounts by handle and get reminders.</p>
             </div>
             <div>
               <h3>Reminds you, with everything ready</h3>
@@ -150,21 +207,8 @@ export function Marketing() {
           </div>
           <div className="site-phone" aria-hidden="true">
             <div className="studio-screen">
-              <p className="studio-type outline" style={{ top: '18%', fontSize: '7cqw', color: '#fff', textAlign: 'center' }}>Five bedtime rituals that stay on paper</p>
+              <p className="studio-type outline" style={{ top: '18%', fontSize: '7cqw', color: '#fff', textAlign: 'center' }}>Five glazes we fired this month</p>
             </div>
-          </div>
-        </section>
-
-        <section className="site-block">
-          <div className="site-grid two">
-            <article>
-              <h3>For your own tools</h3>
-              <p>A public API with a key per business, and signed webhooks when a post goes live, fails or needs approval.</p>
-            </article>
-            <article>
-              <h3>For agents</h3>
-              <p>An agent can draft slideshows and set reminders. It can never approve a post, agree to a platform’s terms or post on its own.</p>
-            </article>
           </div>
         </section>
 

@@ -711,6 +711,9 @@ body { background-color: var(--ground); background-image: radial-gradient(var(--
   border: 2px solid var(--edge); border-radius: 12px;
 }
 a.tile:hover { background: var(--sunk); border-color: var(--edge); }
+/* A command to copy on the home page: monospace, one flat frame, scrolls sideways instead of wrapping */
+.site-cmd { margin: 0; padding: 12px 14px; border: 2px solid var(--edge); border-radius: 10px; background: var(--surface); overflow-x: auto; }
+.site-cmd code { font: 600 13px/1.5 var(--mono); color: var(--ink); white-space: pre; }
 /* A card that opens with a heading gets a title bar: three little window squares and a rule under it */
 .card > .card-head:first-child {
   margin: -20px -20px 0; padding: 10px 16px 10px 64px; border-bottom: 2px solid var(--edge); position: relative;
