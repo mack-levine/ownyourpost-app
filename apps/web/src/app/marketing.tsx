@@ -74,7 +74,7 @@ export function Marketing() {
           <div className="site-proof" aria-hidden="true">
             <div className="proof-card">
               <div className="proof-head">
-                <strong>One post, scheduled for Saturday 9:00 am</strong>
+                <strong>One post, scheduled for Saturday 9:00&nbsp;am</strong>
               </div>
               <p className="proof-post">“Open studio this Saturday, 9 to noon. Bring a mug to glaze.”</p>
               <ul className="proof-rows">
