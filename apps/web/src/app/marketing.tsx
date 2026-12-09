@@ -6,12 +6,12 @@ import { Pf } from './ui/platform';
 import { SiteFooter } from './site-footer';
 
 const DESCRIPTION =
-  'Open-source social media scheduler for people who run more than one business. Your agent drafts through MCP and you approve. ' +
+  'Open-source social media scheduler. Write posts yourself or let your agent draft them through MCP for you to approve. ' +
   'Posts by itself to Bluesky, Mastodon, Telegram, Discord and Slack, and reminds you with the words ready everywhere else.';
 
 export function marketingMetadata(name: string): Metadata {
   return {
-    title: { absolute: `${name}: schedule posts from your agent or your calendar` },
+    title: { absolute: `${name}: schedule your posts across every platform` },
     description: DESCRIPTION,
     robots: { index: true, follow: true },
     openGraph: { title: name, description: DESCRIPTION, type: 'website' },
@@ -51,12 +51,15 @@ export function Marketing() {
       <main id="main">
         <section className="site-hero">
           <div className="site-hero-copy">
-            <p className="eyebrow">Open source, for people who run more than one business</p>
-            <h1>Schedule posts from your agent or <mark>your calendar.</mark></h1>
+            <div className="eyebrows">
+              <p className="eyebrow">Open source</p>
+              <p className="eyebrow">For people who post</p>
+            </div>
+            <h1><mark>Schedule your posts</mark> across every platform.</h1>
             <p className="lede">
-              Write a post yourself, or let Claude or another agent draft it for you to approve. At its time, {name} publishes it
-              to Bluesky, Mastodon, Telegram, Discord and Slack. On X, YouTube and the rest it reminds you with the words and photos
-              ready, and you mark it posted.
+              Where a platform allows it, {name} posts for you at the time you picked: Bluesky, Mastodon, Telegram, Discord and
+              Slack. Where it doesn’t, like X, YouTube and TikTok, you get a reminder with the words and photos ready to paste.
+              Write each post yourself, or let Claude or another agent draft it for you to approve.
             </p>
             <div className="row">
               <Link className="button lg" href="/login">Start free</Link>
@@ -71,17 +74,15 @@ export function Marketing() {
           <div className="site-proof" aria-hidden="true">
             <div className="proof-card">
               <div className="proof-head">
-                <span className="dot" style={{ ['--biz' as string]: 'var(--accent)' }} />
-                <strong>Kiln opens Saturday</strong>
-                <span className="muted">Sat 9:00 am</span>
+                <strong>One post, scheduled for Saturday 9:00 am</strong>
               </div>
+              <p className="proof-post">“Open studio this Saturday, 9 to noon. Bring a mug to glaze.”</p>
               <ul className="proof-rows">
-                <li><Pf platform="bluesky" /> Bluesky <span className="chip green"><Icon name="check" size={13} /> Live</span></li>
-                <li><Pf platform="mastodon" /> Mastodon <span className="chip green"><Icon name="check" size={13} /> Live</span></li>
-                <li><Pf platform="discord" /> Discord <span className="chip green"><Icon name="check" size={13} /> Sent</span></li>
-                <li><Pf platform="x" /> X <span className="chip amber">Your turn</span></li>
+                <li><Pf platform="bluesky" /> Bluesky <span className="chip green"><Icon name="check" size={13} /> Posted for you</span></li>
+                <li><Pf platform="discord" /> Discord <span className="chip green"><Icon name="check" size={13} /> Posted for you</span></li>
+                <li><Pf platform="x" /> X <span className="chip amber">Reminder sent to you</span></li>
               </ul>
-              <p className="proof-foot">Drafted by an agent, approved by the owner, checked where the platform allows.</p>
+              <p className="proof-foot">You wrote it, or your agent drafted it and you approved it.</p>
             </div>
           </div>
         </section>

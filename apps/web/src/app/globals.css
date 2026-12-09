@@ -650,6 +650,8 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
 .proof-rows li { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--line); font-weight: 550; }
 .proof-rows li .chip { margin-left: auto; }
 .proof-foot { margin: 0; font-size: 13px; color: var(--muted); }
+.proof-post { margin: 0; font-size: 15px; line-height: 1.4; }
+.eyebrows { display: flex; flex-direction: column; gap: 6px; }
 .site-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; counter-reset: step; }
 .site-steps article { display: flex; flex-direction: column; gap: 8px; padding: 22px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .site-steps h3 { font: 800 21px/1.2 var(--font); letter-spacing: -0.025em; margin: 0; }
@@ -856,8 +858,6 @@ dialog { border: 2px solid var(--edge); }
 /* The yellow highlight in the headline sits behind the line above it, so it never cuts off a "y" or "g". */
 .site-hero h1 { isolation: isolate; }
 .site-hero h1 mark { position: relative; z-index: -1; }
-/* "every business." stays on one line where it fits; on the narrowest phones it may wrap rather than run off the side. */
-@media (min-width: 360px) { .site-hero h1 mark { white-space: nowrap; } }
 
 @media (prefers-reduced-motion: reduce) { button:active, .button:active { transform: none !important; } }
 @media (forced-colors: active) { .card > .card-head:first-child::before { forced-color-adjust: none; } }
