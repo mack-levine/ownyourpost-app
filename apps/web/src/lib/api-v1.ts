@@ -19,8 +19,11 @@ export interface MediaStore {
  * verifyToken: checks an OAuth access token with Supabase Auth (lib/oauth-token.ts). Only the MCP server passes it, so
  * only /mcp takes OAuth tokens. It answers the person and app the token was signed for, null for a token that is not
  * valid, or 'unavailable' when the check itself failed.
+ * fetchImage: downloads one picture from a public https address (lib/safe-fetch.ts safeImage), or null when the address
+ * does not give back a picture. Only the MCP server passes it, for add_photo_from_url.
  */
-export interface ApiDeps { rpc: Rpc; store?: MediaStore; now?: () => Date; verified?: ApiKey; verifyToken?: VerifyToken }
+export interface ApiDeps { rpc: Rpc; store?: MediaStore; now?: () => Date; verified?: ApiKey; verifyToken?: VerifyToken; fetchImage?: FetchImage }
+export type FetchImage = (url: string) => Promise<{ bytes: Uint8Array } | null>;
 /** `app` is set when the caller is a connected app (OAuth sign-in), not a pasted key. */
 export interface ApiKey { keyId: string; workspaceId: string; scope: 'read' | 'read_write'; app?: true }
 export type VerifyToken = (token: string) => Promise<{ userId: string; clientId: string } | null | 'unavailable'>;

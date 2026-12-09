@@ -6,7 +6,7 @@ import { handlePostsMcp } from '@/lib/posts-mcp';
 // It takes a pasted key or an OAuth token from an app a person connected on /oauth/consent (migration 0046).
 export const dynamic = 'force-dynamic';
 
-export const POST = (request: Request) => handlePostsMcp(request, { ...apiDeps(), verifyToken: verifyOAuthToken });
+export const POST = (request: Request) => handlePostsMcp(request, { ...apiDeps(true), verifyToken: verifyOAuthToken });
 
 // No server-sent stream: every answer comes back on the POST.
 const notAllowed = () => new Response(null, { status: 405, headers: { allow: 'POST', 'cache-control': 'no-store' } });

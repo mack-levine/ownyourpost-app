@@ -20,7 +20,9 @@ The hosted version runs at https://ownyourpost.io. The same app is open source u
 - `create_post` (write, `caption`, `accounts`, `scheduledAt`, `media`): with `scheduledAt` null or left out it saves a draft, which a person later opens in Own Your Post and gives a time. With a time (ISO 8601 with a zone) it waits for a person to approve it. Each account can carry its own caption.
 - `cancel_post` (write, `postId`): cancels whatever is still waiting on a post. Anything already published stays up. It is refused while any part is going out or its result is not known yet, and, where the business asks its owner to approve posts, while a part is approved or scheduled.
 
-Photos are uploaded through the REST API (`POST /api/v1/media`) with a key for the same business, which returns a media id for `create_post`.
+- `add_photo_from_url` (write, `url`, `altText`): copies one JPEG or PNG, up to 4 MB, from a public https address that opens the photo itself (no redirect) and returns its media id for `create_post`. Refused with `photo_not_fetched` when the address gives back anything else.
+
+Photos can also be uploaded through the REST API (`POST /api/v1/media`) with a key for the same business, which returns a media id for `create_post`.
 
 ## Rules an agent cannot get around
 

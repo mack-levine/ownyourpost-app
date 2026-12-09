@@ -33,7 +33,9 @@ Pass `scheduledAt` as a future ISO 8601 time with the business's zone, for examp
 
 ## Photos
 
-`create_post` takes media ids, not files. Upload each photo first with the REST API, using a read and write key for the same business:
+`create_post` takes media ids, not files. When the photo is at a public https address that opens the photo itself, call `add_photo_from_url` with that `url` and an `altText`; it returns `media.id`. It works over a sign-in connection or a key, as long as it can write. If it answers `photo_not_fetched`, the address redirects, is not public, or is not a JPEG or PNG under 4 MB: ask for a direct link or have the person add the photo in Own Your Post.
+
+A photo that is a file on the person's computer goes through the REST API instead, using a read and write key for the same business:
 
 ```
 POST https://ownyourpost.io/api/v1/media?alt=<describe the photo in plain words>
@@ -44,7 +46,7 @@ Content-Type: image/jpeg   (or image/png)
 
 The answer has `media.id`; pass it in `create_post`'s `media`. A media id from another business is refused (`unknown_photo`). Always write alt text that says what is in the photo. Do not upload a photo of a child unless the person says the family agreed; a business that asks for child consent refuses the post until someone confirms it in Own Your Post (`child_consent_needed`).
 
-Sign-in connections reach the MCP server only; the REST API takes keys. If there is no key, do not upload. Tell the person to add the photo in Own Your Post, and save a text-only draft only for accounts that take a post without a photo. Instagram, TikTok and Pinterest need a photo, and YouTube needs a video, which the API cannot upload; leave those out.
+Sign-in connections reach the MCP server only; the REST API takes keys. If the photo is a file and there is no key, do not upload. Tell the person to add the photo in Own Your Post, and save a text-only draft only for accounts that take a post without a photo. Instagram, TikTok and Pinterest need a photo, and YouTube needs a video, which the API cannot upload; leave those out.
 
 ## When a call is refused
 

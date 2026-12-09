@@ -48,10 +48,11 @@ The same rules as the composer apply to `POST /posts`: the business's blocked pl
 | `get_post` (`postId`) | read | `GET /posts/{id}` |
 | `create_post` (`caption`, `accounts`, `scheduledAt`, `media`) | write | `POST /posts`: a draft, or a post that waits for a person to approve it |
 | `cancel_post` (`postId`) | write | `POST /posts/{id}/cancel` |
+| `add_photo_from_url` (`url`, `altText`) | write | `POST /media`: the server downloads one JPEG or PNG (https, public address, no redirect, up to 4,000,000 bytes, 15 seconds) and adds it to the library. A read-only key is refused before anything is downloaded. Refusal: `photo_not_fetched` |
 
 Every message needs a working key, including `initialize` and `tools/list`, and each one counts once against the key's limits (a write tool counts as a change). The API's refusals come back as tool results with `isError: true` and the same `{"error": {...}}` body, so an agent can read the problem and fix it. A bad or revoked key, the rate limit and a server fault stay HTTP errors (401, 429, 500). Requests from a web page on another site (an `Origin` header that is not this site) are refused.
 
-Media upload stays on `POST /media`.
+Uploading a photo's own bytes stays on `POST /media`. Over MCP, `add_photo_from_url` copies a photo from a public address instead.
 
 Verified live 2026-12-07 with a read-only key on Test Bakery (made for the check, then revoked): `initialize`, `tools/list`, `list_accounts` and `list_posts` answered; `create_post` came back `read_only` with `isError: true`; after Revoke the same key got 401.
 

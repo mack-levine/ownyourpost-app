@@ -1,0 +1,12 @@
+{
+  "name": "own-your-post",
+  "owner": { "name": "Own Your Post", "url": "https://ownyourpost.io" },
+  "description": "Own Your Post for Claude: schedule social media posts that wait for your approval.",
+  "plugins": [
+    {
+      "name": "own-your-post",
+      "source": "./",
+      "description": "Draft and schedule social media posts for your businesses with Own Your Post. Nothing goes out until you approve it."
+    }
+  ]
+}

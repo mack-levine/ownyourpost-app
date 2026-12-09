@@ -1,0 +1,16 @@
+{
+  "name": "own-your-post",
+  "version": "1.0.0",
+  "description": "Draft and schedule social media posts for your businesses with Own Your Post. Nothing goes out until you approve it.",
+  "author": { "name": "Own Your Post", "url": "https://ownyourpost.io" },
+  "homepage": "https://ownyourpost.io",
+  "privacyPolicyUrl": "https://ownyourpost.io/privacy",
+  "icon": "./.claude-plugin/icon.png",
+  "repository": "https://github.com/mack-levine/ownyourpost-app",
+  "license": "AGPL-3.0",
+  "keywords": ["social media", "scheduling", "posts", "mcp"],
+  "skills": "./skills/",
+  "mcpServers": {
+    "own-your-post": { "type": "http", "url": "https://ownyourpost.io/mcp" }
+  }
+}

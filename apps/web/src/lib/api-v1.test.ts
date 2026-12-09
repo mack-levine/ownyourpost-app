@@ -442,7 +442,31 @@ describe('posting MCP server (/mcp)', () => {
     }
   });
 
-  it('starts a session and lists five tools with the right hints', async () => {
+  it('adds a photo from a web address for a writer only, and create_post can use it', async () => {
+    await svc(`delete from api_key_usage`);
+    const fetched: string[] = [];
+    const withFetch: ApiDeps = { ...deps, fetchImage: async (url) => { fetched.push(url); return url.endsWith('/none') ? null : { bytes: png(600, 600) }; } };
+    const tool = async (key: string, args: Record<string, unknown>) => {
+      const res = await handlePostsMcp(new Request('https://app.example.test/mcp', {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'add_photo_from_url', arguments: args } }),
+      }), withFetch);
+      return (await res.json() as { result: { isError: boolean; structuredContent: Record<string, unknown> } }).result;
+    };
+    expect(await tool(READ, { url: 'https://photos.example/a.png' })).toMatchObject({ isError: true, structuredContent: { error: { code: 'read_only' } } });
+    expect(fetched).toEqual([]); // a read-only key never makes the server download anything
+    expect(await tool(WRITE, { url: 'http://photos.example/a.png' })).toMatchObject({ isError: true, structuredContent: { error: { code: 'bad_arguments' } } });
+    expect(await tool(WRITE, { url: 'https://photos.example/a.png', altText: 'a'.repeat(1001) })).toMatchObject({ isError: true });
+    expect(await tool(WRITE, { url: 'https://photos.example/none' })).toMatchObject({ isError: true, structuredContent: { error: { code: 'photo_not_fetched' } } });
+    const added = await tool(WRITE, { url: 'https://photos.example/a.png', altText: 'Mugs on a shelf' });
+    expect(added).toMatchObject({ isError: false, structuredContent: { media: { mime: 'image/png', width: 600, altText: 'Mugs on a shelf' } } });
+    const mediaId = (added.structuredContent as { media: { id: string } }).media.id;
+    expect(stored.has(`ws/${zip}/originals/${mediaId}/api.png`)).toBe(true);
+    expect(await tool(WRITE, { url: 'HTTPS://photos.example/b.png' })).toMatchObject({ isError: false });
+    expect((await post(WRITE, { caption: 'Open studio Saturday', accounts: [{ id: x }], media: [mediaId] })).status).toBe(201);
+  });
+
+  it('starts a session and lists six tools with the right hints', async () => {
     const init = await (await mcp(READ, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })).json() as { result: { protocolVersion: string; serverInfo: { name: string } } };
     expect(init.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'own-your-post' } });
     for (const asked of ['2024-11-05', '2025-03-26', '1999-01-01']) {
@@ -451,7 +475,7 @@ describe('posting MCP server (/mcp)', () => {
     }
     expect((await mcp(READ, { jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202);
     const list = await (await mcp(READ, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).json() as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } };
-    expect(list.result.tools.map((t) => t.name)).toEqual(['list_accounts', 'list_posts', 'get_post', 'create_post', 'cancel_post']);
+    expect(list.result.tools.map((t) => t.name)).toEqual(['list_accounts', 'list_posts', 'get_post', 'create_post', 'cancel_post', 'add_photo_from_url']);
     expect(list.result.tools.filter((t) => t.annotations.readOnlyHint).map((t) => t.name)).toEqual(['list_accounts', 'list_posts', 'get_post']);
     expect(POSTS_TOOLS.every((t) => !/\bAI\b/.test(t.description + t.title))).toBe(true);
   });

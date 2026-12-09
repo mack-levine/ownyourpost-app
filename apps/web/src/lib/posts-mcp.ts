@@ -2,7 +2,7 @@
 // accounts and posts and save posts, with the same key, limits and rules as the public API (docs/api.md).
 // Every tool is a call to the public API's own handler, so nothing here can do more than the API can:
 // a post with a time waits for a person to approve it, and a post with no time is a draft.
-import { authenticate, cancelPost, createPost, getPost, listAccounts, listPosts, readCapped, type ApiDeps } from './api-v1';
+import { apiError, authenticate, cancelPost, createPost, getPost, listAccounts, listPosts, readCapped, uploadMedia, type ApiDeps } from './api-v1';
 
 interface Tool {
   name: string;
@@ -53,7 +53,7 @@ export const POSTS_TOOLS: readonly Tool[] = [
         items: obj({ id: { type: 'string' }, caption: { type: 'string', description: 'Different words for this account only. Optional.' } }, ['id']),
       },
       scheduledAt: { type: ['string', 'null'], description: 'ISO 8601 time with a zone, like 2026-12-08T09:00:00-05:00, or null for a draft.' },
-      media: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Media ids from the API\'s POST /media. Optional.' },
+      media: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Media ids from add_photo_from_url or the API\'s POST /media. Optional.' },
     }, ['caption', 'accounts']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -64,6 +64,16 @@ export const POSTS_TOOLS: readonly Tool[] = [
     inputSchema: obj({ postId }, ['postId']),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: 'add_photo_from_url',
+    title: 'Add a photo from a web address',
+    description: 'Copy one JPEG or PNG, up to 4 MB, from a public https address into this business\'s photo library and get back its media id for create_post. The address must open the photo itself, with no redirect, not a page that shows it.',
+    inputSchema: obj({
+      url: { type: 'string', description: 'A public https address of a JPEG or PNG.' },
+      altText: { type: 'string', description: 'What the photo shows, for people who cannot see it. Optional, up to 1,000 characters.' },
+    }, ['url']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
 ];
 
 
@@ -72,7 +82,7 @@ export const POSTS_TOOLS: readonly Tool[] = [
 const PROTOCOLS = ['2025-06-18'];
 const MAX_MESSAGE_BYTES = 300 * 1024;
 const HEADERS = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' };
-const WRITE_TOOLS = new Set(['create_post', 'cancel_post']);
+const WRITE_TOOLS = new Set(['create_post', 'cancel_post', 'add_photo_from_url']);
 
 const rpcResult = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id: id ?? null, result });
 const rpcError = (id: unknown, message: string, code = -32000) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -110,10 +120,12 @@ function checkArgs(tool: Tool, args: Record<string, unknown>): Response | null {
   const allowed = Object.keys((tool.inputSchema.properties ?? {}) as Record<string, unknown>);
   const extra = Object.keys(args).find((k) => !allowed.includes(k));
   if (extra) return badArgs(`${tool.name} has no argument named ${extra}. It takes: ${allowed.join(', ') || 'nothing'}.`);
-  for (const field of ['from', 'to', 'postId', 'caption'] as const) {
+  for (const field of ['from', 'to', 'postId', 'caption', 'url', 'altText'] as const) {
     if (args[field] !== undefined && typeof args[field] !== 'string') return badArgs(`${field} must be text.`);
   }
   if ((tool.name === 'get_post' || tool.name === 'cancel_post') && !str(args.postId)) return badArgs('postId is required.');
+  if (tool.name === 'add_photo_from_url' && !/^https:\/\//i.test(str(args.url))) return badArgs('url must be an https address.');
+  if (str(args.altText).length > 1000) return badArgs('altText is over 1,000 characters.');
   if (tool.name === 'create_post' && Array.isArray(args.accounts)) {
     const odd = args.accounts.find((a) => !isObject(a) || Object.keys(a).some((k) => k !== 'id' && k !== 'caption'));
     if (odd !== undefined) return badArgs('Each account is {"id": "...", "caption": "optional"}.');
@@ -143,6 +155,15 @@ async function callTool(request: Request, deps: ApiDeps, name: string, args: Rec
     }
     case 'cancel_post':
       return cancelPost(api('/posts/x/cancel', { method: 'POST' }), deps, str(args.postId));
+    case 'add_photo_from_url': {
+      if (!deps.fetchImage || !deps.store) return apiError(500, 'server_error', 'Adding photos from a web address is not set up here.');
+      const alt = str(args.altText);
+      const got = await deps.fetchImage(str(args.url));
+      if (!got) {
+        return apiError(422, 'photo_not_fetched', 'That address did not give back a JPEG or PNG under 4 MB. Use a public https link that opens the photo itself, with no redirect.');
+      }
+      return uploadMedia(new Request(new URL(`/api/v1/media${alt ? `?${new URLSearchParams({ alt })}` : ''}`, request.url), { method: 'POST', body: got.bytes as BodyInit }), deps);
+    }
     default:
       return badArgs(`There is no tool named ${name}.`);
   }
