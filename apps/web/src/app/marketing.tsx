@@ -35,15 +35,17 @@ export function Marketing() {
     <div className="site">
       <header className="site-bar">
         <Link href="/" className="brand"><Mark size={28} /> {name}</Link>
-        <nav className="row" aria-label="Main">
-          <a href="#how">How it works</a>
+        <nav className="site-links" aria-label="Main">
           <a href="#agents">Agents</a>
           <a href="#platforms">Platforms</a>
+          <a href={onGitHub ? `${sourceUrl}/blob/HEAD/docs/api.md` : '/llms.txt'}>Docs</a>
           <a href="#pricing">Pricing</a>
           <a href={sourceUrl}>{onGitHub ? 'GitHub' : 'Source code'}</a>
-          <Link href="/login">Sign in</Link>
-          <Link className="button" href="/login">Start free</Link>
         </nav>
+        <div className="site-actions">
+          <Link className="button secondary pill" href="/login">Sign in</Link>
+          <Link className="button pill" href="/login">Start free <span aria-hidden="true">&rsaquo;</span></Link>
+        </div>
       </header>
 
       <main id="main">

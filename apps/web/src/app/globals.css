@@ -622,8 +622,11 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
   padding: 16px 28px; position: sticky; top: 0; z-index: 5;
   background: color-mix(in srgb, var(--ground) 88%, transparent); backdrop-filter: saturate(1.2) blur(16px);
 }
-.site-bar nav { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.site-bar nav a:not(.button) { color: var(--ink); text-decoration: none; font-weight: 550; }
+.site-bar nav { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.site-bar nav a { color: var(--ink); text-decoration: none; font-weight: 550; }
+/* Sign in and Start free: one pair, same size and shape, outlined then filled. */
+.site-actions { display: flex; align-items: center; gap: 10px; }
+.site-actions .button.pill { min-height: 44px; padding: 0 20px; border-radius: 999px; font-size: 15px; font-weight: 650; box-shadow: none; gap: 6px; }
 .site-hero {
   padding: 72px 28px 40px; max-width: 1180px; width: 100%; margin: 0 auto;
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.9fr); gap: 48px; align-items: center;
@@ -689,7 +692,7 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
 }
 @media (max-width: 800px) {
   .site-grid, .site-grid.two, .site-studio, .site-platforms { grid-template-columns: minmax(0, 1fr); }
-  .site-bar nav a[href^="#"] { display: none; }
+  .site-bar .site-links { display: none; }
   .site-hero, .site-block, .site-bar, .site-prose { padding-left: 18px; padding-right: 18px; }
 }
 .site-price .button, .site-hero .button { align-self: flex-start; }
@@ -846,7 +849,9 @@ dialog { border: 2px solid var(--edge); }
   .site-bar .brand { font-size: 17px; gap: 8px; white-space: nowrap; }
   .site-bar .brand svg { width: 24px; height: 24px; }
   .site-bar nav { gap: 14px; }
-  .site-bar nav .button { min-height: 40px; padding: 0 14px; }
+  .site-actions { gap: 6px; }
+  .site-actions .button.pill { min-height: 40px; padding: 0 12px; font-size: 13px; }
+  .site-actions .button.pill span { display: none; }
 }
 /* The yellow highlight in the headline sits behind the line above it, so it never cuts off a "y" or "g". */
 .site-hero h1 { isolation: isolate; }

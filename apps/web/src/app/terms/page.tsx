@@ -23,7 +23,10 @@ export default function TermsPage() {
     <div className="site">
       <header className="site-bar">
         <Link href="/" className="brand"><Mark size={28} /> {name}</Link>
-        <Link href="/login">Sign in</Link>
+        <div className="site-actions">
+          <Link className="button secondary pill" href="/login">Sign in</Link>
+          <Link className="button pill" href="/login">Start free <span aria-hidden="true">&rsaquo;</span></Link>
+        </div>
       </header>
       <main id="main" className="site-prose">
         <h1>Terms</h1>
