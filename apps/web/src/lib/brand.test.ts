@@ -26,7 +26,9 @@ describe('public brand', () => {
       mediaOrigin: 'https://media.example',
       supportEmail: 'hello@example.com',
       sourceUrl: 'https://github.com/mack-levine/ownyourpost-app',
+      directoryUrl: '',
     });
+    expect(brand({ ...empty, DIRECTORY_URL: ' https://dir.example/north-post ' }).directoryUrl).toBe('https://dir.example/north-post');
   });
 
   it('points the source link at a changed copy’s own code when it says where that is', () => {

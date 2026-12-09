@@ -8,6 +8,7 @@
  * Support address: SUPPORT_EMAIL, or empty (pages then say the address is not set yet).
  * Source code address: NEXT_PUBLIC_SOURCE_URL, or this project's public repository. AGPL-3.0 asks a copy that
  * people use over the network to offer them its source, so a changed copy should point this at its own code.
+ * Directory listing: DIRECTORY_URL, or empty (no footer link). This copy's own page in an MCP directory.
  */
 
 export const DEFAULT_PUBLIC_ORIGIN = 'http://localhost:3000';
@@ -21,6 +22,7 @@ export interface Brand {
   mediaOrigin: string;
   supportEmail: string;
   sourceUrl: string;
+  directoryUrl: string;
 }
 
 function trimOrigin(value: string): string {
@@ -45,5 +47,6 @@ export function brand(env: NodeJS.ProcessEnv | Record<string, string | undefined
     mediaOrigin: media || origin,
     supportEmail: support,
     sourceUrl: trimOrigin(env.NEXT_PUBLIC_SOURCE_URL ?? '') || DEFAULT_SOURCE_URL,
+    directoryUrl: (env.DIRECTORY_URL ?? '').trim(),
   };
 }
