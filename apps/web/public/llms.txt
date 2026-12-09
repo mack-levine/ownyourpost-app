@@ -54,4 +54,5 @@ Signed webhooks report `post.published`, `post.failed`, `post.needs_approval` an
 
 - [API, MCP server and webhooks](https://github.com/mack-levine/ownyourpost-app/blob/main/docs/api.md): the full reference.
 - [Agent skill](https://github.com/mack-levine/ownyourpost-app/tree/main/skills/own-your-post): a ready-made workflow for drafting posts with Own Your Post.
+- [Command-line tool](https://github.com/mack-levine/ownyourpost-app/tree/main/packages/cli): `accounts`, `posts`, `post`, `draft`, `upload` and `cancel` over the REST API, with the key in `OWNYOURPOST_KEY`.
 - [Source code](https://github.com/mack-levine/ownyourpost-app): AGPL-3.0.

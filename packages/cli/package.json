@@ -1,0 +1,13 @@
+{
+  "name": "ownyourpost",
+  "version": "0.1.0",
+  "description": "Own Your Post from the command line: list accounts and posts, save drafts, upload photos.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "bin": { "ownyourpost": "./src/cli.mjs" },
+  "files": ["src/cli.mjs", "README.md"],
+  "engines": { "node": ">=22" },
+  "repository": { "type": "git", "url": "git+https://github.com/mack-levine/ownyourpost-app.git", "directory": "packages/cli" },
+  "homepage": "https://ownyourpost.io"
+}

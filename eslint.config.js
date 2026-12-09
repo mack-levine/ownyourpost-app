@@ -18,6 +18,11 @@ export default tseslint.config(
     languageOptions: { globals: { process: 'readonly', console: 'readonly', URL: 'readonly', Buffer: 'readonly' } },
     rules: { 'no-console': 'off' },
   },
+  // The command-line tool: plain Node JavaScript, no build step.
+  {
+    files: ['packages/cli/src/**/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', URL: 'readonly', URLSearchParams: 'readonly', globalThis: 'readonly' } },
+  },
   // The Chrome extension: plain browser JavaScript, no build step.
   {
     files: ['apps/extension/src/**/*.js', 'apps/extension/dev/**/*.js'],
