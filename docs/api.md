@@ -85,6 +85,8 @@ Each request is a POST with a JSON body:
 
 `post.published` and `post.failed` come once per account; `post.needs_approval` once per post (`postId`, `caption`, `scheduledAt`, `appLink`); `account.needs_reconnect` carries `account` and `status`.
 
+A Slack incoming-webhook address (`https://hooks.slack.com/services/...`) gets a one-line `{ "text": "..." }` message instead of this JSON, so the events read as plain sentences in the channel. Same events, same retries.
+
 Headers: `OwnYourPost-Event`, `OwnYourPost-Delivery` (the same on every retry), `OwnYourPost-Attempt`, and
 
 ```

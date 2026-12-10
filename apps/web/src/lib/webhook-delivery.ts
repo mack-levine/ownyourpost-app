@@ -2,6 +2,7 @@
 // with the real database, token-box and safe-fetch; the tests run it with fakes. Each delivery is claimed
 // (locked, attempt counted) by the database first, so two runs never send the same attempt twice.
 import { SIGNATURE_HEADER, signatureFor } from './webhook-sign';
+import { isSlackWebhook, slackBody } from './slack-message';
 
 export type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 
@@ -62,9 +63,10 @@ export async function deliverOne(deps: DeliveryDeps, d: Claimed): Promise<boolea
     return false;
   };
   try {
-    const body = JSON.stringify(d.payload);
+    const url = new URL(d.url);
+    const body = isSlackWebhook(url) ? slackBody(d.payload) : JSON.stringify(d.payload);
     const at = Math.floor((deps.now ?? Date.now)() / 1000);
-    const res = await deps.post(new URL(d.url), body, {
+    const res = await deps.post(url, body, {
       'content-type': 'application/json',
       [SIGNATURE_HEADER]: signatureFor(secret, body, at),
       'OwnYourPost-Event': d.event,

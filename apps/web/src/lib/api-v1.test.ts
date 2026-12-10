@@ -418,6 +418,21 @@ describe('webhook sending', () => {
     }
     expect(await svc(`select attempts, last_error from webhook_deliveries`)).toEqual([{ attempts: 1, last_error: 'That address could not be found.' }]);
   });
+
+  it('sends a Slack address a plain message instead of the JSON', async () => {
+    await svc(`select webhook_endpoint_remove($1::uuid, $2::uuid, $3::uuid)`, [OWNER, zip, hook]);
+    const h = randomUUID();
+    await svc(`select webhook_endpoint_create($1::uuid, $2::uuid, $3::uuid, 'https://hooks.slack.com/services/T/B/x', array['post.needs_approval'], $4)`,
+      [OWNER, zip, h, seal(tokenKey, secret, secretBinding(h))]);
+    hook = h;
+    await svc(`delete from webhook_deliveries`);
+    await svc(`delete from api_key_usage`);
+    sent.length = 0;
+    await post(WRITE, { caption: 'Tell the channel', scheduledAt: inHours(35), accounts: [{ id: x }] });
+    expect(await deliverDue(sender())).toEqual({ sent: 1, failed: 0 });
+    expect(sent[0]!.url).toBe('https://hooks.slack.com/services/T/B/x');
+    expect(JSON.parse(sent[0]!.body)).toEqual({ text: expect.stringContaining('A post is waiting for approval: "Tell the channel"') });
+  });
 });
 
 describe('posting MCP server (/mcp)', () => {

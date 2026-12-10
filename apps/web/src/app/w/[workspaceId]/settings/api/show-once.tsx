@@ -48,6 +48,7 @@ export function NewWebhookForm({ workspaceId }: { workspaceId: string }) {
         Address
         <input name="url" type="url" required maxLength={500} placeholder="https://hooks.example.com/sentstamp" autoComplete="off" spellCheck={false} />
       </label>
+      <p className="muted">A Slack incoming-webhook address gets each event as a plain message in its channel.</p>
       <fieldset>
         <legend>Send these events</legend>
         {WEBHOOK_EVENTS.map((e) => (
