@@ -77,9 +77,9 @@ export const POSTS_TOOLS: readonly Tool[] = [
 ];
 
 
-// Only the revision this server speaks: plain JSON answers over POST, no batches, no server-sent stream.
-// A client that asks for another revision is offered this one and decides whether to go on.
-const PROTOCOLS = ['2025-06-18'];
+// The revisions this server answers in: plain JSON over POST, no batches, no server-sent stream, which both allow.
+// The first is offered to a client that asks for another; Claude's connector check sends 2025-11-25.
+const PROTOCOLS = ['2025-06-18', '2025-11-25'];
 const MAX_MESSAGE_BYTES = 300 * 1024;
 const HEADERS = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' };
 const WRITE_TOOLS = new Set(['create_post', 'cancel_post', 'add_photo_from_url']);
@@ -174,6 +174,17 @@ export async function handlePostsMcp(request: Request, deps: ApiDeps): Promise<R
   // A web page must not be able to drive this from someone's browser. Agents and servers send no Origin.
   const origin = request.headers.get('origin');
   if (origin !== null && origin !== new URL(request.url).origin) return reply(rpcError(null, 'This origin may not call the server.', -32600), 403);
+  // No sign-in at all: say where to sign in before judging the message, as MCP clients probe with whatever they send first.
+  if (!request.headers.get('authorization')) {
+    let id: unknown = null;
+    try {
+      const peek = await readCapped(request, MAX_MESSAGE_BYTES);
+      id = (JSON.parse(new TextDecoder().decode(peek ?? new Uint8Array())) as { id?: unknown }).id ?? null;
+    } catch { /* unreadable or not JSON: no id to echo */ }
+    if (typeof id !== 'string' && !Number.isInteger(id)) id = null;
+    return reply(rpcError(id, 'Sign in first: send Authorization: Bearer with a key or an Own Your Post sign-in.'), 401,
+      { 'www-authenticate': `Bearer resource_metadata="${resourceMetadataUrl(request.url)}"` });
+  }
   const version = request.headers.get('mcp-protocol-version');
   if (version !== null && !PROTOCOLS.includes(version)) return reply(rpcError(null, `Protocol version ${version || '(empty)'} is not supported. Use ${PROTOCOLS.join(' or ')}.`, -32600), 400);
 

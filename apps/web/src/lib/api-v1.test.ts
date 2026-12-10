@@ -529,6 +529,13 @@ describe('posting MCP server (/mcp)', () => {
     expect((await send({ origin: 'https://app.example.test' }, list)).status).toBe(200);
     expect((await send({ 'mcp-protocol-version': '2099-01-01' }, list)).status).toBe(400);
     expect((await send({ 'mcp-protocol-version': '2025-06-18' }, list)).status).toBe(200);
+    expect((await send({ 'mcp-protocol-version': '2025-11-25' }, list)).status).toBe(200);
+    const anon = await handlePostsMcp(new Request('https://app.example.test/mcp', {
+      method: 'POST', headers: { 'mcp-protocol-version': '2099-01-01' }, body: '{}',
+    }), deps);
+    expect(anon.status).toBe(401);
+    expect(anon.headers.get('www-authenticate')).toBe('Bearer resource_metadata="https://app.example.test/.well-known/oauth-protected-resource/mcp"');
+    expect(await anon.json()).not.toHaveProperty('result');
     expect((await send({}, { id: 1, method: 'tools/list' })).status).toBe(400);
     expect((await send({}, { jsonrpc: '2.0', id: null, method: 'tools/list' })).status).toBe(400);
     expect((await send({}, { jsonrpc: '2.0', id: 1.5, method: 'tools/list' })).status).toBe(400);
