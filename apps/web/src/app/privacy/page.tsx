@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { brand } from '@/lib/brand';
 import { LEGAL, legalFinal } from '@/lib/legal';
 import { Mark } from '../ui/icons';
-import { SiteFooter } from '../site-footer';
+import { SiteActions, SiteFooter } from '../site-footer';
 import { SupportContact } from '../support-contact';
 import { DraftNotice, Fill, LastUpdated } from '../legal-parts';
 
@@ -25,10 +25,7 @@ export default function PrivacyPage() {
     <div className="site">
       <header className="site-bar">
         <Link href="/" className="brand"><Mark size={28} /> {name}</Link>
-        <div className="site-actions">
-          <Link className="button secondary pill" href="/login">Sign in</Link>
-          <Link className="button pill" href="/login">Start free <span aria-hidden="true">&rsaquo;</span></Link>
-        </div>
+        <SiteActions />
       </header>
       <main id="main" className="site-prose">
         <h1>Privacy</h1>

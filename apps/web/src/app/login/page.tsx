@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { brand } from '@/lib/brand';
 import { safeNext } from '@/lib/next-path';
 import { Mark } from '../ui/icons';
@@ -16,11 +17,11 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
   return (
     <div className="site">
     <main id="main" className="shell narrow">
-      <span className="brand" style={{ padding: 0 }}><Mark size={32} /> {name}</span>
+      <Link href="/" className="brand" style={{ padding: 0 }}><Mark size={32} /> {name}</Link>
       <h1>{password ? 'Sign in with a password' : 'Sign in'}</h1>
       {password ? <PasswordForm next={safeNext(next)} /> : (
         <>
-          <p className="muted">Every social media post, for every business. We email you a sign-in link; there is no password to remember.</p>
+          <p className="muted">Enter your email and we’ll send you a link to sign in. There’s no password to remember.</p>
           {error === 'link' && <p className="notice bad" role="alert">That sign-in link didn&apos;t work. Links work once and expire after an hour. Ask for a new one.</p>}
           <LoginForm next={safeNext(next)} />
         </>
