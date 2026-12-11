@@ -617,14 +617,14 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
 
 /* ---------- Public site ----------
    2026-12-11 pass: one blue accent, weights 400 to 600, sentence-case labels, spacing on a 4px grid.
-   Rules here are public-page only (.site), so the signed-in app keeps its own look. */
+   Rules marked .site-public reach only home, sign-in, terms and privacy, so the app and the OAuth consent page keep their own look. */
 .site { min-height: 100dvh; display: flex; flex-direction: column; }
 .site-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   padding: 16px 32px; position: sticky; top: 0; z-index: 5;
   background: color-mix(in srgb, var(--ground) 92%, transparent); backdrop-filter: blur(12px);
 }
-.site .brand { font-weight: 600; letter-spacing: -0.02em; }
+.site-public .brand { font-weight: 600; letter-spacing: -0.02em; }
 .site-bar nav { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 .site-bar nav a { color: var(--muted); text-decoration: none; font-weight: 500; transition: color 0.12s; }
 .site-bar nav a:hover { color: var(--ink); }
@@ -632,8 +632,8 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
 .site-actions { display: flex; align-items: center; gap: 20px; }
 .site-signin { color: var(--ink); text-decoration: none; font-weight: 500; }
 .site-signin:hover { text-decoration: underline; text-underline-offset: 4px; }
-.site .button { font-weight: 500; }
-.site strong { font-weight: 600; }
+.site-public .button { font-weight: 500; }
+.site-public strong { font-weight: 600; }
 .site-hero {
   padding: 80px 32px 64px; max-width: 1180px; width: 100%; margin: 0 auto;
   display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr); gap: 64px; align-items: center;
@@ -696,10 +696,10 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
 .site-foot nav { display: flex; gap: 16px; flex-wrap: wrap; }
 .site-foot a { color: var(--muted); }
 /* Sign-in page: same type as the public pages. */
-.site .shell.narrow { gap: 20px; }
-.site .shell.narrow h1 { font: 600 44px/1.05 var(--font); letter-spacing: -0.035em; }
-.site .shell.narrow form.card { padding: 24px; }
-.site .shell.narrow form.card button[type='submit'] { font-weight: 500; }
+.site-public .shell.narrow { gap: 20px; }
+.site-public .shell.narrow h1 { font: 600 44px/1.05 var(--font); letter-spacing: -0.035em; }
+.site-public .shell.narrow form.card { padding: 24px; }
+.site-public .shell.narrow form.card button[type='submit'] { font-weight: 500; }
 @media (max-width: 900px) {
   .site-hero { grid-template-columns: minmax(0, 1fr); padding-top: 40px; gap: 40px; }
   .site-steps { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -820,10 +820,10 @@ dialog { border: 2px solid var(--edge); }
 .bulkbar { border: 2px solid var(--edge); }
 
 /* Public site: the app's flat 2px frames, without the window dressing (no dot grid, no prompt marks, no colored washes) */
-body:has(.site) { background-image: none; }
-.site .eyebrow { letter-spacing: 0; }
-.site .eyebrow::before { content: none; }
-.site .chip { font-weight: 500; }
+body:has(.site-public) { background-image: none; }
+.site-public .eyebrow { letter-spacing: 0; }
+.site-public .eyebrow::before { content: none; }
+.site-public .chip { font-weight: 500; }
 .site-bar { border-bottom: 2px solid var(--edge); }
 .site-steps article, .site-grid.ruled article { border: 0; border-top: 2px solid var(--edge); border-radius: 0; }
 .site-phone, .studio-phone { border: 2px solid var(--edge); }

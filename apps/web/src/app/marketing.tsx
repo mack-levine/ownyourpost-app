@@ -32,7 +32,7 @@ export function Marketing() {
   // elsewhere gets a plain "Source code" link and no deep links that might not exist there.
   const onGitHub = /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+$/.test(sourceUrl);
   return (
-    <div className="site">
+    <div className="site site-public">
       <header className="site-bar">
         <Link href="/" className="brand"><Mark size={28} /> {name}</Link>
         <nav className="site-links" aria-label="Main">
@@ -74,7 +74,7 @@ export function Marketing() {
               <ul className="proof-rows">
                 <li><Pf platform="bluesky" /> Bluesky <span className="chip green"><Icon name="check" size={13} /> Posted 9:00</span></li>
                 <li><Pf platform="discord" /> Discord <span className="chip green"><Icon name="check" size={13} /> Posted 9:00</span></li>
-                <li><Pf platform="x" /> X <span className="chip amber">Reminder sent, words ready</span></li>
+                <li><Pf platform="x" /> X <span className="chip amber">Reminder sent</span></li>
               </ul>
             </div>
           </div>

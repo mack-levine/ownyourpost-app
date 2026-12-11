@@ -15,7 +15,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
   // /login?with=password: only for accounts an operator gave a password, such as a reviewer's demo login.
   const password = method === 'password';
   return (
-    <div className="site">
+    <div className="site site-public">
     <main id="main" className="shell narrow">
       <Link href="/" className="brand" style={{ padding: 0 }}><Mark size={32} /> {name}</Link>
       <h1>{password ? 'Sign in with a password' : 'Sign in'}</h1>

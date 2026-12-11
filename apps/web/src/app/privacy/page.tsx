@@ -22,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function PrivacyPage() {
   const { name, supportEmail, mediaOrigin } = brand();
   return (
-    <div className="site">
+    <div className="site site-public">
       <header className="site-bar">
         <Link href="/" className="brand"><Mark size={28} /> {name}</Link>
         <SiteActions />
