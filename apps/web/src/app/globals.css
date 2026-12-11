@@ -691,8 +691,9 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
 .site-prose ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
 .site-foot {
   margin-top: auto; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-  padding: 24px 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px;
+  padding: 22px 28px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px;
 }
+.site-public .site-foot { padding: 24px 32px; }
 .site-foot nav { display: flex; gap: 16px; flex-wrap: wrap; }
 .site-foot a { color: var(--muted); }
 /* Sign-in page: same type as the public pages. */
@@ -708,7 +709,7 @@ kbd { font: 600 11px var(--font); padding: 1px 5px; border: 1px solid var(--fiel
   .site-grid, .site-grid.two, .site-studio, .site-platforms { grid-template-columns: minmax(0, 1fr); }
   .site-studio { gap: 40px; }
   .site-bar .site-links { display: none; }
-  .site-hero, .site-block, .site-bar, .site-prose, .site-foot { padding-left: 20px; padding-right: 20px; }
+  .site-hero, .site-block, .site-bar, .site-prose, .site-public .site-foot { padding-left: 20px; padding-right: 20px; }
   .site-block { padding-top: 48px; padding-bottom: 48px; }
 }
 .site-price .button, .site-hero .button { align-self: flex-start; }
