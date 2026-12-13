@@ -14,7 +14,7 @@ The hosted version runs at https://ownyourpost.io. The same app is open source u
 
 ## MCP tools
 
-- `list_accounts` (read): the business's accounts with `id`, `platform`, `handle`, `name`, `postedBy` (`sentstamp` means Own Your Post posts it; `by_hand` means the owner gets a reminder and posts it) and `needsReconnect`. Call this first.
+- `list_accounts` (read): the business's accounts with `id`, `business` (the business's name), `platform`, `handle`, `name`, `postedBy` (`sentstamp` means Own Your Post posts it; `by_hand` means the owner gets a reminder and posts it) and `needsReconnect`. Call this first.
 - `list_posts` (read, `from`, `to`): posts in a window. Default 7 days back to 30 days ahead, at most 93 days and 200 posts; `truncated` says when more were left out.
 - `get_post` (read, `postId`): one post with its status and, per account, its status, live link where there is one, and any problem.
 - `create_post` (write, `caption`, `accounts`, `scheduledAt`, `media`): with `scheduledAt` null or left out it saves a draft, which a person later opens in Own Your Post and gives a time. With a time (ISO 8601 with a zone) it waits for a person to approve it. Each account can carry its own caption.

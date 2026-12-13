@@ -28,7 +28,7 @@ All under `/api/v1/`. Times are ISO 8601 with a zone, answered in UTC.
 
 | Call | Scope | What it does |
 |---|---|---|
-| `GET /accounts` | read | The business's accounts: `id`, `platform`, `handle`, `name`, `postedBy` (`sentstamp` or `by_hand`), `needsReconnect`. |
+| `GET /accounts` | read | The business's accounts: `id`, `business` (the business's name), `platform`, `handle`, `name`, `postedBy` (`sentstamp` or `by_hand`), `needsReconnect`. |
 | `GET /posts?from=&to=` | read | Posts timed in the window, posts that went out in it, and drafts with no time made in it. Default: 7 days back to 30 ahead; at most 93 days; at most 200 posts (`truncated` says when more were left out). |
 | `GET /posts/{id}` | read | One post: `status`, `caption`, `scheduledAt`, `timezone`, `label`, `media`, and per account `status`, `caption`, `publishedAt`, `link` (the live post) and `problem`. |
 | `POST /posts` | write | Makes a post. Body: `{"caption": "...", "scheduledAt": "2026-12-05T09:00:00-05:00" or null, "accounts": [{"id": "...", "caption": "own wording, optional"}], "media": ["media id", ...]}`. No time: a draft. A time: waits for approval. `201` with the post. |

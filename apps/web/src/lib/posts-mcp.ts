@@ -21,7 +21,7 @@ export const POSTS_TOOLS: readonly Tool[] = [
   {
     name: 'list_accounts',
     title: 'List connected accounts',
-    description: 'List the social media accounts connected to this business in Own Your Post: id, platform, handle, and whether Own Your Post posts to it or the owner posts it by hand. Use the ids in create_post.',
+    description: 'List the social media accounts connected to this business in Own Your Post: id, the business\'s name, platform, handle, and whether Own Your Post posts to it or the owner posts it by hand. Use the ids in create_post.',
     inputSchema: obj({}),
     annotations: READ,
   },
