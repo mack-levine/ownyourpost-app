@@ -156,8 +156,8 @@ export class XConnector implements Connector {
         return { ok: false, error: refusal(WHO, 'monthly_cap',
           r.cap > 0
             ? `This site's limit of ${r.cap} X posts this month is used up, so this post was not sent and nothing was charged.`
-            : 'Posting to X is switched off on this site until a monthly limit is set, so this post was not sent and nothing was charged.',
-          r.cap > 0 ? 'Wait for next month, or ask the person who runs this site to raise the limit, then press Retry.' : 'Ask the person who runs this site to set a monthly X post limit, then press Retry.') };
+            : 'Posting to X is switched off on this site (its monthly X post limit is 0), so this post was not sent and nothing was charged.',
+          r.cap > 0 ? 'Wait for next month, or ask the person who runs this site to raise the limit, then press Retry.' : 'Ask the person who runs this site to turn X posting back on, then press Retry.') };
       }
       reserved = r.month;
 

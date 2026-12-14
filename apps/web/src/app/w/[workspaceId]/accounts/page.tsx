@@ -51,7 +51,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
   const [metaReady, operator] = connectable ? await Promise.all([readMetaReady(), isOperator(userId)]) : [new Set<string>(), false];
   const tiktokReady = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
   const xReady = connectable && accounts?.some((a) => a.platform === 'x')
-    ? !!(await platformAppId('x')) && (await xMonthlyCap()) > 0 : false;
+    ? !!(await platformAppId('x')) && (await xMonthlyCap()) !== 0 : false;
   const confirming = removable && typeof remove === 'string' ? accounts?.find((a) => a.id === remove) : undefined;
   const cancelledCount = typeof cancelled === 'string' ? Number(cancelled) : 0;
 
@@ -199,8 +199,8 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
                           <p className="muted">
                             X will ask you to approve Own Your Post. Be signed in to X as @{a.handle} first. Own Your Post never sees your
                             password, and you can remove it in X under Settings, Security and account access, Apps and sessions. Words, up to
-                            4 photos or one video go out. X charges this site for each post, so posting stops for the month once this
-                            site’s monthly X limit is reached, and you are told.
+                            4 photos or one video go out. X charges this site for each post, so if its X credit or limit runs out,
+                            posting stops and you are told.
                           </p>
                           <form action={connectX.bind(null, workspaceId, a.id)}>
                             <div className="row"><button type="submit">Connect with X</button></div>
@@ -208,7 +208,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
                         </>
                       ) : (
                         <p className="muted">
-                          Posting to X by itself is not set up on this site yet: it needs X’s app details and a monthly X post limit.{' '}
+                          Posting to X by itself is not set up on this site yet: it needs X’s app details, and X posting must not be switched off.{' '}
                           {operator ? <Link href="/setup#x">Set it up</Link> : 'Ask the person who runs this site.'} Until then you post it yourself, with the words filled in.
                         </p>
                       )}

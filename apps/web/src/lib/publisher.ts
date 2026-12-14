@@ -110,7 +110,7 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
   const telegram = signingMedia(new TelegramConnector({ sessions: telegramSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   const discord = signingMedia(new DiscordConnector({ sessions: discordSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   const slack = signingMedia(new SlackConnector({ sessions: slackSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
-  // X charges per post: every publish first takes one post out of this month's cap (engine_config x_monthly_post_cap).
+  // X charges per post: every publish is counted first, and stopped if this month's optional cap (engine_config x_monthly_post_cap) is reached.
   const x = signingMedia(new XConnector({ sessions: xSessions(secrets, tokenKey(), xApp, { log }), spend: xSpend(db) }), sign);
 
   return (platform) => {

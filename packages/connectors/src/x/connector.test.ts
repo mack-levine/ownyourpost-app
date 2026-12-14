@@ -140,7 +140,7 @@ describe('X publishing', () => {
     const off = setup({}, 0);
     const r = await off.conn.publish(off.creds, target('Kiln day', { media: [photo(1)], postType: 'feed_image' }), 'k');
     expect(r).toMatchObject({ ok: false, error: { class: 'user_fixable', code: 'x.monthly_cap', mayHavePublished: false } });
-    expect(!r.ok && r.error.ownerMessage).toMatch(/switched off on this site until a monthly limit is set/);
+    expect(!r.ok && r.error.ownerMessage).toMatch(/switched off on this site \(its monthly X post limit is 0\)/);
     expect(off.seen).toEqual([]);
 
     const one = setup({}, 1);

@@ -6,10 +6,11 @@
 -- 2. connect_account and slideshow_schedule_post accept X accounts.
 -- 3. auto_media_type says what an automatic X account may carry: words, 1 to 4 photos (JPEG, PNG or WebP,
 --    5 MB each), one GIF on its own, or one MP4 video of 0.5 seconds to 20 minutes, at most 1280x1024, between 1:3 and 3:1.
--- 4. X charges for every post, so posting is capped per calendar month (UTC): engine_config
---    'x_monthly_post_cap'. No row, or 0, means X posting is off and nothing is spent. engine_x_reserve_post takes
---    one post out of the cap before any X call; engine_x_release_post gives it back when nothing reached X.
---    This migration sets no cap.
+-- 4. X charges for every post from the X app's prepaid credit, and X's console has its own spending limit; those
+--    are the main guard. This site can add a monthly cap (calendar month, UTC) in engine_config
+--    'x_monthly_post_cap': no row or blank means no limit, a number caps it, and 0 switches X posting off.
+--    engine_x_reserve_post counts every post (with or without a cap, so one can be set later) before any X call;
+--    engine_x_release_post gives it back when nothing reached X. This migration sets no cap.
 --
 -- Functions changed as text replace one marker each, so lists other migrations widened stay as they are.
 
@@ -79,13 +80,14 @@ create function engine_x_reserve_post() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   v_month text := to_char(engine_now() at time zone 'UTC', 'YYYY-MM');
-  v_cap integer := 0;
+  v_cap integer; -- null: no limit
   v_used integer := 0;
   v_row text;
 begin
-  select case when value ~ '^\s*[0-9]{1,7}\s*$' then trim(value)::integer else 0 end into v_cap
+  -- Unset or blank: no limit. A number caps it (0 is off). Anything else is read as 0, the safe side.
+  select case when value is null or value ~ '^\s*$' then null
+              when value ~ '^\s*[0-9]{1,7}\s*$' then trim(value)::integer else 0 end into v_cap
     from engine_config where key = 'x_monthly_post_cap';
-  v_cap := coalesce(v_cap, 0);
   insert into engine_config (key, value) values ('x_posts_used', v_month || '|0') on conflict (key) do nothing;
   select value into v_row from engine_config where key = 'x_posts_used' for update;
   if split_part(v_row, '|', 1) = v_month and split_part(v_row, '|', 2) ~ '^[0-9]+$' then v_used := split_part(v_row, '|', 2)::integer; end if;

@@ -11,7 +11,7 @@ let xId: string;
 async function svc<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
   return asService(db, async (tx) => (await tx.query<T>(sql, params)).rows);
 }
-const reserve = async () => (await svc<{ r: { ok: boolean; cap: number; used: number; month?: string } }>(`select engine_x_reserve_post() as r`))[0]!.r;
+const reserve = async () => (await svc<{ r: { ok: boolean; cap: number | null; used: number; month?: string } }>(`select engine_x_reserve_post() as r`))[0]!.r;
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -61,12 +61,20 @@ describe("X's client ID", () => {
 });
 
 describe('the monthly X post cap', () => {
-  it('is off until a number is set, so nothing is spent', async () => {
+  it('has no limit while unset or blank, but still counts each post', async () => {
+    expect(await reserve()).toMatchObject({ ok: true, cap: null, used: 1 });
+    await svc(`insert into engine_config (key, value) values ('x_monthly_post_cap', E' \\t\\n')`);
+    expect(await reserve()).toMatchObject({ ok: true, cap: null, used: 2 });
+    await svc(`update engine_config set value = '2020-01|0' where key = 'x_posts_used'`);
+  });
+
+  it('is off at 0, so nothing is spent', async () => {
+    await svc(`update engine_config set value = '0' where key = 'x_monthly_post_cap'`);
     expect(await reserve()).toEqual({ ok: false, cap: 0, used: 0 });
   });
 
   it('takes one post at a time up to the cap, and gives one back', async () => {
-    await svc(`insert into engine_config (key, value) values ('x_monthly_post_cap', '2')`);
+    await svc(`update engine_config set value = '2' where key = 'x_monthly_post_cap'`);
     const first = await reserve();
     expect(first).toMatchObject({ ok: true, cap: 2, used: 1, month: expect.stringMatching(/^\d{4}-\d{2}$/) });
     expect(await reserve()).toMatchObject({ ok: true, cap: 2, used: 2 });

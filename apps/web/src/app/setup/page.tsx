@@ -37,7 +37,7 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
   const xNotice = p === 'x'
     ? notice === 'bad_app_id' ? { kind: 'bad', text: 'That does not look like the X client ID. Copy the OAuth 2.0 Client ID again. Nothing changed.' }
       : notice === 'bad_secret' ? { kind: 'bad', text: 'That does not look like the X client secret. Copy the OAuth 2.0 Client Secret again. Nothing changed.' }
-      : notice === 'saved' ? { kind: 'ok', text: 'Saved. Once a monthly X post limit is set, open a business, go to Accounts, and press Connect with X on its X account.' }
+      : notice === 'saved' ? { kind: 'ok', text: 'Saved. Now open a business, go to Accounts, and press Connect with X on its X account.' }
       : noticeFor(notice, 'X')
     : undefined;
   const removed = (provider: MetaProvider) => `${origin}/api/connect/${provider}/removed`;
@@ -158,14 +158,14 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
         {xNotice && <p className={`notice ${xNotice.kind}`} role="status">{xNotice.text}</p>}
         <p className="muted">
           {xId ? `Using X client ${xId}. To change it, paste a new client ID and secret below.` : 'X gives Own Your Post a client ID and a client secret. X charges for every post, from credit you buy in advance.'}
-          {' '}Monthly X post limit: {xCap > 0 ? `${xCap} posts.` : 'none set, so X posting is off and nothing is spent.'} It is the engine setting <code>x_monthly_post_cap</code>.
+          {' '}This site’s own monthly X post limit: {xCap === null ? 'none set, so X’s credit and spending limit decide.' : xCap === 0 ? '0, so X posting is off and nothing is spent.' : `${xCap} posts.`} It is the optional engine setting <code>x_monthly_post_cap</code>; 0 switches X posting off.
         </p>
         <ol className="plain">
           <li>Open <a href="https://console.x.com" target="_blank" rel="noopener noreferrer">X’s developer console</a>, sign in, and accept the developer agreement.</li>
           <li>Make an app. Under user authentication settings choose <strong>OAuth 2.0</strong>, app type <strong>Web App</strong>, and <strong>Read and write</strong>.</li>
           <li>Paste this as the callback address: <code>{callbackUrl(origin, 'x')}</code>. Use {origin} as the website.</li>
           <li>Copy the <strong>OAuth 2.0 Client ID</strong> and <strong>Client Secret</strong> (not the API key and secret) and paste them here.</li>
-          <li>Buy credit in the console, and set a monthly X post limit for this site. Until the limit is above 0, nothing is sent to X.</li>
+          <li>Buy credit in the console, and set a spending limit there. X stops posting when the credit or that limit runs out, so that is what keeps the bill in check.</li>
         </ol>
         <form action={saveXApp} className="stack">
           <label>

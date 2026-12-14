@@ -48,7 +48,7 @@ export const ACCOUNT_NOTICES: Record<string, AccountNotice> = {
   facebook_no_pages: { kind: 'bad', text: 'Facebook did not share any Page with Own Your Post. Nothing changed. Connect again and tick the Page when Facebook asks.' },
   facebook_not_allowed: { kind: 'bad', text: 'Your Facebook account may not post to that Page. Nothing changed. Ask someone with full control of the Page to connect it.' },
   ...metaNotices('x', 'X', 'Check the X app’s client ID, secret and callback address on this site’s setup page, then try again.'),
-  x_off: { kind: 'bad', text: 'Posting to X is switched off on this site until the person who runs it sets a monthly X post limit, because X charges for each post. Nothing changed.' },
+  x_off: { kind: 'bad', text: 'Posting to X is switched off on this site (its monthly X post limit is 0). Nothing changed. Ask the person who runs this site to turn it back on.' },
   x_cap_used: { kind: 'bad', text: 'This site’s monthly X limit is used up, and connecting counts toward it because X charges for it. Nothing changed. Try again next month, or ask the person who runs this site to raise the limit.' },
   not_ready: { kind: 'bad', text:'Automatic posting is not switched on for this site yet. Nothing changed.' },
   tiktok_not_set_up: { kind: 'bad', text: 'TikTok posting has not been set up on this site yet. Nothing changed. The Slideshow Studio readme lists the steps.' },

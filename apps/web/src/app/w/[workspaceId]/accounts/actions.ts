@@ -215,7 +215,7 @@ export async function connectX(workspaceId: string, accountId: string, form?: Fo
   const app = await xApp();
   if (!app) back('x_not_set_up');
   // Connecting reads the account from X, which X charges for: nothing goes to X until a monthly cap is set.
-  if (!(await xMonthlyCap())) back('x_off');
+  if ((await xMonthlyCap()) === 0) back('x_off');
 
   const origin = await appOrigin();
   const host = (await headers()).get('host');
