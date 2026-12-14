@@ -53,6 +53,8 @@ const NOTICES: Record<string, { kind: 'ok' | 'bad'; text: string }> = {
   sent_back: { kind: 'ok', text: 'Sent back to drafts for changes.' },
   time_passed: { kind: 'bad', text: 'Its time has already passed. Edit the post to pick a new time, then approve it.' },
   owner_only: { kind: 'bad', text: 'In this business only the owner approves posts.' },
+  youtube_held: { kind: 'ok', text: 'Saved. YouTube asks you to approve each upload yourself, so this post waits for that: make the choices below and approve it.' },
+  youtube_choices: { kind: 'bad', text: 'YouTube asks you to approve each upload yourself. Pick who can see the video and whether it is made for kids below, then approve it.' },
   owner_only_retry: { kind: 'bad', text: 'In this business only the owner sends a post out again.' },
   changed: { kind: 'bad', text: 'This post was edited after you opened it. Read it again below, then decide.' },
   nothing_waiting: { kind: 'bad', text: 'Nothing on this post is waiting for approval any more.' },
@@ -154,13 +156,15 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   // A post with an account scheduled in another app is that app's copy: it is changed there, not here.
   const editable = editor && !deleted && live.length > 0 && live.every((t) => EDITABLE.has(t.status)) && !targets.some(isInApp);
   const waiting = live.some((t) => t.status === 'pending_approval');
+  // An automatic YouTube account: approving is the per-upload consent YouTube asks for, with its two choices.
+  const youtubeWaiting = live.some((t) => t.status === 'pending_approval' && t.social_accounts?.platform === 'youtube' && t.social_accounts.publish_mode === 'auto');
   const cancellable = live.filter((t) => CANCELLABLE.has(t.status));
   const hasProof = targets.some((t) => t.status === 'published');
   const inFlight = targets.some((t) => IN_FLIGHT.includes(t.status));
   const mayDecide = can(role, 'post.approve') && (role === 'owner' || !holds?.require_owner_approval_for_changes);
   const mayRetry = role === 'owner' || (role === 'admin' && !holds?.require_owner_approval_for_changes);
   const sentBack = post.status === 'draft' && decisions?.[0]?.decision === 'changes_requested' ? decisions[0] : null;
-  const n = typeof notice === 'string' ? NOTICES[notice] : undefined;
+  const n = typeof notice === 'string' ? NOTICES[(notice === 'created' || notice === 'updated') && youtubeWaiting ? 'youtube_held' : notice] : undefined;
   const nameOf = new Map(targets.map((t) => [t.id, `${platformLabel(t.social_accounts?.platform ?? 'x')} ${handleText(t.social_accounts?.platform ?? 'x', t.social_accounts?.handle ?? '')}`]));
   const base = `/w/${workspaceId}/posts`;
   const direct = role === 'owner' || (role === 'admin' && !holds?.require_owner_approval_for_changes);
@@ -233,7 +237,38 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
           {mayDecide ? (
             <>
               <p>Read it below. Approving schedules it for its time; sending it back returns it to drafts.</p>
-              <form action={approvePost.bind(null, workspaceId, postId, post.content_version)}><button type="submit"><Icon name="check" /> Approve and schedule</button></form>
+              {youtubeWaiting ? (
+                <form action={approvePost.bind(null, workspaceId, postId, post.content_version)} className="stack">
+                  <input type="hidden" name="yt" value="1" />
+                  <p className="muted">
+                    YouTube asks you to approve each upload yourself. The video goes to YouTube at its time with the first line of the words as
+                    its title and all of the words as its description.
+                  </p>
+                  <fieldset>
+                    <legend>Who can see the video on YouTube?</legend>
+                    <label className="check"><input type="radio" name="yt_privacy" value="public" required /> <span>Public</span></label>
+                    <label className="check"><input type="radio" name="yt_privacy" value="unlisted" /> <span>Unlisted: only people with the link</span></label>
+                    <label className="check"><input type="radio" name="yt_privacy" value="private" /> <span>Private: only you</span></label>
+                  </fieldset>
+                  <fieldset>
+                    <legend>Is it made for kids?</legend>
+                    <label className="check"><input type="radio" name="yt_kids" value="yes" required /> <span>Yes, it is made for kids</span></label>
+                    <label className="check"><input type="radio" name="yt_kids" value="no" /> <span>No, it is not made for kids</span></label>
+                  </fieldset>
+                  {role === 'owner' && (
+                    <>
+                      <input type="hidden" name="yt_synthetic_shown" value="1" />
+                      <label className="check">
+                        <input type="checkbox" name="yt_synthetic" />{' '}
+                        <span>Tell YouTube this video has realistic altered or synthetic content (a real person seeming to say or do something they did not, an altered real event or place, or a realistic scene that never happened)</span>
+                      </label>
+                    </>
+                  )}
+                  <div className="row"><button type="submit"><Icon name="check" /> Approve this upload and schedule</button></div>
+                </form>
+              ) : (
+                <form action={approvePost.bind(null, workspaceId, postId, post.content_version)}><button type="submit"><Icon name="check" /> Approve and schedule</button></form>
+              )}
               <form action={sendBackPost.bind(null, workspaceId, postId, post.content_version)} className="stack">
                 <label>
                   What should change? (optional)

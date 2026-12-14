@@ -2,7 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
   BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, MastodonConnector, PLATFORM_LABELS, SlackConnector,
-  TelegramConnector, ThreadsConnector, TikTokConnector, type Connector, type Platform,
+  TelegramConnector, ThreadsConnector, TikTokConnector, YouTubeConnector, type Connector, type Platform,
 } from '@sentstamp/connectors';
 import { InlineQueue, PgStore, PublishEngine, supabaseRpc } from '@sentstamp/engine';
 import { blueskySessions, type SecretStore } from '@/lib/bluesky-sessions';
@@ -15,6 +15,8 @@ import { publicFetch } from '@/lib/public-fetch';
 import { mediaPublicBase, publicMediaUrl } from '@/lib/public-media';
 import { threadsSessions } from '@/lib/threads-sessions';
 import { tiktokSessions } from '@/lib/tiktok-sessions';
+import { platformApp } from '@/lib/platform-apps';
+import { youtubeSessions } from '@/lib/youtube-sessions';
 import { adminClient } from '@/lib/supabase/admin';
 import { tokenKey } from '@/lib/token-box';
 
@@ -108,6 +110,8 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
   const telegram = signingMedia(new TelegramConnector({ sessions: telegramSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   const discord = signingMedia(new DiscordConnector({ sessions: discordSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   const slack = signingMedia(new SlackConnector({ sessions: slackSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
+  // Every YouTube upload is one a person approved (migration 0050); the video streams from storage to Google.
+  const youtube = signingMedia(new YouTubeConnector({ sessions: youtubeSessions(secrets, tokenKey(), () => platformApp('youtube'), { log }) }), sign);
 
   return (platform) => {
     if (platform === 'bluesky') return bluesky;
@@ -119,6 +123,7 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
     if (platform === 'telegram') return telegram;
     if (platform === 'discord') return discord;
     if (platform === 'slack') return slack;
+    if (platform === 'youtube') return youtube;
     return null;
   };
 }

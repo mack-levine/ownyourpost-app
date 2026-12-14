@@ -49,7 +49,8 @@ describe('capabilities', () => {
     expect(CAPABILITIES.bluesky.disclosureField).toBeUndefined();
     expect(postTypeCapability(CAPABILITIES.bluesky, 'text')?.caption).toMatchObject({ unit: 'graphemes', max: 300, maxBytes: 3000 });
     expect(postTypeCapability(CAPABILITIES.x, 'text')?.caption).toMatchObject({ unit: 'x_weighted', max: 280 });
-    expect(postTypeCapability(CAPABILITIES.youtube, 'video')?.title).toEqual({ max: 100, required: true });
+    expect(postTypeCapability(CAPABILITIES.youtube, 'video')?.title).toEqual({ max: 100, required: false });
+    expect(CAPABILITIES.youtube.requiredChoices).toEqual(['privacyStatus', 'madeForKids']);
     expect(CAPABILITIES.youtube.quota).toContainEqual(expect.objectContaining({ bucket: 'videos.insert', limit: 100, window: 'calendar_day_pt' }));
     expect(CAPABILITIES.x.quota).toContainEqual(expect.objectContaining({ limit: 100, window: 'per_15_min' }));
   });
