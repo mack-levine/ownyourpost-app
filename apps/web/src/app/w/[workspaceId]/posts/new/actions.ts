@@ -22,7 +22,7 @@ interface Asset { id: string; mime: string; width: number | null; height: number
 // The platform's photo post type that fits this many photos: one photo, or several (carousel).
 function photoPostType(caps: PlatformCapabilities, count: number): PostType | null {
   if (!count) return 'text';
-  const fits = caps.postTypes.find((p) => (p.type === 'feed_image' || p.type === 'carousel')
+  const fits = caps.postTypes.find((p) => (p.type === 'feed_image' || p.type === 'carousel' || p.type === 'pin')
     && p.media.min <= count && count <= p.media.max && p.media.specs.some((s) => s.kind === 'image'));
   return fits?.type ?? null;
 }
@@ -49,15 +49,36 @@ function readWhen(form: FormData, tz: string, errors: string[], keep: string | n
 }
 
 /** Where Own Your Post publishes a video by itself: as a Reel on Instagram and Facebook, as a plain video elsewhere. */
-const AUTO_VIDEO = new Set(['instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube']);
+const AUTO_VIDEO = new Set(['instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube', 'pinterest']);
 // Asked when a person approves the upload (YouTube, migration 0050), so not of the composer.
 const ASKED_AT_APPROVAL = new Set(['consent.missing', 'choice.missing']);
 const AUTO_REEL = new Set(['instagram', 'facebook_page']);
 
+/** What the person chose for one Pin: its board, title and link. Empty for other platforms. */
+export interface PinChoice { boardId: string; title: string; link: string }
+const BOARD_ID = /^\d{1,30}$/;
+
+function readPin(form: FormData, accountId: string): PinChoice {
+  const field = (name: string) => String(form.get(`${name}_${accountId}`) ?? '').trim();
+  return { boardId: field('pin_board'), title: field('pin_title').slice(0, 100), link: field('pin_link') };
+}
+
+// The person in the composer is choosing this Pin, which is the per-Pin choice Pinterest asks for; the database
+// records it only together with a board.
+const pinOverrides = (pin: PinChoice | undefined) => ({ consentGiven: true, ...(pin?.title ? { title: pin.title } : {}), ...(pin?.link ? { link: pin.link } : {}) });
+
 // The same platform limits pre-flight checks later, so problems show up now rather than at post time.
 // `captionFor` gives the wording for one account: its own, or the main caption.
-function checkAccounts(accounts: Account[], captionFor: (accountId: string) => string, media: Rendition[], scheduledAt: string | null, errors: string[]) {
+function checkAccounts(accounts: Account[], captionFor: (accountId: string) => string, media: Rendition[], scheduledAt: string | null, errors: string[], pins: Map<string, PinChoice>) {
   const postTypes = new Map<string, PostType>();
+  const overridesFor = (a: Account) => (a.platform === 'pinterest' ? pinOverrides(pins.get(a.id)) : {});
+  for (const a of accounts) {
+    const pin = pins.get(a.id);
+    if (a.platform !== 'pinterest' || !pin) continue;
+    const name = `${PLATFORM_LABELS.pinterest} @${a.handle}`;
+    if (scheduledAt && a.publish_mode && a.publish_mode !== 'assisted' && !BOARD_ID.test(pin.boardId)) errors.push(`${name}: Pick the board this Pin goes on.`);
+    if (pin.link && !/^https:\/\/\S+$/.test(pin.link)) errors.push(`${name}: The Pin’s link must be a full web address starting with https://.`);
+  }
   // A video on a hand-posted account: the person saves it from Own Your Post and adds it in the app. Own Your Post
   // records the platform's video post type and checks the words; the video's own rules (shape, length,
   // a YouTube title) are the app's to enforce, so they are not checked here or at pre-flight. Where Own Your Post
@@ -80,7 +101,7 @@ function checkAccounts(accounts: Account[], captionFor: (accountId: string) => s
       }
       postTypes.set(a.id, postType);
       const problems = validateTarget(caps, {
-        targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: {}, media: media.slice(0, 1), disclosure: {},
+        targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: overridesFor(a), media: media.slice(0, 1), disclosure: {},
         scheduledAt: scheduledAt ?? new Date().toISOString(),
       }).filter((r) => r.severity === 'error' && (auto || r.code.startsWith('caption.')) && !ASKED_AT_APPROVAL.has(r.code));
       for (const p of problems) errors.push(`${name}: ${p.message}`);
@@ -97,7 +118,7 @@ function checkAccounts(accounts: Account[], captionFor: (accountId: string) => s
     }
     postTypes.set(a.id, postType);
     const problems = validateTarget(caps, {
-      targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: {}, media, disclosure: {},
+      targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: overridesFor(a), media, disclosure: {},
       scheduledAt: scheduledAt ?? new Date().toISOString(),
     }).filter((r) => r.severity === 'error');
     for (const p of problems) errors.push(`${name}: ${p.message}`);
@@ -109,7 +130,9 @@ const SAVE_ERRORS: [RegExp, string][] = [
   [/time_in_past/, 'That time has passed. Pick a later one. Adding an account to a post that is already due needs a new time.'],
   [/platform_blocked/, 'This business never posts to one of those platforms.'],
   [/child_consent_needed/, 'Tick the box about children in the photos or video first.'],
-  [/photos_hand_posted_only/, 'Own Your Post publishes photos by itself only to Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord and Slack so far. Remove the photos or that account.'],
+  [/photos_hand_posted_only/, 'Own Your Post publishes photos by itself only to Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord, Slack and Pinterest so far. Remove the photos or that account.'],
+  [/one_pin_item/, 'A Pin takes one photo or one video. Remove the others, or post them as separate Pins.'],
+  [/video_length_pinterest/, 'Pinterest takes videos from 4 seconds to 15 minutes long.'],
   [/too_many_photos_bluesky/, 'Bluesky takes up to 4 photos in one post. Remove some, or post the rest separately.'],
   [/too_many_photos_auto/, 'Too many photos for one of those accounts. Mastodon takes up to 4; Telegram, Discord and Slack up to 10.'],
   [/too_many_photos/, 'A post takes up to 10 photos. Remove some.'],
@@ -141,6 +164,7 @@ const saveError = (message: string | undefined): ComposeState =>
 interface Draft {
   caption: string; mediaIds: string[]; label: string; scheduledAt: string | null;
   accounts: Account[]; postTypes: Map<string, PostType>; ownWording: (accountId: string) => string | null;
+  pins: Map<string, PinChoice>;
 }
 
 // Reads and checks everything the composer sends. Problems are added to `errors` in the order a person fixes them.
@@ -172,8 +196,9 @@ async function readDraft(workspaceId: string, tz: string, form: FormData, errors
   if (scheduledAt && (hasBlank(caption) || accountIds.some((id) => hasBlank(ownWording(id))))) {
     errors.push('The words still have a “[Fill in: …]” blank. Write that part, or save it as a draft.');
   }
-  const postTypes = checkAccounts(accounts ?? [], (id) => ownWording(id) ?? caption, asRenditions(mediaIds, byId), scheduledAt, errors);
-  return { caption, mediaIds, label, scheduledAt, accounts: accounts ?? [], postTypes, ownWording };
+  const pins = new Map((accounts ?? []).filter((a) => a.platform === 'pinterest').map((a) => [a.id, readPin(form, a.id)]));
+  const postTypes = checkAccounts(accounts ?? [], (id) => ownWording(id) ?? caption, asRenditions(mediaIds, byId), scheduledAt, errors, pins);
+  return { caption, mediaIds, label, scheduledAt, accounts: accounts ?? [], postTypes, ownWording, pins };
 }
 
 // Photo descriptions typed in the composer are saved to the photos first, because a post Own Your Post
@@ -198,7 +223,8 @@ async function saveDescriptions(workspaceId: string, userId: string, form: FormD
 
 const targetsOf = (d: Draft) => d.accounts.map((a) => {
   const own = d.ownWording(a.id);
-  return { accountId: a.id, postType: d.postTypes.get(a.id), ...(own ? { caption: own } : {}) };
+  const pin = d.pins.get(a.id);
+  return { accountId: a.id, postType: d.postTypes.get(a.id), ...(own ? { caption: own } : {}), ...(pin ? { boardId: pin.boardId, title: pin.title, link: pin.link } : {}) };
 });
 
 export async function createPostAction(workspaceId: string, _prev: ComposeState, form: FormData): Promise<ComposeState> {

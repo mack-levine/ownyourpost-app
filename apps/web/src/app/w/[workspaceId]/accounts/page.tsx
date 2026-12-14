@@ -12,7 +12,7 @@ import { PlatformGrid } from '@/app/ui/platform-grid';
 import { accountNotice } from '@/lib/account-notices';
 import { LINK_FAILED, META_PLATFORMS, PASTE_PLATFORMS } from '@/lib/link-accounts';
 import { PASTE_WORDS, PasteFields, PasteSteps } from '@/app/ui/paste-fields';
-import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectTikTok, connectYouTube, postByHand, removeAccount } from './actions';
+import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectPinterest, connectTikTok, connectYouTube, postByHand, removeAccount } from './actions';
 
 export const metadata: Metadata = { title: 'Accounts' };
 
@@ -50,6 +50,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
   const [metaReady, operator] = connectable ? await Promise.all([readMetaReady(), isOperator(userId)]) : [new Set<string>(), false];
   const tiktokReady = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
   const youtubeReady = connectable && accounts?.some((a) => a.platform === 'youtube') ? !!(await platformAppId('youtube')) : false;
+  const pinterestReady = connectable && accounts?.some((a) => a.platform === 'pinterest') ? !!(await platformAppId('pinterest')) : false;
   const confirming = removable && typeof remove === 'string' ? accounts?.find((a) => a.id === remove) : undefined;
   const cancelledCount = typeof cancelled === 'string' ? Number(cancelled) : 0;
 
@@ -168,6 +169,27 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
                         <div className="row"><button type="submit">Connect</button></div>
                       </form>
                       <p className="muted">{PASTE_WORDS[a.platform]}</p>
+                    </details>
+                  )}
+                  {a.platform === 'pinterest' && connectable && (a.publish_mode === 'assisted' || a.status !== 'active') && (
+                    <details>
+                      <summary>{a.publish_mode === 'assisted' ? 'Turn on automatic posting' : 'Connect again'}</summary>
+                      {pinterestReady ? (
+                        <>
+                          <p className="muted">
+                            Pinterest will ask you to approve Own Your Post. Be signed in as {a.handle} first; it must be a business account.
+                            Own Your Post never sees your password. One photo or one video goes out as a Pin, on the board you pick for each post.
+                          </p>
+                          <form action={connectPinterest.bind(null, workspaceId, a.id)}>
+                            <div className="row"><button type="submit">Connect with Pinterest</button></div>
+                          </form>
+                        </>
+                      ) : (
+                        <p className="muted">
+                          Own Your Post’s connection to Pinterest has not been set up on this site yet.{' '}
+                          {operator ? <Link href="/setup#pinterest">Set it up (once)</Link> : 'Ask the person who runs this site.'}
+                        </p>
+                      )}
                     </details>
                   )}
                   {a.platform === 'tiktok' && connectable && (a.publish_mode === 'assisted' || a.status !== 'active') && (

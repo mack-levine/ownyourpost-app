@@ -12,7 +12,7 @@ export const PLATFORM_ORDER: PlatformKey[] = [
 ];
 
 /** Platforms Own Your Post can post to by itself today. On every other one the owner posts and is reminded. */
-export const POSTS_ITSELF = new Set<string>(['bluesky', 'threads', 'instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube']);
+export const POSTS_ITSELF = new Set<string>(['bluesky', 'threads', 'instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube', 'pinterest']);
 
 /** Platforms connected by pasting what the owner made there: a bot token, a webhook address, an app token. */
 export const PASTE_PLATFORMS = new Set<string>(['telegram', 'discord', 'slack']);

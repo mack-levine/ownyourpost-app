@@ -14,3 +14,4 @@ export * from './telegram';
 export * from './discord';
 export * from './slack';
 export * from './youtube';
+export * from './pinterest';

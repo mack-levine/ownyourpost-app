@@ -6,8 +6,11 @@ import { requireUser } from '@/lib/auth';
 import { appOrigin, callbackUrl, isOperator, META_PROVIDERS, platformAppId, type MetaProvider } from '@/lib/platform-apps';
 import { saveMetaApp, saveYouTubeApp } from './actions';
 
-export const metadata: Metadata = { title: 'Meta setup' };
+export const metadata: Metadata = { title: 'Sign-in setup' };
 export const dynamic = 'force-dynamic';
+
+const APPS = { ...META_PROVIDERS, pinterest: { platform: 'pinterest', label: 'Pinterest' } } as const;
+type SetupProvider = keyof typeof APPS;
 
 function noticeFor(notice: unknown, label: string): { kind: 'ok' | 'bad'; text: string } | undefined {
   switch (notice) {
@@ -30,15 +33,17 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
   const { user } = await requireUser();
   if (!(await isOperator(user.id))) notFound();
   const { notice, p } = await searchParams;
-  const [origin, threads, instagram, facebook, youtube] = await Promise.all([appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook'), platformAppId('youtube')]);
+  const [origin, threads, instagram, facebook, pinterest, youtube] = await Promise.all([
+    appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook'), platformAppId('pinterest'), platformAppId('youtube'),
+  ]);
   const yn = p === 'youtube' ? (notice === 'bad_client_id'
     ? { kind: 'bad' as const, text: 'That does not look like a Google client ID. It ends in .apps.googleusercontent.com. Copy it again.' }
     : noticeFor(notice, 'YouTube')) : undefined;
   const removed = (provider: MetaProvider) => `${origin}/api/connect/${provider}/removed`;
-  const shown = typeof p === 'string' && p in META_PROVIDERS ? (p as MetaProvider) : null;
+  const shown = typeof p === 'string' && p in APPS ? (p as SetupProvider) : null;
 
-  const section = (provider: MetaProvider, appId: string | null, intro: string, steps: ReactNode, after: string, extra?: ReactNode) => {
-    const { platform, label } = META_PROVIDERS[provider];
+  const section = (provider: SetupProvider, appId: string | null, intro: string, steps: ReactNode, after: string, extra?: ReactNode) => {
+    const { platform, label } = APPS[provider];
     const n = shown === provider ? noticeFor(notice, label) : undefined;
     return (
       <section className="card" id={platform}>
@@ -75,7 +80,7 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
   return (
     <main id="main" className="shell">
       <Link href="/" className="muted back">← All businesses</Link>
-      <h1>Threads, Instagram and Facebook setup</h1>
+      <h1>Threads, Instagram, Facebook, YouTube and Pinterest setup</h1>
       {section('instagram', instagram,
         'Meta gives Own Your Post an app ID, a secret and a login configuration ID. You make them in Meta’s developer dashboard and paste them here. It takes about 15 minutes and is free.',
         <>
@@ -186,6 +191,24 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
           verification before people outside the test list can connect.
         </p>
       </section>
+      {section('pinterest', pinterest,
+        'Pinterest gives Own Your Post an app ID and a secret. You make them on Pinterest’s developer site and paste them here. The app is free.',
+        <>
+          <li>Sign in to Pinterest with a business account. A personal account can be switched to a free business account in its settings.</li>
+          <li>
+            Open{' '}
+            <a href="https://developers.pinterest.com/apps/" target="_blank" rel="noopener noreferrer">Pinterest’s My apps page</a>{' '}
+            and ask for a new app. Pinterest asks for the app’s name, a clear description of what it does, and its website and privacy policy
+            ({origin}/privacy). Pinterest approves it for Trial access.
+          </li>
+          <li>In the app’s settings, add this redirect URI and save: <code>{callbackUrl(origin, 'pinterest')}</code></li>
+          <li>Copy the <strong>App ID</strong> and the <strong>App secret key</strong> and paste them here.</li>
+          <li>
+            Trial access makes Pins that only the account that made them can see. For Pins everyone sees, press <strong>Upgrade</strong> on the
+            app in My apps and send Pinterest a short screen recording: connecting a Pinterest account here, then a Pin being made.
+          </li>
+        </>,
+        'The secret is encrypted before it is saved and is never shown again. Until Pinterest grants Standard access, the Pins Own Your Post makes are visible only to the account that made them.')}
     </main>
   );
 }

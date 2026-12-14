@@ -1,7 +1,7 @@
 'use server';
 
 import {
-  facebookAuthorizeUrl, instagramAuthorizeUrl, loginWithAppPassword, mastodonAuthorizeUrl, parseMastodonHandle, threadsAuthorizeUrl, tiktokAuthorizeUrl, youtubeAuthorizeUrl,
+  facebookAuthorizeUrl, instagramAuthorizeUrl, loginWithAppPassword, mastodonAuthorizeUrl, parseMastodonHandle, pinterestAuthorizeUrl, threadsAuthorizeUrl, tiktokAuthorizeUrl, youtubeAuthorizeUrl,
   XrpcError, type AppPasswordTokens,
 } from '@sentstamp/connectors';
 import { cookies, headers } from 'next/headers';
@@ -227,6 +227,32 @@ export async function connectYouTube(workspaceId: string, accountId: string, for
     ...(form?.get('back') === 'link' ? { back: 'link' as const } : {}),
   });
   redirect(youtubeAuthorizeUrl(app.appId, callbackUrl(origin, 'youtube'), state));
+}
+
+/** Starts Pinterest sign-in. The owner approves on Pinterest; /api/connect/pinterest/callback stores the tokens. */
+export async function connectPinterest(workspaceId: string, accountId: string, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'account.connect');
+  const back = (notice: string): never => redirect(linkReturn(form?.get('back'), workspaceId, notice));
+  const { data: account } = await adminClient().from('social_accounts').select('id, platform')
+    .eq('id', accountId).eq('workspace_id', workspaceId).is('removed_at', null).maybeSingle();
+  if (!account || account.platform !== 'pinterest') back('failed');
+  if (!hasTokenKey()) back('not_ready');
+  const app = await platformApp('pinterest');
+  if (!app) return back('pinterest_not_set_up');
+
+  const origin = await appOrigin();
+  const host = (await headers()).get('host');
+  if (host && host !== new URL(origin).host) redirect(`${origin}/w/${workspaceId}/accounts?notice=pinterest_use_main_address`);
+
+  const nonce = newNonce();
+  (await cookies()).set(STATE_COOKIE, nonce, {
+    httpOnly: true, secure: true, sameSite: 'lax', path: '/api/connect', maxAge: STATE_TTL_MS / 1000,
+  });
+  const state = sealState(tokenKey(), {
+    provider: 'pinterest', workspaceId, accountId, userId, nonce, expiresAt: Date.now() + STATE_TTL_MS,
+    ...(form?.get('back') === 'link' ? { back: 'link' as const } : {}),
+  });
+  redirect(pinterestAuthorizeUrl(app.appId, callbackUrl(origin, 'pinterest'), state));
 }
 
 export async function postByHand(workspaceId: string, accountId: string) {

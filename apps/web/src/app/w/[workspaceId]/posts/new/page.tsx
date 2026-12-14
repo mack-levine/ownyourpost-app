@@ -65,7 +65,7 @@ export default async function NewPostPage({ params, searchParams }: PageProps<'/
         </section>
       ) : (
         <Composer
-          workspaceId={workspaceId} business={workspace.name} color={(await loadBusinesses()).businesses.find((b) => b.id === workspaceId)?.color ?? businessColor(workspaceId)} accounts={c.accounts} library={c.library} labels={c.labels}
+          workspaceId={workspaceId} business={workspace.name} color={(await loadBusinesses()).businesses.find((b) => b.id === workspaceId)?.color ?? businessColor(workspaceId)} accounts={c.accounts} boards={c.boards} library={c.library} labels={c.labels}
           today={today} start={start} timezone={workspace.timezone} childConsent={c.childConsent} needsApproval={!direct} initial={initial}
           submissionKey={randomUUID()}
         />

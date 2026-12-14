@@ -1,8 +1,31 @@
 import 'server-only';
-import type { ComposerAccount, LibraryPhoto } from '@/app/w/[workspaceId]/posts/new/composer';
+import { listPinterestBoards } from '@sentstamp/connectors';
+import type { ComposerAccount, LibraryPhoto, PinBoards } from '@/app/w/[workspaceId]/posts/new/composer';
 import { composerAccount } from '@/lib/composer-accounts';
 import { signedMediaUrls } from '@/lib/media-server';
+import { pinterestSessions } from '@/lib/pinterest-sessions';
+import { platformApp } from '@/lib/platform-apps';
+import { accountSecrets } from '@/lib/publisher';
+import { adminClient } from '@/lib/supabase/admin';
 import { userClient } from '@/lib/supabase/server';
+import { hasTokenKey, tokenKey } from '@/lib/token-box';
+
+/**
+ * The boards of each automatic Pinterest account, read live each time the composer opens: Pinterest's terms
+ * forbid keeping its data, so only the board a post uses is saved, with that post. Null where they could not be read.
+ */
+async function pinterestBoards(accounts: ComposerAccount[]): Promise<PinBoards> {
+  const pins = accounts.filter((a) => a.platform === 'pinterest' && a.auto);
+  if (!pins.length || !hasTokenKey()) return {};
+  const sessions = pinterestSessions(accountSecrets(adminClient()), tokenKey(), () => platformApp('pinterest'));
+  return Object.fromEntries(await Promise.all(pins.map(async (a) => {
+    try {
+      return [a.id, await listPinterestBoards(fetch, (await sessions(a.id)).accessToken)];
+    } catch {
+      return [a.id, null];
+    }
+  })));
+}
 
 interface MediaRow { id: string; r2_key: string; alt_text: string | null; mime: string }
 
@@ -15,7 +38,7 @@ export async function asLibraryPhotos(rows: MediaRow[]): Promise<LibraryPhoto[]>
 
 /** What the composer needs about a business: its accounts, its recent photos, its labels and its rules. */
 export async function loadComposer(workspaceId: string): Promise<{
-  accounts: ComposerAccount[]; library: LibraryPhoto[]; labels: string[]; childConsent: boolean; ownerApproves: boolean;
+  accounts: ComposerAccount[]; library: LibraryPhoto[]; labels: string[]; childConsent: boolean; ownerApproves: boolean; boards: PinBoards;
 }> {
   const supabase = await userClient();
   const [{ data: rows }, { data: holds }, { data: media }, { data: labelRows }] = await Promise.all([
@@ -24,8 +47,10 @@ export async function loadComposer(workspaceId: string): Promise<{
     supabase.from('media_assets').select('id, r2_key, alt_text, mime').eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(60),
     supabase.from('posts').select('campaign').eq('workspace_id', workspaceId).is('deleted_at', null).not('campaign', 'is', null).limit(500),
   ]);
+  const accounts = (rows ?? []).map(composerAccount);
   return {
-    accounts: (rows ?? []).map(composerAccount),
+    accounts,
+    boards: await pinterestBoards(accounts),
     library: await asLibraryPhotos((media ?? []) as MediaRow[]),
     labels: [...new Set((labelRows ?? []).map((r) => r.campaign as string))].sort(),
     childConsent: holds?.require_child_consent ?? false,
@@ -35,7 +60,7 @@ export async function loadComposer(workspaceId: string): Promise<{
 
 interface SourcePost {
   base_caption: string; campaign: string | null;
-  post_targets: { account_id: string; status: string; overrides: { caption?: string } | null; last_error_message?: string | null; scheduled_in_app?: string | null }[];
+  post_targets: { account_id: string; status: string; overrides: { caption?: string; boardId?: string; title?: string; link?: string } | null; last_error_message?: string | null; scheduled_in_app?: string | null }[];
   post_media: { position: number; media_assets: MediaRow | null }[];
 }
 
@@ -49,6 +74,8 @@ export async function composerInitial(post: SourcePost, liveAccountIds: Set<stri
     overrides: Object.fromEntries(targets.flatMap((t) => (t.overrides?.caption ? [[t.account_id, t.overrides.caption]] : []))),
     photos: await asLibraryPhotos(photos),
     label: post.campaign ?? '',
+    pins: Object.fromEntries(targets.flatMap((t) => (t.overrides?.boardId
+      ? [[t.account_id, { boardId: t.overrides.boardId, title: t.overrides.title ?? '', link: t.overrides.link ?? '' }]] : []))),
   };
 }
 

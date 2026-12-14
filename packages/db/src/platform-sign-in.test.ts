@@ -11,7 +11,7 @@ let ws: string;
 let threads: string;
 let facebook: string;
 let instagram: string;
-let pinterest: string;
+let linkedin: string;
 
 async function svc<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
   return asService(db, async (tx) => (await tx.query<T>(sql, params)).rows);
@@ -27,7 +27,7 @@ beforeAll(async () => {
   ws = (await svc<{ id: string }>(`select create_workspace($1, null, 'Founder Co', 'Pine Hill Pottery', 'America/New_York', null) as id`, [OWNER]))[0]!.id;
   threads = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'threads', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
   instagram = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'instagram', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
-  pinterest = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'pinterest', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
+  linkedin = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'linkedin', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
   facebook = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'facebook_page', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
 });
 afterAll(async () => db.close());
@@ -103,7 +103,7 @@ describe('connect_account for Threads', () => {
     expect((await app('facebook'))!.app_id).toBe('33333');
     for (const id of [facebook, instagram]) await svc(`select connect_account($1::uuid, $2::uuid, $3::uuid, 'v1.x')`, [OWNER, ws, id]);
     expect(await svc(`select publish_mode from social_accounts where id in ($1::uuid, $2::uuid)`, [facebook, instagram])).toEqual([{ publish_mode: 'auto' }, { publish_mode: 'auto' }]);
-    await expect(svc(`select connect_account($1::uuid, $2::uuid, $3::uuid, 'v1.x')`, [OWNER, ws, pinterest])).rejects.toThrow('platform_not_supported');
+    await expect(svc(`select connect_account($1::uuid, $2::uuid, $3::uuid, 'v1.x')`, [OWNER, ws, linkedin])).rejects.toThrow('platform_not_supported');
   });
 });
 

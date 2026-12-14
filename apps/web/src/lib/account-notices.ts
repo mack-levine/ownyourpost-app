@@ -47,6 +47,8 @@ export const ACCOUNT_NOTICES: Record<string, AccountNotice> = {
   ...metaNotices('facebook', 'Facebook', 'Check that you have a role on the Meta app, then try again.'),
   facebook_no_pages: { kind: 'bad', text: 'Facebook did not share any Page with Own Your Post. Nothing changed. Connect again and tick the Page when Facebook asks.' },
   facebook_not_allowed: { kind: 'bad', text: 'Your Facebook account may not post to that Page. Nothing changed. Ask someone with full control of the Page to connect it.' },
+  ...metaNotices('pinterest', 'Pinterest', 'Check the app’s redirect address on Pinterest, then try again.'),
+  pinterest_not_business: { kind: 'bad', text: 'Own Your Post connects Pinterest business accounts only, because Pinterest limits what apps may read from personal accounts. Nothing changed. Switch this account to a free business account in Pinterest’s settings, then connect again.' },
   not_ready: { kind: 'bad', text: 'Automatic posting is not switched on for this site yet. Nothing changed.' },
   tiktok_not_set_up: { kind: 'bad', text: 'TikTok posting has not been set up on this site yet. Nothing changed. The Slideshow Studio readme lists the steps.' },
   tiktok_cancelled: { kind: 'bad', text: 'You cancelled on TikTok, so nothing changed.' },
