@@ -7,7 +7,7 @@ export interface CalendarPost {
   status: string;
   scheduled_at: string | null;
   campaign?: string | null;
-  post_targets: { id: string; status: string; scheduled_in_app?: string | null; social_accounts: { platform: string; handle: string } | null }[];
+  post_targets: { id: string; status: string; scheduled_in_app?: string | null; overrides?: { caption?: string } | null; social_accounts: { platform: string; handle: string } | null }[];
   post_media?: { position: number }[];
 }
 

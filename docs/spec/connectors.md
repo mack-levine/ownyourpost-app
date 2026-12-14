@@ -138,6 +138,7 @@ Added 2026-10-31 so a platform can be used before, or without, paid API access (
 
 - An account's `publish_mode` is `auto` (the connector posts) or `assisted` (The owner posts by hand). An assisted account has no login token.
 - Pre-flight still checks the platform's published limits (length, media counts) from its capabilities file, with no API call.
-- At post time the job moves the target to `awaiting_owner` and pushes an amber "your turn" alert. The post screen offers Copy caption, Download media and, where the platform has a public share link (X, Bluesky, Threads; `composeLink()`), a button that opens its compose screen with the caption filled in.
+- At post time the job moves the target to `awaiting_owner` and pushes an amber "your turn" alert. The post screen offers Copy caption and "Post it yourself" (`handOffLink()`): one press copies the caption, saves the photos and opens the platform. Where the platform has a public share link (X, Bluesky, Threads, Mastodon, Telegram, Pinterest with a photo) its compose screen opens with the caption filled in; elsewhere its own create page opens.
+- "Post it yourself" works on every account, before its time too, once the post is approved. `hand_off_target` (migration 0053) moves the target to `awaiting_owner` under a row lock with a compare-and-set, bumping its generation, so on an automatic account the publishing job's claim then finds nothing to send; if the job claimed first, the hand-off is refused. Moving the post to a new time puts it back on the schedule.
 - Mark as posted takes an optional https link and sets `confirmation = owner_marked`: we record what the owner said and never claim we checked it.
 - The sweeper re-sends a reminder a crash skipped, the same way it re-raises failure alerts.

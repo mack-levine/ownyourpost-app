@@ -1,4 +1,4 @@
-import { composeLink, type Platform } from '@sentstamp/connectors';
+import { handOffLink, type Platform } from '@sentstamp/connectors';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -19,11 +19,12 @@ import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel 
 import { userClient } from '@/lib/supabase/server';
 import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
+import { PostItYourself } from './post-it-yourself';
 
 export const metadata: Metadata = { title: 'Post' };
 
-// Not yet due and not gone. On a hand-posted account these can be opened with the words filled in and
-// posted now. Never offered on an account Own Your Post publishes to itself, which would post it a second time.
+// Not yet due and not gone. Any of these can be posted by hand now with "Post it yourself", once approved;
+// on an account Own Your Post posts to itself, that also stops the automatic send (migration 0053).
 const EARLY = new Set(['draft', 'pending_approval', 'approved', 'scheduled']);
 // From these a hand-posted post can be marked as posted in one press, without waiting for its time.
 const MARK_EARLY = new Set(['scheduled', 'at_risk']);
@@ -396,8 +397,13 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             const platform = (t.social_accounts?.platform ?? 'x') as Platform;
             const label = targetLabel(t);
             const caption = t.overrides?.caption ?? post.base_caption;
-            const open = composeLink(platform, caption);
+            const filled = handOffLink(platform, { text: caption, handle: t.social_accounts?.handle, photoUrl: photos.some((p) => !isVideo(p.mime)) ? 'https://photo' : null }).filled;
+            const auto = t.social_accounts?.publish_mode !== 'assisted';
             const own = caption !== post.base_caption;
+            const handOff = (label?: string, secondary?: boolean) => (
+              <PostItYourself workspaceId={workspaceId} postId={postId} targetId={t.id} caption={caption} platform={platformLabel(platform)} label={label} secondary={secondary} />
+            );
+            const what = filled ? `Opens ${platformLabel(platform)} with the words filled in` : `Copies the words and opens ${platformLabel(platform)}`;
             const numbers = results.get(t.id);
             return (
               <section key={t.id} className="card" aria-label={nameOf.get(t.id)}>
@@ -492,45 +498,43 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                 {IN_FLIGHT.includes(t.status) && (
                   <p className="muted">Own Your Post is on it. This page shows the live link once the post is confirmed.</p>
                 )}
-                {/* Before its time (or with no time yet): the same one-tap open, so a draft can go out by hand now. */}
-                {editor && !deleted && (EARLY.has(t.status) || t.status === 'at_risk') && t.social_accounts?.publish_mode === 'assisted' && (
-                  <details>
-                    <summary>Post it by hand now</summary>
-                    <div className="stack" style={{ marginTop: 8 }}>
+                {/* Before its time (or with no time yet): post it yourself now. On an account Own Your Post posts to
+                    itself, both choices show, and choosing this one stops the automatic send. */}
+                {editor && !deleted && !isInApp(t) && (EARLY.has(t.status) || t.status === 'at_risk') && (
+                  <div className="stack">
+                    {auto && t.status === 'scheduled' && <p className="muted">Posts automatically at its time, and the live link shows here. Or post it yourself instead.</p>}
+                    {auto && t.status === 'draft' && <p className="muted">To post it automatically, give it a time (Edit). Or post it yourself now.</p>}
+                    {t.status === 'pending_approval' || (t.status === 'draft' && !direct) ? (
+                      <p className="muted">Once it is approved you can post it yourself.</p>
+                    ) : (
                       <div className="row">
-                        {open && <a className="button secondary sm" href={open} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} /> Open {platformLabel(platform)} with this filled in</a>}
-                        <CopyButton text={caption} small />
+                        {handOff(undefined, auto && t.status === 'scheduled')}
+                        <span className="muted">{what}{photos.length > 0 ? ' and saves the photos' : ''}.{auto ? ' Own Your Post then won’t post it.' : ''}</span>
                       </div>
-                      {MARK_EARLY.has(t.status) ? (
-                        <form action={markPosted.bind(null, workspaceId, postId, t.id)} className="stack">
+                    )}
+                    {!auto && MARK_EARLY.has(t.status) && (
+                      <details>
+                        <summary>Already posted it?</summary>
+                        <form action={markPosted.bind(null, workspaceId, postId, t.id)} className="stack" style={{ marginTop: 8 }}>
                           <label>
-                            Already posted it? Paste its link (optional, keeps the proof)
+                            Paste its link (optional, keeps the proof)
                             <input name="link" type="url" inputMode="url" placeholder="https://" autoComplete="off" />
                           </label>
                           <div className="row"><button type="submit" className="sm"><Icon name="check" size={15} /> Mark as posted</button><span className="muted">Own Your Post then won’t remind you about it.</span></div>
                         </form>
-                      ) : (
-                        <p className="muted">
-                          {post.scheduled_at
-                            ? 'Posted it this way? Once it is approved and on the schedule you can mark it as posted here.'
-                            : 'Posted it this way? Give it a time (Edit), then mark it as posted here so your record stays right.'}
-                        </p>
-                      )}
-                    </div>
-                  </details>
-                )}
-                {editor && EARLY.has(t.status) && t.social_accounts?.publish_mode !== 'assisted' && post.scheduled_at && (
-                  <p className="muted">This goes out automatically at its time, and the live link shows here.</p>
+                      </details>
+                    )}
+                  </div>
                 )}
                 {t.status === 'awaiting_owner' && editor && (
                   <>
+                    {auto && <p className="muted">You chose to post this one yourself, so Own Your Post won’t post it. Moving the post to a new time puts it back on automatic.</p>}
                     <ol className="plain">
-                      {photos.length > 0 && <li>Save the {photos.length === 1 ? 'photo' : `${photos.length} photos`}.</li>}
-                      <li>{open ? `Open ${platformLabel(platform)} with the words filled in` : `Copy the words and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the photos,' : ''} and press Post.</li>
+                      <li>{filled ? `Open ${platformLabel(platform)} with the words filled in` : `Copy the words and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the saved photos,' : ''} and press Post.</li>
                       <li>Come back and mark it as posted.</li>
                     </ol>
                     <div className="row">
-                      {open && <a className="button" href={open} target="_blank" rel="noopener noreferrer"><Icon name="external" /> Open {platformLabel(platform)}</a>}
+                      {handOff(`Open ${platformLabel(platform)}`)}
                       <CopyButton text={caption} />
                     </div>
                     <form action={markPosted.bind(null, workspaceId, postId, t.id)} className="stack">

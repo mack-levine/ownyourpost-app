@@ -17,6 +17,7 @@ import { firstMedia } from '@/lib/thumbs';
 import { loadTodos } from '@/lib/todo';
 import { MediaView } from '@/app/ui/media-view';
 import { bulkPosts, restorePost } from './[postId]/actions';
+import { PostItYourself } from './[postId]/post-it-yourself';
 import { CalendarGrid, type Cell, type Pill } from './calendar-grid';
 import { Filters } from './filters';
 
@@ -28,6 +29,8 @@ const DAY = 86_400_000;
 const MAX_PILLS = 3;
 const DATED_LIMIT = 1000;
 const DRAFT_LIMIT = 200;
+// Target states "Post it yourself" works from without a new approval (migration 0053).
+const HAND_OFF = new Set(['approved', 'scheduled', 'at_risk', 'awaiting_owner']);
 
 const NOTICES: Record<string, (n: string, of: string) => { kind: 'ok' | 'bad'; text: string }> = {
   deleted: () => ({ kind: 'ok', text: 'Post deleted. It is under Recently deleted if you want it back.' }),
@@ -68,7 +71,7 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
   const shown = view === 'month' ? monthDays(day) : view === 'week' ? weekDays(day) : [];
   const since = shown.length ? new Date(new Date(`${shown[0]}T00:00:00Z`).getTime() - 2 * DAY) : new Date(now.getTime() - PAST_DAYS * DAY);
   const until = shown.length ? new Date(new Date(`${shown.at(-1)}T00:00:00Z`).getTime() + 3 * DAY) : new Date(now.getTime() + AHEAD_DAYS * DAY);
-  const select = 'id, base_caption, status, scheduled_at, campaign, deleted_at, post_targets(id, status, scheduled_in_app, social_accounts(platform, handle)), post_media(position, media_assets(r2_key, mime))';
+  const select = 'id, base_caption, status, scheduled_at, campaign, deleted_at, post_targets(id, status, scheduled_in_app, overrides, social_accounts(platform, handle)), post_media(position, media_assets(r2_key, mime))';
 
   const [{ data: dated, error }, { data: undated, error: undatedError }, { data: gone }, { data: accounts }, { data: labelRows }, { businesses }] = await Promise.all([
     supabase.from('posts').select(select).eq('workspace_id', workspaceId).is('deleted_at', null)
@@ -147,6 +150,10 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
   const n = NOTICES[noticeKey]?.(one(sp.n), one(sp.of));
   const nowMs = now.getTime();
 
+  // Accounts whose post can go out by hand from the list: approved or on the schedule, or a draft for someone
+  // who schedules without approval (hand_off_target re-checks, including the owner-approval hold).
+  const handsOff = (t: Post['post_targets'][number]) => !!t.social_accounts && !isInApp(t)
+    && (HAND_OFF.has(t.status) || (t.status === 'draft' && (role === 'owner' || role === 'admin')));
   const row = (p: Post, withDay = false, pick = false) => {
     const photos = p.post_media?.length ?? 0;
     const live = p.post_targets.filter((t) => t.status !== 'cancelled' || isInApp(t));
@@ -168,6 +175,14 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
             </span>
           </span>
         </Link>
+        {editor && p.post_targets.some(handsOff) && (
+          <span className="stack" style={{ gap: 6, flex: 'none' }}>
+            {p.post_targets.filter(handsOff).map((t) => (
+              <PostItYourself key={t.id} small secondary workspaceId={workspaceId} postId={p.id} targetId={t.id} caption={t.overrides?.caption ?? p.base_caption}
+                platform={platformLabel(t.social_accounts!.platform)} label={`Post on ${platformLabel(t.social_accounts!.platform)} yourself`} />
+            ))}
+          </span>
+        )}
       </li>
     );
   };
