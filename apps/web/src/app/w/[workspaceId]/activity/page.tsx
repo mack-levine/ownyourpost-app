@@ -24,6 +24,7 @@ const WORDS: Record<string, string> = {
   'account.add': 'Added an account',
   'account.add_assisted': 'Added an account',
   'account.post_by_hand': 'Switched an account back to posting by hand',
+  'account.caption_max': 'Changed how long a post to an account can be',
   'account.status': 'An account’s connection changed',
   'member.set_role': 'Changed someone’s role',
   'account.connect': 'Connected an account',

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { ApiError, mastodonSignIn, parseMastodonHandle } from '@sentstamp/connectors';
+import { ApiError, mastodonMaxCharacters, mastodonSignIn, parseMastodonHandle } from '@sentstamp/connectors';
 import { mastodonAppFor, mastodonTrouble, saveConnection } from '@/lib/free-connect';
 import { linkReturn } from '@/lib/link-accounts';
 import { openState, STATE_COOKIE } from '@/lib/oauth-state';
@@ -58,5 +58,9 @@ export async function GET(request: NextRequest) {
     return back(mastodonTrouble(e));
   }
   if (tokens.username.toLowerCase() !== server.username) return back('wrong_mastodon_account');
-  return back(await saveConnection(auth.user.id, state.workspaceId, state.accountId, tokens));
+  const saved = await saveConnection(auth.user.id, state.workspaceId, state.accountId, tokens);
+  // The server's own post length limit (many allow more than 500). Best effort: without it the default applies.
+  const max = await mastodonMaxCharacters(publicFetch, server.origin);
+  if (max) await adminClient().rpc('set_account_caption_detected', { p_account_id: state.accountId, p_max: max });
+  return back(saved);
 }

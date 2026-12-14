@@ -85,7 +85,12 @@ export interface EngineAccount {
   tokenExpiresAt: number | null;
   /** 'assisted': the owner posts by hand when reminded (no API access, e.g. X without credits). Default 'auto'. */
   publishMode?: 'auto' | 'assisted';
+  /** This account's own caption limit (X Premium, a Mastodon server's setting); null for the platform default. */
+  captionMax?: number | null;
 }
+
+/** One part of a thread that went out. */
+export interface ThreadPart { id: string; permalink?: string }
 
 export interface Expect {
   status: TargetStatus;
@@ -150,6 +155,11 @@ export interface EngineStore {
   /** scheduled -> publishing if the generation matches and it is due by the database clock. */
   claim(id: string, generation: number, claimToken: string, leaseMs: number): Promise<EngineTarget | null>;
   recordAttempt(a: AttemptRecord): Promise<void>;
+  /**
+   * Records which parts of a thread are out (overrides.threadPosted), only while this generation's attempt is
+   * publishing or being checked. False when the target moved on.
+   */
+  saveThreadProgress(id: string, generation: number, posted: ThreadPart[]): Promise<boolean>;
   setAccountStatus(accountId: string, status: EngineAccount['status'], actor: Actor): Promise<void>;
   /** Take one token from every bucket or none. */
   takeTokens(rules: BucketRule[]): Promise<{ ok: true } | { ok: false; waitMs: number }>;

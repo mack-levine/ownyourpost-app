@@ -1,4 +1,5 @@
-import { handOffLink, type Platform } from '@sentstamp/connectors';
+import { handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
+import { postedParts } from '@sentstamp/engine';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -94,7 +95,7 @@ interface Series {
 interface LaterPost { id: string; scheduled_at: string | null; series_index: number; post_targets: { status: string; scheduled_in_app: string | null; by_hand_at: string | null }[] }
 
 interface Target {
-  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string } | null; permalink: string | null; confirmation: string | null;
+  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown } | null; permalink: string | null; confirmation: string | null;
   by_hand_at: string | null; attempt_generation: number;
   published_at: string | null; last_error_message: string | null; last_error_action: string | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
@@ -437,7 +438,12 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             const platform = (t.social_accounts?.platform ?? 'x') as Platform;
             const label = targetLabel(t);
             const caption = t.overrides?.caption ?? post.base_caption;
-            const filled = handOffLink(platform, { text: caption, handle: t.social_accounts?.handle, photoUrl: photos.some((p) => !isVideo(p.mime)) ? 'https://photo' : null }).filled;
+            const parts = threadParts(t.overrides ?? {});
+            const posted = postedParts(t.overrides ?? {});
+            // A thread opens with its first part; the rest are copied in order as replies.
+            const first = parts?.[0] ?? caption;
+            const words = parts ? 'first part' : 'words';
+            const filled = handOffLink(platform, { text: first, handle: t.social_accounts?.handle, photoUrl: photos.some((p) => !isVideo(p.mime)) ? 'https://photo' : null }).filled;
             const auto = t.social_accounts?.publish_mode !== 'assisted';
             // The owner chose "Post it yourself" on an automatic account: it stays theirs until they undo it.
             const handed = auto && !!t.by_hand_at;
@@ -448,11 +454,11 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   question={`Turn automatic posting back on for ${platformLabel(platform)}? Own Your Post then posts it at its time. If you already posted it yourself, don’t: it would go out twice.`} />
               </form>
             );
-            const own = caption !== post.base_caption;
+            const own = !parts && caption !== post.base_caption;
             const handOff = (label?: string, secondary?: boolean) => (
-              <PostItYourself workspaceId={workspaceId} postId={postId} targetId={t.id} caption={caption} platform={platformLabel(platform)} label={label} secondary={secondary} />
+              <PostItYourself workspaceId={workspaceId} postId={postId} targetId={t.id} caption={first} platform={platformLabel(platform)} label={label} secondary={secondary} />
             );
-            const what = filled ? `Opens ${platformLabel(platform)} with the words filled in` : `Copies the words and opens ${platformLabel(platform)}`;
+            const what = filled ? `Opens ${platformLabel(platform)} with the ${words} filled in` : `Copies the ${words} and opens ${platformLabel(platform)}`;
             const numbers = results.get(t.id);
             return (
               <section key={t.id} className="card" aria-label={nameOf.get(t.id)}>
@@ -467,6 +473,22 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   <details>
                     <summary>Its own wording</summary>
                     <p className="caption small" style={{ marginTop: 6 }}>{caption}</p>
+                  </details>
+                )}
+                {parts && (
+                  <details open={t.status === 'awaiting_owner'}>
+                    <summary>A thread of {parts.length} parts{posted.length && t.status !== 'published' ? `, ${posted.length} out so far` : ''}</summary>
+                    <ol className="stack" style={{ marginTop: 6 }}>
+                      {parts.map((p, i) => (
+                        <li key={i} className="stack" style={{ gap: 4 }}>
+                          <p className="caption small">{p}</p>
+                          <div className="row" style={{ gap: 6 }}>
+                            <CopyButton text={p} small label={`Copy part ${i + 1}`} />
+                            {posted[i]?.permalink && <a href={posted[i]!.permalink} rel="noopener noreferrer" target="_blank">Part {i + 1} live <Icon name="external" size={14} /></a>}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
                   </details>
                 )}
                 {t.status === 'published' && (
@@ -581,12 +603,13 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   <>
                     {auto && <p className="muted">You chose to post this one yourself, so Own Your Post won’t post it, even if you move it to a new time.</p>}
                     <ol className="plain">
-                      <li>{filled ? `Open ${platformLabel(platform)} with the words filled in` : `Copy the words and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the saved photos,' : ''} and press Post.</li>
+                      <li>{filled ? `Open ${platformLabel(platform)} with the ${words} filled in` : `Copy the ${words} and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the saved photos,' : ''} and press Post.</li>
+                      {parts && <li>Reply to that post with part 2, then reply to each new part with the next one, in order, using the copy buttons above.</li>}
                       <li>Come back and mark it as posted.</li>
                     </ol>
                     <div className="row">
                       {handOff(`Open ${platformLabel(platform)}`)}
-                      <CopyButton text={caption} />
+                      <CopyButton text={first} />
                     </div>
                     <form action={markPosted.bind(null, workspaceId, postId, t.id)} className="stack">
                       <label>

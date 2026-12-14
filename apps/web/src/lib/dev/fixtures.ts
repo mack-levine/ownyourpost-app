@@ -265,7 +265,8 @@ export function fixtureRpc(name: string, _args: Record<string, unknown>): unknow
         { user_id: id(9, 2), email: 'editor@example.test', role: 'editor' },
         { user_id: id(9, 3), email: 'approver@example.test', role: 'approver' },
       ];
-    case 'create_post': return t.posts!.find((p) => p.status === 'scheduled')!.id;
+    case 'create_post':
+    case 'create_post_with_threads': return t.posts!.find((p) => p.status === 'scheduled')!.id;
     case 'create_workspace': return t.workspaces![0]!.id;
     case 'add_assisted_account': return t.social_accounts![0]!.id;
     case 'is_operator': return true;

@@ -1,7 +1,7 @@
 import 'server-only';
-import { listPinterestBoards } from '@sentstamp/connectors';
+import { listPinterestBoards, threadParts } from '@sentstamp/connectors';
 import type { ComposerAccount, LibraryPhoto, PinBoards } from '@/app/w/[workspaceId]/posts/new/composer';
-import { composerAccount } from '@/lib/composer-accounts';
+import { COMPOSER_ACCOUNT_COLUMNS, composerAccount } from '@/lib/composer-accounts';
 import { signedMediaUrls } from '@/lib/media-server';
 import { pinterestSessions } from '@/lib/pinterest-sessions';
 import { platformApp } from '@/lib/platform-apps';
@@ -42,7 +42,7 @@ export async function loadComposer(workspaceId: string): Promise<{
 }> {
   const supabase = await userClient();
   const [{ data: rows }, { data: holds }, { data: media }, { data: labelRows }] = await Promise.all([
-    supabase.from('social_accounts').select('id, platform, handle, publish_mode').eq('workspace_id', workspaceId).is('removed_at', null).order('platform'),
+    supabase.from('social_accounts').select(COMPOSER_ACCOUNT_COLUMNS).eq('workspace_id', workspaceId).is('removed_at', null).order('platform'),
     supabase.from('workspace_holds').select('require_child_consent, require_owner_approval_for_changes').eq('workspace_id', workspaceId).maybeSingle(),
     supabase.from('media_assets').select('id, r2_key, alt_text, mime').eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(60),
     supabase.from('posts').select('campaign').eq('workspace_id', workspaceId).is('deleted_at', null).not('campaign', 'is', null).limit(500),
@@ -60,7 +60,7 @@ export async function loadComposer(workspaceId: string): Promise<{
 
 interface SourcePost {
   base_caption: string; campaign: string | null;
-  post_targets: { account_id: string; status: string; overrides: { caption?: string; boardId?: string; title?: string; link?: string } | null; last_error_message?: string | null; scheduled_in_app?: string | null }[];
+  post_targets: { account_id: string; status: string; overrides: { caption?: string; boardId?: string; title?: string; link?: string; parts?: unknown } | null; last_error_message?: string | null; scheduled_in_app?: string | null }[];
   post_media: { position: number; media_assets: MediaRow | null }[];
 }
 
@@ -72,6 +72,7 @@ export async function composerInitial(post: SourcePost, liveAccountIds: Set<stri
     caption: post.base_caption,
     picked: targets.map((t) => t.account_id),
     overrides: Object.fromEntries(targets.flatMap((t) => (t.overrides?.caption ? [[t.account_id, t.overrides.caption]] : []))),
+    threads: Object.fromEntries(targets.flatMap((t) => { const p = threadParts(t.overrides); return p ? [[t.account_id, p]] : []; })),
     photos: await asLibraryPhotos(photos),
     label: post.campaign ?? '',
     pins: Object.fromEntries(targets.flatMap((t) => (t.overrides?.boardId

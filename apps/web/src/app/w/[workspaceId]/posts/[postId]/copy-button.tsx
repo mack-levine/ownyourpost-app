@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-export function CopyButton({ text, small }: { text: string; small?: boolean }) {
+export function CopyButton({ text, small, label = 'Copy caption' }: { text: string; small?: boolean; label?: string }) {
   const [done, setDone] = useState<'idle' | 'copied' | 'failed'>('idle');
   return (
     <button
@@ -16,7 +16,7 @@ export function CopyButton({ text, small }: { text: string; small?: boolean }) {
         }
       }}
     >
-      {done === 'copied' ? 'Copied' : done === 'failed' ? 'Select the caption and copy it' : 'Copy caption'}
+      {done === 'copied' ? 'Copied' : done === 'failed' ? 'Select the caption and copy it' : label}
     </button>
   );
 }
