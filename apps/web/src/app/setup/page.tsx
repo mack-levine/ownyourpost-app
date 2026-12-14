@@ -4,7 +4,8 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { requireUser } from '@/lib/auth';
 import { appOrigin, callbackUrl, isOperator, META_PROVIDERS, platformAppId, type MetaProvider } from '@/lib/platform-apps';
-import { saveMetaApp } from './actions';
+import { xMonthlyCap } from '@/lib/x-connect';
+import { saveMetaApp, saveXApp } from './actions';
 
 export const metadata: Metadata = { title: 'Meta setup' };
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,15 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
   const { user } = await requireUser();
   if (!(await isOperator(user.id))) notFound();
   const { notice, p } = await searchParams;
-  const [origin, threads, instagram, facebook] = await Promise.all([appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook')]);
+  const [origin, threads, instagram, facebook, xId, xCap] = await Promise.all([
+    appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook'), platformAppId('x'), xMonthlyCap(),
+  ]);
+  const xNotice = p === 'x'
+    ? notice === 'bad_app_id' ? { kind: 'bad', text: 'That does not look like the X client ID. Copy the OAuth 2.0 Client ID again. Nothing changed.' }
+      : notice === 'bad_secret' ? { kind: 'bad', text: 'That does not look like the X client secret. Copy the OAuth 2.0 Client Secret again. Nothing changed.' }
+      : notice === 'saved' ? { kind: 'ok', text: 'Saved. Once a monthly X post limit is set, open a business, go to Accounts, and press Connect with X on its X account.' }
+      : noticeFor(notice, 'X')
+    : undefined;
   const removed = (provider: MetaProvider) => `${origin}/api/connect/${provider}/removed`;
   const shown = typeof p === 'string' && p in META_PROVIDERS ? (p as MetaProvider) : null;
 
@@ -72,7 +81,7 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
   return (
     <main id="main" className="shell">
       <Link href="/" className="muted back">← All businesses</Link>
-      <h1>Threads, Instagram and Facebook setup</h1>
+      <h1>Threads, Instagram, Facebook and X setup</h1>
       {section('instagram', instagram,
         'Meta gives Own Your Post an app ID, a secret and a login configuration ID. You make them in Meta’s developer dashboard and paste them here. It takes about 15 minutes and is free.',
         <>
@@ -144,6 +153,33 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
           <li>Back in the dashboard, under <strong>App settings</strong>, <strong>Basic</strong>, copy the <strong>Threads app ID</strong> and the <strong>Threads app secret</strong> (not the plain App ID and secret above them) and paste them here.</li>
         </>,
         'The secret is encrypted before it is saved and is never shown again. Until Meta reviews the app, it can post only for the Threads accounts you add as testers, which is all your own accounts need.')}
+      <section className="card" id="x">
+        <h2>{xId ? 'X is set up' : 'Set up X, once'}</h2>
+        {xNotice && <p className={`notice ${xNotice.kind}`} role="status">{xNotice.text}</p>}
+        <p className="muted">
+          {xId ? `Using X client ${xId}. To change it, paste a new client ID and secret below.` : 'X gives Own Your Post a client ID and a client secret. X charges for every post, from credit you buy in advance.'}
+          {' '}Monthly X post limit: {xCap > 0 ? `${xCap} posts.` : 'none set, so X posting is off and nothing is spent.'} It is the engine setting <code>x_monthly_post_cap</code>.
+        </p>
+        <ol className="plain">
+          <li>Open <a href="https://console.x.com" target="_blank" rel="noopener noreferrer">X’s developer console</a>, sign in, and accept the developer agreement.</li>
+          <li>Make an app. Under user authentication settings choose <strong>OAuth 2.0</strong>, app type <strong>Web App</strong>, and <strong>Read and write</strong>.</li>
+          <li>Paste this as the callback address: <code>{callbackUrl(origin, 'x')}</code>. Use {origin} as the website.</li>
+          <li>Copy the <strong>OAuth 2.0 Client ID</strong> and <strong>Client Secret</strong> (not the API key and secret) and paste them here.</li>
+          <li>Buy credit in the console, and set a monthly X post limit for this site. Until the limit is above 0, nothing is sent to X.</li>
+        </ol>
+        <form action={saveXApp} className="stack">
+          <label>
+            X client ID
+            <input name="app_id" required minLength={10} maxLength={100} pattern="[A-Za-z0-9_\-]{10,100}" autoComplete="off" spellCheck={false} />
+          </label>
+          <label>
+            X client secret
+            <input name="app_secret" type="password" required minLength={16} maxLength={128} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+          </label>
+          <div className="row"><button type="submit">Save X</button></div>
+        </form>
+        <p className="muted">The secret is encrypted before it is saved and is never shown again.</p>
+      </section>
     </main>
   );
 }

@@ -11,9 +11,9 @@ describe('linking accounts', () => {
   });
 
   it('says a platform posts by itself only where Own Your Post can do that today', () => {
-    expect([...POSTS_ITSELF].sort()).toEqual(['bluesky', 'discord', 'facebook_page', 'instagram', 'mastodon', 'slack', 'telegram', 'threads']);
+    expect([...POSTS_ITSELF].sort()).toEqual(['bluesky', 'discord', 'facebook_page', 'instagram', 'mastodon', 'slack', 'telegram', 'threads', 'x']);
     expect(whatLinkingDoes('bluesky')).toMatch(/by itself/);
-    expect(whatLinkingDoes('x')).toMatch(/^You post; one tap/);
+    expect(whatLinkingDoes('x')).toMatch(/by itself/);
     for (const p of ['tiktok', 'youtube', 'linkedin', 'pinterest', 'google_business']) {
       expect(whatLinkingDoes(p)).toMatch(/^You post; we remind you/);
     }

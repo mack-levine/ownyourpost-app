@@ -2,11 +2,12 @@
 
 import {
   facebookAuthorizeUrl, instagramAuthorizeUrl, loginWithAppPassword, mastodonAuthorizeUrl, parseMastodonHandle, threadsAuthorizeUrl, tiktokAuthorizeUrl,
-  XrpcError, type AppPasswordTokens,
+  xAuthorizeUrl, XrpcError, type AppPasswordTokens,
 } from '@sentstamp/connectors';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { newNonce, sealState, STATE_COOKIE, STATE_TTL_MS } from '@/lib/oauth-state';
+import { newNonce, pkceVerifier, sealState, STATE_COOKIE, STATE_TTL_MS } from '@/lib/oauth-state';
+import { xApp, xMonthlyCap } from '@/lib/x-connect';
 import { appOrigin, callbackUrl, metaProviderFor, platformApp, type MetaProvider } from '@/lib/platform-apps';
 import { hasTokenKey, seal, tokenKey } from '@/lib/token-box';
 import { requireWorkspaceAction } from '@/lib/auth';
@@ -201,6 +202,34 @@ export async function connectTikTok(workspaceId: string, accountId: string, form
     ...(form?.get('back') === 'link' ? { back: 'link' as const } : {}),
   });
   redirect(tiktokAuthorizeUrl(clientKey, callbackUrl(origin, 'tiktok'), state));
+}
+
+/** Starts X sign-in (OAuth 2.0 with PKCE). The owner approves on X. The callback stores the tokens. */
+export async function connectX(workspaceId: string, accountId: string, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'account.connect');
+  const back = (notice: string): never => redirect(linkReturn(form?.get('back'), workspaceId, notice));
+  const { data: account } = await adminClient().from('social_accounts').select('id, platform')
+    .eq('id', accountId).eq('workspace_id', workspaceId).is('removed_at', null).maybeSingle();
+  if (!account || account.platform !== 'x') back('failed');
+  if (!hasTokenKey()) back('not_ready');
+  const app = await xApp();
+  if (!app) back('x_not_set_up');
+  // Connecting reads the account from X, which X charges for: nothing goes to X until a monthly cap is set.
+  if (!(await xMonthlyCap())) back('x_off');
+
+  const origin = await appOrigin();
+  const host = (await headers()).get('host');
+  if (host && host !== new URL(origin).host) redirect(`${origin}/w/${workspaceId}/accounts?notice=x_use_main_address`);
+
+  const nonce = newNonce();
+  (await cookies()).set(STATE_COOKIE, nonce, {
+    httpOnly: true, secure: true, sameSite: 'lax', path: '/api/connect', maxAge: STATE_TTL_MS / 1000,
+  });
+  const state = sealState(tokenKey(), {
+    provider: 'x', workspaceId, accountId, userId, nonce, expiresAt: Date.now() + STATE_TTL_MS,
+    ...(form?.get('back') === 'link' ? { back: 'link' as const } : {}),
+  });
+  redirect(xAuthorizeUrl(app!.clientId, callbackUrl(origin, 'x'), state, pkceVerifier(tokenKey(), nonce)));
 }
 
 export async function postByHand(workspaceId: string, accountId: string) {

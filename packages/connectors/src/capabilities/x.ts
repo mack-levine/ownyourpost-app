@@ -37,7 +37,7 @@ export const x: PlatformCapabilities = {
     { type: 'video', media: { min: 1, max: 1, specs: [video] }, caption, link: 'in_caption', publishFlow: 'chunked_upload' },
   ],
   nativeScheduling: false,
-  canReadBackPost: true, // each read is billed
+  canReadBackPost: false, // each read is billed; X's answer to the post call, with the post's id, is the proof
   quota: [
     { scope: 'account', bucket: 'posts', limit: 100, window: 'per_15_min', readEndpoint: 'x-rate-limit-remaining header' },
     { scope: 'app', bucket: 'posts', limit: 10_000, window: 'rolling_24h', readEndpoint: 'x-rate-limit-remaining header' },

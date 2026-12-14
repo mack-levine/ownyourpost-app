@@ -2,7 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
   BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, MastodonConnector, PLATFORM_LABELS, SlackConnector,
-  TelegramConnector, ThreadsConnector, TikTokConnector, type Connector, type Platform,
+  TelegramConnector, ThreadsConnector, TikTokConnector, XConnector, type Connector, type Platform,
 } from '@sentstamp/connectors';
 import { InlineQueue, PgStore, PublishEngine, supabaseRpc } from '@sentstamp/engine';
 import { blueskySessions, type SecretStore } from '@/lib/bluesky-sessions';
@@ -15,12 +15,14 @@ import { publicFetch } from '@/lib/public-fetch';
 import { mediaPublicBase, publicMediaUrl } from '@/lib/public-media';
 import { threadsSessions } from '@/lib/threads-sessions';
 import { tiktokSessions } from '@/lib/tiktok-sessions';
+import { xApp, xSpend } from '@/lib/x-connect';
+import { xSessions } from '@/lib/x-sessions';
 import { adminClient } from '@/lib/supabase/admin';
 import { tokenKey } from '@/lib/token-box';
 
 // The publishing engine that actually posts, for one run of /api/publish. Unlike lib/engine.ts (owner
 // actions only), this one has real connectors and a queue that holds jobs for the length of the run.
-// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
+// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack, X and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
 // verified media domain and, for public posts, an audit. Everything else is hand-posted.
 export function publisher() {
   const db = adminClient();
@@ -108,6 +110,8 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
   const telegram = signingMedia(new TelegramConnector({ sessions: telegramSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   const discord = signingMedia(new DiscordConnector({ sessions: discordSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   const slack = signingMedia(new SlackConnector({ sessions: slackSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
+  // X charges per post: every publish first takes one post out of this month's cap (engine_config x_monthly_post_cap).
+  const x = signingMedia(new XConnector({ sessions: xSessions(secrets, tokenKey(), xApp, { log }), spend: xSpend(db) }), sign);
 
   return (platform) => {
     if (platform === 'bluesky') return bluesky;
@@ -119,6 +123,7 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
     if (platform === 'telegram') return telegram;
     if (platform === 'discord') return discord;
     if (platform === 'slack') return slack;
+    if (platform === 'x') return x;
     return null;
   };
 }

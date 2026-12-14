@@ -23,6 +23,9 @@ const sign = (key: Buffer, body: string) => createHmac('sha256', key).update(bod
 
 export const newNonce = () => randomBytes(18).toString('base64url');
 
+/** A PKCE code verifier (43 characters) tied to the sign-in's nonce, so nothing extra is stored and only this server can work it out. */
+export const pkceVerifier = (tokenKey: Buffer, nonce: string) => createHmac('sha256', signingKey(tokenKey)).update(`pkce:${nonce}`).digest('base64url');
+
 export function sealState(tokenKey: Buffer, s: ConnectState): string {
   const body = Buffer.from(JSON.stringify(s), 'utf8').toString('base64url');
   return `${body}.${sign(signingKey(tokenKey), body)}`;
