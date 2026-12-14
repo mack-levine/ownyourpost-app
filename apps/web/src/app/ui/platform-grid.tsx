@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { connectBluesky, connectMastodon, connectMeta, connectPasted, linkAccount } from '@/app/w/[workspaceId]/accounts/actions';
+import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectPinterest, linkAccount } from '@/app/w/[workspaceId]/accounts/actions';
 import { META_PLATFORMS, PASTE_PLATFORMS, PLATFORM_ORDER, POSTS_ITSELF, handleExample, whatLinkingDoes } from '@/lib/link-accounts';
 import { Icon } from './icons';
 import { PasteFields, PasteSteps } from './paste-fields';
@@ -78,6 +78,12 @@ export function PlatformGrid({ workspaceId, business, accounts, blocked, mayLink
                       </form>
                     </details>
                   )}
+                  {connectHere && mayLink && platform === 'pinterest' && (byHand || broken) && (
+                    <form action={connectPinterest.bind(null, workspaceId, a.id)}>
+                      <input type="hidden" name="back" value={back} />
+                      <button type="submit" className="sm secondary">{byHand ? 'Turn on automatic posting' : 'Connect again'}</button>
+                    </form>
+                  )}
                   {connectHere && mayLink && platform === 'mastodon' && (byHand || broken) && (
                     <form action={connectMastodon.bind(null, workspaceId, a.id)}>
                       <input type="hidden" name="back" value={back} />
@@ -128,6 +134,9 @@ export function PlatformGrid({ workspaceId, business, accounts, blocked, mayLink
                       <PasteFields platform={platform} required={false} />
                       <span className="hint">Leave these empty to post by hand.</span>
                     </details>
+                  )}
+                  {platform === 'pinterest' && (
+                    <span className="hint">Use a business account’s username. After linking, press “Turn on automatic posting” on it to approve Own Your Post on Pinterest.</span>
                   )}
                   {platform === 'mastodon' && (
                     <span className="hint">Use the whole address. After linking, press “Turn on automatic posting” on it to approve Own Your Post on your server.</span>

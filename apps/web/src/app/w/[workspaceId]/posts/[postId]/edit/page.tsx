@@ -64,7 +64,7 @@ export default async function EditPostPage({ params }: PageProps<'/w/[workspaceI
         </div>
       )}
       <Composer
-        workspaceId={workspaceId} business={workspace.name} color={(await loadBusinesses()).businesses.find((b) => b.id === workspaceId)?.color ?? businessColor(workspaceId)} accounts={c.accounts} library={c.library} labels={c.labels}
+        workspaceId={workspaceId} business={workspace.name} color={(await loadBusinesses()).businesses.find((b) => b.id === workspaceId)?.color ?? businessColor(workspaceId)} accounts={c.accounts} boards={c.boards} library={c.library} labels={c.labels}
         today={dayKey(now, workspace.timezone)}
         start={source.scheduled_at ? inputsFor(source.scheduled_at, workspace.timezone) : nextHour(now, workspace.timezone)}
         timezone={workspace.timezone} childConsent={c.childConsent} needsApproval={!direct}

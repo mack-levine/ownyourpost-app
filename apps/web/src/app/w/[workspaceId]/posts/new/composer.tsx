@@ -42,7 +42,13 @@ function readLink(mixedAssetId: string): MusicLink | null {
 
 export interface ComposerInitial {
   caption: string; picked: string[]; overrides: Record<string, string>; photos: LibraryPhoto[]; label: string;
+  pins?: Record<string, PinFields>;
 }
+
+/** A Pin's board, title and link, per Pinterest account. */
+export interface PinFields { boardId: string; title: string; link: string }
+/** The boards of each automatic Pinterest account, read live from Pinterest; null when they could not be read. */
+export type PinBoards = Record<string, { id: string; name: string }[] | null>;
 
 const MAX_PHOTOS = 10; // the most any platform takes here; the server checks each platform's own limit
 
@@ -66,8 +72,9 @@ function clock(tz: string, plusMinutes: number): { date: string; time: string } 
 }
 const plusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey }: {
+export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey, boards = {} }: {
   workspaceId: string; business: string; color: string; accounts: ComposerAccount[]; library: LibraryPhoto[]; labels: string[];
+  boards?: PinBoards;
   today: string; timezone: string; childConsent: boolean;
   /** The date and time the form opens with. */
   start: { date: string; time: string };
@@ -87,6 +94,9 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const [caption, setCaption] = useState(initial?.caption ?? '');
   const [picked, setPicked] = useState<Set<string>>(() => new Set(initial?.picked.length ? initial.picked : accounts.length === 1 ? [accounts[0]!.id] : []));
   const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
+  const [pins, setPins] = useState<Record<string, PinFields>>(initial?.pins ?? {});
+  const pinFor = (id: string): PinFields => pins[id] ?? { boardId: '', title: '', link: '' };
+  const setPin = (id: string, change: Partial<PinFields>) => setPins((p) => ({ ...p, [id]: { ...pinFor(id), ...change } }));
   const [tab, setTab] = useState<string>('all');
   // Controlled, because a form reset after a failed save would otherwise wipe the date and time.
   const [date, setDate] = useState(start.date);
@@ -304,6 +314,38 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           </p>
           {chosen.length > 1 && tab === 'all' && <p className="muted">Need different wording somewhere? Pick that account’s tab above.</p>}
         </section>
+
+        {chosen.filter((a) => a.platform === 'pinterest' && a.auto).map((a) => {
+          const pin = pinFor(a.id);
+          const list = boards[a.id];
+          // Keep a board picked earlier even when Pinterest's list could not be read this time.
+          const options = list ?? (pin.boardId ? [{ id: pin.boardId, name: 'The board picked before' }] : []);
+          return (
+            <section key={a.id} className="card">
+              <h2><Pf platform="pinterest" /> Pin for {handleText(a.platform, a.handle)}</h2>
+              <p className="muted">The words above become the Pin’s description. One photo or one video makes one Pin.</p>
+              <div className="row">
+                <label style={{ flex: '1 1 200px' }}>
+                  <span>Board</span>
+                  <select name={`pin_board_${a.id}`} value={pin.boardId} onChange={(e) => setPin(a.id, { boardId: e.target.value })}>
+                    <option value="">Pick a board</option>
+                    {options.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                </label>
+                <label style={{ flex: '1 1 200px' }}>
+                  <span>Title <span className="hint">(optional)</span></span>
+                  <input name={`pin_title_${a.id}`} maxLength={100} value={pin.title} onChange={(e) => setPin(a.id, { title: e.target.value })} />
+                </label>
+              </div>
+              <label>
+                <span>Link <span className="hint">(optional, where the Pin leads)</span></span>
+                <input name={`pin_link_${a.id}`} type="url" inputMode="url" maxLength={2048} placeholder="https://" value={pin.link} onChange={(e) => setPin(a.id, { link: e.target.value })} />
+              </label>
+              {!list && <p className="muted">Pinterest’s list of boards could not be read just now. Reload the page to try again.</p>}
+              {list?.length === 0 && <p className="muted">This account has no boards yet. Make one in Pinterest, then reload this page.</p>}
+            </section>
+          );
+        })}
 
         <section className="card">
           <div className="card-head">

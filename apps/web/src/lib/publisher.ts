@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
-  BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, MastodonConnector, PLATFORM_LABELS, SlackConnector,
+  BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, MastodonConnector, PinterestConnector, PLATFORM_LABELS, SlackConnector,
   TelegramConnector, ThreadsConnector, TikTokConnector, type Connector, type Platform,
 } from '@sentstamp/connectors';
 import { InlineQueue, PgStore, PublishEngine, supabaseRpc } from '@sentstamp/engine';
@@ -10,6 +10,8 @@ import { facebookSessions } from '@/lib/facebook-sessions';
 import { discordSessions, mastodonSessions, slackSessions, telegramSessions } from '@/lib/free-sessions';
 import { signingMedia, type SignMedia } from '@/lib/fresh-media';
 import { instagramSessions } from '@/lib/instagram-sessions';
+import { pinterestSessions } from '@/lib/pinterest-sessions';
+import { platformApp } from '@/lib/platform-apps';
 import { MEDIA_BUCKET, uploadSecret } from '@/lib/media-server';
 import { publicFetch } from '@/lib/public-fetch';
 import { mediaPublicBase, publicMediaUrl } from '@/lib/public-media';
@@ -20,7 +22,7 @@ import { tokenKey } from '@/lib/token-box';
 
 // The publishing engine that actually posts, for one run of /api/publish. Unlike lib/engine.ts (owner
 // actions only), this one has real connectors and a queue that holds jobs for the length of the run.
-// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
+// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack, Pinterest and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
 // verified media domain and, for public posts, an audit. Everything else is hand-posted.
 export function publisher() {
   const db = adminClient();
@@ -45,12 +47,9 @@ export function publisher() {
   return { engine, queue, store };
 }
 
-/**
- * The connectors Own Your Post publishes with, signed in through the saved, sealed tokens. Also used by /api/results
- * to read post numbers, which only reads. Null for a platform Own Your Post does not post to itself.
- */
-export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: Platform) => Connector | null {
-  const secrets: SecretStore = {
+/** The saved, sealed sign-ins, read and renewed through the service role. */
+export function accountSecrets(db: ReturnType<typeof adminClient>): SecretStore {
+  return {
     load: async (accountId) => {
       const { data, error } = await db.rpc('engine_account_secret', { p_account_id: accountId });
       if (error) throw new Error(`engine_account_secret: ${error.code}`);
@@ -64,6 +63,14 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
       return data === true;
     },
   };
+}
+
+/**
+ * The connectors Own Your Post publishes with, signed in through the saved, sealed tokens. Also used by /api/results
+ * to read post numbers, which only reads. Null for a platform Own Your Post does not post to itself.
+ */
+export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: Platform) => Connector | null {
+  const secrets = accountSecrets(db);
   const log = (msg: string) => console.warn(msg);
   // Photos and videos are signed for an hour: Meta's platforms fetch them while it prepares the post, which can take a while.
   const sign: SignMedia = async (assetIds) => {
@@ -107,6 +114,8 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
   // framework does not trace; Slack's token is in a header but is sent the same way for one rule.
   const telegram = signingMedia(new TelegramConnector({ sessions: telegramSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   const discord = signingMedia(new DiscordConnector({ sessions: discordSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
+  // Pinterest fetches a photo from its signed address itself; a video is read here and uploaded.
+  const pinterest = signingMedia(new PinterestConnector({ sessions: pinterestSessions(secrets, tokenKey(), () => platformApp('pinterest'), { log }) }), sign);
   const slack = signingMedia(new SlackConnector({ sessions: slackSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
 
   return (platform) => {
@@ -119,6 +128,7 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
     if (platform === 'telegram') return telegram;
     if (platform === 'discord') return discord;
     if (platform === 'slack') return slack;
+    if (platform === 'pinterest') return pinterest;
     return null;
   };
 }

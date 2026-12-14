@@ -9,11 +9,12 @@ import { hasTokenKey } from '@/lib/token-box';
 // Saves Own Your Post's Threads, Instagram or Facebook app ID and secret, from Meta's developer dashboard.
 // Operators only: every business on this copy of Own Your Post signs in through this one app. The secret is
 // encrypted before it is stored and is never shown again.
-export async function saveMetaApp(provider: MetaProvider, form: FormData) {
+// Pinterest's app ID and secret, from Pinterest's developer site, are saved the same way.
+export async function saveMetaApp(provider: MetaProvider | 'pinterest', form: FormData) {
   const { user } = await requireUser();
   if (!(await isOperator(user.id))) notFound();
-  if (!(provider in META_PROVIDERS)) notFound();
-  const back = (notice: string): never => redirect(`/setup?notice=${notice}&p=${provider}#${META_PROVIDERS[provider].platform}`);
+  if (!(provider in META_PROVIDERS) && provider !== 'pinterest') notFound();
+  const back = (notice: string): never => redirect(`/setup?notice=${notice}&p=${provider}#${provider === 'pinterest' ? provider : META_PROVIDERS[provider].platform}`);
   const appId = String(form.get('app_id') ?? '').trim();
   const secret = String(form.get('app_secret') ?? '').trim();
   if (!/^[0-9]{5,25}$/.test(appId)) back('bad_app_id');
