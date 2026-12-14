@@ -122,14 +122,19 @@ export function csvCell(value: string | number | null | undefined): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-/** Platforms Own Your Post reads post numbers from by itself, for posts it sent (migration 0039). */
-export const READ_PLATFORMS: ReadonlySet<string> = new Set(['instagram', 'facebook_page', 'threads', 'bluesky']);
-const READ_LABELS: Record<string, string> = { instagram: 'Instagram', facebook_page: 'Facebook', threads: 'Threads', bluesky: 'Bluesky' };
+/** Platforms Own Your Post reads post numbers from by itself, for posts it sent (migrations 0039 and 0058). */
+export const READ_PLATFORMS: ReadonlySet<string> = new Set(['instagram', 'facebook_page', 'threads', 'bluesky', 'mastodon', 'youtube', 'pinterest']);
+const READ_LABELS: Record<string, string> = {
+  instagram: 'Instagram', facebook_page: 'Facebook', threads: 'Threads', bluesky: 'Bluesky', mastodon: 'Mastodon', youtube: 'YouTube', pinterest: 'Pinterest',
+};
 const MEASURES: Record<string, string> = {
   instagram: 'views, reach (Instagram’s own estimate), likes, comments, shares and saves',
   facebook_page: 'reactions, comments and shares, plus views and reach on posts that are not Reels',
   threads: 'views, likes, replies and shares',
   bluesky: 'likes, replies, reposts and bookmarks',
+  mastodon: 'favourites, replies and boosts',
+  youtube: 'views, likes and comments',
+  pinterest: 'impressions, saves, comments and reactions',
 };
 
 export interface ResultRead { outcome: 'read' | 'nothing' | 'failed'; error_code: string | null; read_at: string | null; retry_at: string | null }

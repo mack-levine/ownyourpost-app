@@ -49,3 +49,12 @@ Own Your Post deletes one published post on an owner's or admin's confirmed clic
 - Source: https://docs.joinmastodon.org/methods/statuses/ (Delete a status).
 - Call: `DELETE /api/v1/statuses/:id`, scope `write:statuses` (already asked for). Returns the deleted status; 404 "Record not found" when it is gone, which counts as deleted.
 - A thread is deleted last part first, then the first part.
+
+## Post numbers (read 2026-12-14)
+
+- Sources: https://docs.joinmastodon.org/entities/Status/ (page last updated 2026-05-22) and https://docs.joinmastodon.org/methods/statuses/, both read 2026-12-14.
+- Status counts, all integers: `favourites_count` and `reblogs_count` (0.1.0), `replies_count` (2.5.0), `quotes_count` (4.5.0).
+- `GET /api/v1/statuses/:id` is public for public posts; private posts need a user token with `read:statuses`, which sign-in already asks for.
+- A batch read (`GET /api/v1/statuses?id[]=`) exists from 4.3.0, with no stated maximum. Own Your Post reads one post per call so older servers work too.
+- Own Your Post saves likes = `favourites_count`, comments = `replies_count`, shares = `reblogs_count`. Quotes are left out of shares. A post that answers 404 gives no numbers.
+- Tested against a fake only; no real Mastodon read yet.

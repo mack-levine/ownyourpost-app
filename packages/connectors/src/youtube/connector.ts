@@ -209,12 +209,40 @@ export class YouTubeConnector implements Connector {
     return st.state === 'published' ? { permalink: watchUrl(platformPostId) } : null;
   }
 
-  async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
+  /**
+   * videos.list part=statistics (youtube.readonly, 1 unit for up to 50 videos): viewCount, likeCount and
+   * commentCount, which YouTube sends as strings (docs/platforms/youtube.md). A video that is gone is left out.
+   */
+  async fetchPostMetrics(creds: AccountCredentials, platformPostIds: string[]): Promise<Record<string, MetricValue[]>> {
+    const { accessToken } = await this.opts.sessions(creds.accountId);
+    const n = (v: unknown) => (typeof v === 'string' && /^\d{1,10}$/.test(v) ? Number(v) : null);
+    const out: Record<string, MetricValue[]> = {};
+    for (let i = 0; i < platformPostIds.length; i += 50) {
+      const ids = platformPostIds.slice(i, i + 50).map(encodeURIComponent).join(',');
+      const res = await this.http(`${YOUTUBE_API}/videos?part=statistics&id=${ids}`, { headers: { authorization: `Bearer ${accessToken}` } });
+      const body = await res.json().catch(() => null) as { items?: { id?: string; statistics?: Record<string, unknown> }[] } | null;
+      if (!res.ok) throw Object.assign(new Error(`YouTube answered ${res.status} while reading numbers`), { status: res.status, body });
+      for (const v of body?.items ?? []) {
+        if (!v.id) continue;
+        out[v.id] = [
+          { metric: 'views', value: n(v.statistics?.viewCount), sourceField: 'viewCount' },
+          { metric: 'likes', value: n(v.statistics?.likeCount), sourceField: 'likeCount' },
+          { metric: 'comments', value: n(v.statistics?.commentCount), sourceField: 'commentCount' },
+        ];
+      }
+    }
+    return out;
+  }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   async deletePost(): Promise<void> { throw new Error('Deleting a YouTube video is done in YouTube Studio, after a person confirms it.'); }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     if (raw.status) return classifyYouTube(raw.status, raw.body);
+    // A numbers read that YouTube refused carries its answer.
+    const t = raw.thrown as { status?: unknown; body?: unknown } | undefined;
+    if (t && typeof t.status === 'number') return classifyYouTube(t.status, t.body);
+    // A sign-in Google refused on refresh means reconnect, not wait.
+    if (raw.thrown instanceof YouTubeAuthError) return beforeSend(raw.thrown);
     return fail('retryable', 'youtube.unreachable', true, 'Own Your Post could not reach YouTube, and the video may have gone up.', 'Own Your Post will look on the channel before trying again.');
   }
 }

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Icon } from '@/app/ui/icons';
 import { Pf, platformLabel } from '@/app/ui/platform';
 import { requireWorkspaceAction } from '@/lib/auth';
+import { MIN_IN_SLOT, MIN_POSTS, WEEKDAYS, bestTimes, hourText } from '@/lib/best-time';
 import { dayKey, addDays, dayTitle } from '@/lib/calendar';
 import { can } from '@/lib/permissions';
 import { RESULT_LABELS, RESULT_METRICS, delayText, engagement, hasReactions, summarize } from '@/lib/results';
@@ -28,6 +29,7 @@ const NOTICES: Record<string, (n: string) => { kind: 'ok' | 'bad'; text: string 
 };
 const percent = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : 'n/a');
 const num = (n: number | undefined) => (n === undefined ? '' : n.toLocaleString('en-US'));
+const reactions = (avg: number) => `${avg.toLocaleString('en-US', { maximumFractionDigits: avg < 10 ? 1 : 0 })} ${avg === 1 ? 'reaction' : 'reactions'}`;
 
 // What went out, whether it went out on time and with proof, and how it did, for one business.
 export default async function ResultsPage({ params, searchParams }: PageProps<'/w/[workspaceId]/results'>) {
@@ -73,6 +75,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
     if (wd >= 0 && hr >= 0 && hr < 24) heat[wd]![hr]!++;
   }
   const hottest = Math.max(1, ...heat.flat());
+  const best = bestTimes(sent, results, tz);
 
   return (
     <>
@@ -225,9 +228,33 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
                       </li>
                     ))}
                   </ul>
-                  <p className="muted">Own Your Post reads the numbers by itself for posts it sent to Instagram, Facebook, Threads and Bluesky, from an hour after they go out. Bluesky posts you marked as posted can be read with the button at the top. For the rest, open a post and choose “Add its numbers”.</p>
+                  <p className="muted">Own Your Post reads the numbers by itself for posts it sent to Instagram, Facebook, Threads, Bluesky, Mastodon, YouTube and Pinterest, from an hour after they go out. Bluesky posts you marked as posted can be read with the button at the top. For the rest, open a post and choose “Add its numbers”.</p>
                 </>
               )}
+            </section>
+
+            <section className="card">
+              <div className="card-head"><h2>Best time to post</h2><span className="muted">From the last {days} days</span></div>
+              {best.length === 0 ? (
+                <p className="muted">Once a platform has {MIN_POSTS} posts with likes or comments read in this range, this shows the day and hour its posts did best.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th scope="col">Platform</th><th scope="col">Best day</th><th scope="col">Best hour</th><th scope="col" className="r">Posts with numbers</th></tr></thead>
+                    <tbody>
+                      {best.map((b) => (
+                        <tr key={b.platform}>
+                          <td><span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><Pf platform={b.platform} /> {platformLabel(b.platform)}</span></td>
+                          <td>{b.day ? <>{WEEKDAYS[b.day.at]} <span className="muted">{reactions(b.day.average)} a post, from {b.day.posts}</span></> : <span className="muted">Not enough yet</span>}</td>
+                          <td>{b.hour ? <>{hourText(b.hour.at)} <span className="muted">{reactions(b.hour.average)} a post, from {b.hour.posts}</span></> : <span className="muted">Not enough yet</span>}</td>
+                          <td className="r num">{b.posts} <span className="muted">avg {reactions(b.average)}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="muted">Worked out from the numbers saved here: the average likes, comments, shares and saves per post, by the day and the hour each post went out ({tz}). A day or hour needs {MIN_IN_SLOT} posts to count. Fewer posts make it a rougher guide.</p>
             </section>
 
             <section className="card">

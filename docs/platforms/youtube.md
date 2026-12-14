@@ -125,3 +125,12 @@ Differences from earlier notes and the brief:
 
 - Source: https://developers.google.com/youtube/v3/docs/videos/delete. Needs `youtube`, `youtubepartner` or `youtube.force-ssl`; sign-in asks only `youtube.upload` and `youtube.readonly`, which are not listed.
 - No new scope was added, so videos are deleted by the owner in YouTube Studio, then marked as removed on the post page.
+
+## Post numbers (read 2026-12-14)
+
+- Sources: https://developers.google.com/youtube/v3/docs/videos, https://developers.google.com/youtube/v3/docs/videos/list and https://developers.google.com/youtube/v3/determine_quota_cost, read 2026-12-14.
+- `videos.list` with `part=statistics` takes up to 50 ids and costs 1 quota unit (default 10,000 units a day).
+- `statistics` fields are strings: `viewCount`, `likeCount`, `commentCount`. `favoriteCount` is deprecated (always 0 since 2015-08-28); `dislikeCount` is private.
+- `youtube.readonly`, which sign-in already asks for, covers the channel's own videos.
+- Own Your Post saves views = `viewCount`, likes = `likeCount`, comments = `commentCount`, and leaves out any field that is missing (hidden likes, comments turned off).
+- Tested against a fake only; no real YouTube read yet.

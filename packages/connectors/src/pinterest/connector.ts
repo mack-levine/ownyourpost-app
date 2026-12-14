@@ -171,8 +171,41 @@ export class PinterestConnector implements Connector {
     throw new Error('Pinterest is not searched for a Pin that may already be up');
   }
 
-  /** Numbers are not read yet. */
-  async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
+  /**
+   * GET /v5/pins/{pin_id}/analytics (pins:read) per Pin, for the last 90 days, the longest range Pinterest gives
+   * (docs/platforms/pinterest.md).
+   * IMPRESSION and SAVE come from summary_metrics, TOTAL_COMMENTS and TOTAL_REACTIONS from lifetime_metrics.
+   */
+  async fetchPostMetrics(creds: AccountCredentials, platformPostIds: string[]): Promise<Record<string, MetricValue[]>> {
+    const s = await this.opts.sessions(creds.accountId);
+    const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const now = this.now();
+    // 90 days back is the furthest Pinterest allows. results_due stops reading Pins before they turn 90 days old
+    // (migration 0058), so the range always starts before the Pin went up and its totals are never cut short.
+    const query = { start_date: day(now - 90 * 86_400_000), end_date: day(now), metric_types: 'IMPRESSION,SAVE,TOTAL_COMMENTS,TOTAL_REACTIONS' };
+    const n = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+    const out: Record<string, MetricValue[]> = {};
+    for (const id of platformPostIds) {
+      type Group = { summary_metrics?: Record<string, number>; lifetime_metrics?: Record<string, number> };
+      let body: Record<string, Group>;
+      try {
+        body = (await this.call<typeof body>(s, `/pins/${encodeURIComponent(id)}/analytics`, { query })).body ?? {};
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) continue;
+        throw e;
+      }
+      // Unsplit, the one group is "ALL".
+      const g = body.ALL ?? (Object.keys(body).length === 1 ? Object.values(body)[0] : undefined);
+      if (!g) continue;
+      out[id] = [
+        { metric: 'views', value: n(g.summary_metrics?.IMPRESSION), sourceField: 'IMPRESSION' },
+        { metric: 'saves', value: n(g.summary_metrics?.SAVE), sourceField: 'SAVE' },
+        { metric: 'comments', value: n(g.lifetime_metrics?.TOTAL_COMMENTS), sourceField: 'TOTAL_COMMENTS' },
+        { metric: 'likes', value: n(g.lifetime_metrics?.TOTAL_REACTIONS), sourceField: 'TOTAL_REACTIONS' },
+      ];
+    }
+    return out;
+  }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
   /** DELETE /v5/pins/{pin_id} (pins:write, which sign-in asks for). A Pin already gone counts as deleted. */

@@ -147,8 +147,30 @@ export class MastodonConnector implements Connector {
     throw new Error('Mastodon is not searched for a post that may already be up');
   }
 
-  /** Numbers are collected elsewhere, if at all. */
-  async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
+  /**
+   * GET /api/v1/statuses/:id (read:statuses) per post: favourites_count, replies_count and reblogs_count on the
+   * Status entity (docs/platforms/mastodon.md). A post that is gone gives no numbers.
+   */
+  async fetchPostMetrics(creds: AccountCredentials, platformPostIds: string[]): Promise<Record<string, MetricValue[]>> {
+    const s = await this.opts.sessions(creds.accountId);
+    const n = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+    const out: Record<string, MetricValue[]> = {};
+    for (const id of platformPostIds) {
+      let st: { favourites_count?: number; replies_count?: number; reblogs_count?: number };
+      try {
+        st = (await this.call<typeof st>(s, `/api/v1/statuses/${encodeURIComponent(id)}`)).body ?? {};
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) continue;
+        throw e;
+      }
+      out[id] = [
+        { metric: 'likes', value: n(st.favourites_count), sourceField: 'favourites_count' },
+        { metric: 'comments', value: n(st.replies_count), sourceField: 'replies_count' },
+        { metric: 'shares', value: n(st.reblogs_count), sourceField: 'reblogs_count' },
+      ];
+    }
+    return out;
+  }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
   /** DELETE /api/v1/statuses/:id (write:statuses). A post that is already gone counts as deleted. */

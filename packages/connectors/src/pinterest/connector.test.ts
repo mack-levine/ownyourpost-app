@@ -190,6 +190,26 @@ describe('Pinterest publishing', () => {
   });
 });
 
+describe('Pinterest numbers', () => {
+  it('reads impressions and saves for 90 days, comments and reactions for its life; a Pin that is gone gives none', async () => {
+    const { api, conn, creds } = setup({
+      'GET https://api.pinterest.com/v5/pins/9001/analytics': () => api.json(200, {
+        ALL: { summary_metrics: { IMPRESSION: 240, SAVE: 20, SAVE_RATE: 0.08 }, lifetime_metrics: { TOTAL_COMMENTS: 3, TOTAL_REACTIONS: 12 }, daily_metrics: [] },
+      }),
+    });
+    expect(await conn.fetchPostMetrics(creds, ['9001', '404404'])).toEqual({
+      '9001': [
+        { metric: 'views', value: 240, sourceField: 'IMPRESSION' },
+        { metric: 'saves', value: 20, sourceField: 'SAVE' },
+        { metric: 'comments', value: 3, sourceField: 'TOTAL_COMMENTS' },
+        { metric: 'likes', value: 12, sourceField: 'TOTAL_REACTIONS' },
+      ],
+    });
+    const q = new URL(api.calls.find((c) => c.url.includes('/9001/analytics'))!.url).searchParams;
+    expect(Object.fromEntries(q)).toEqual({ start_date: '2026-09-15', end_date: '2026-12-14', metric_types: 'IMPRESSION,SAVE,TOTAL_COMMENTS,TOTAL_REACTIONS' });
+  });
+});
+
 describe('Pinterest delete', () => {
   it('deletes a Pin with DELETE /v5/pins/{id}; one already gone counts as deleted; a refusal is thrown', async () => {
     const { api, conn, creds } = setup({ 'DELETE https://api.pinterest.com/v5/pins/9001': () => new Response(null, { status: 204 }) });

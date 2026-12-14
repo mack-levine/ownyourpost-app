@@ -158,6 +158,20 @@ describe('Mastodon publishing', () => {
     await expect(conn.deletePost(creds, '101')).rejects.toBeInstanceOf(ApiError);
   });
 
+  it('reads a post’s favourites, replies and boosts; a post that is gone gives none', async () => {
+    const { conn, creds, api } = setup();
+    await conn.publish(creds, target('Hi'), KEY);
+    expect(await conn.fetchPostMetrics(creds, ['101', '999'])).toEqual({
+      '101': [
+        { metric: 'likes', value: 0, sourceField: 'favourites_count' },
+        { metric: 'comments', value: 0, sourceField: 'replies_count' },
+        { metric: 'shares', value: 0, sourceField: 'reblogs_count' },
+      ],
+    });
+    api.fail('status_get', { status: 429, body: { error: 'Too many requests' } });
+    await expect(conn.fetchPostMetrics(creds, ['101'])).rejects.toBeInstanceOf(ApiError);
+  });
+
   it('never shows a token the server echoes back', async () => {
     const { api, conn, creds } = setup();
     api.fail('status', { status: 422, body: { error: `Validation failed for ${api.token}-${'x'.repeat(30)}` } });

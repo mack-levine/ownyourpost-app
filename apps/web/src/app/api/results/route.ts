@@ -5,7 +5,7 @@ import { liveConnectors } from '@/lib/publisher';
 import { adminClient } from '@/lib/supabase/admin';
 import { hasTokenKey } from '@/lib/token-box';
 
-// Reads post numbers from Instagram, Facebook Pages, Threads and Bluesky for posts Own Your Post sent itself, on the
+// Reads post numbers from Instagram, Facebook Pages, Threads, Bluesky, Mastodon, YouTube and Pinterest for posts Own Your Post sent itself, on the
 // schedule in migration 0039 (1 h, 6 h, 24 h, 72 h, 7 days, 30 days, then weekly to 90 days). Only reads: no
 // post, reply or like is ever sent from here. The database's 15-minute results_wake() calls this with the
 // runner secret when a read is due. One run at a time, with a lock apart from the publishing run's, so

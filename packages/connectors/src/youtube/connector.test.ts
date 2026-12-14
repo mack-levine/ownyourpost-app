@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { captionHash } from '../hash';
 import type { TargetInput } from '../types';
 import { classifyYouTube, YouTubeConnector, youtubeTitle, YOUTUBE_UPLOAD } from './connector';
-import { refreshYouTubeToken, youtubeAuthorizeUrl, youtubeSignIn, YOUTUBE_SCOPES, type YouTubeTokens } from './oauth';
+import { refreshYouTubeToken, youtubeAuthorizeUrl, youtubeSignIn, YouTubeAuthError, YOUTUBE_SCOPES, type YouTubeTokens } from './oauth';
 
 interface Call { url: string; init: RequestInit & { duplex?: string } }
 type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
@@ -121,6 +121,26 @@ describe('YouTube status and lookups', () => {
     expect(await c.getStatus(creds, 'v')).toMatchObject({ state: 'failed', error: { code: 'youtube.rejected_duplicate' } });
     item = null;
     expect((await c.getStatus(creds, 'v')).state).toBe('not_found');
+  });
+
+  it('reads views, likes and comments, 50 videos a call; a refusal keeps YouTube’s answer', async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => `v${i}`);
+    const { c, calls } = connector((url) => json(200, { items: url.includes('id=v0,') ? [
+      { id: 'v0', statistics: { viewCount: '1250', likeCount: '40', commentCount: '3', favoriteCount: '0' } },
+      { id: 'v1', statistics: { viewCount: '7' } }, // likes hidden, comments off
+    ] : [] }));
+    const got = await c.fetchPostMetrics(creds, ids);
+    expect(got).toEqual({
+      v0: [{ metric: 'views', value: 1250, sourceField: 'viewCount' }, { metric: 'likes', value: 40, sourceField: 'likeCount' }, { metric: 'comments', value: 3, sourceField: 'commentCount' }],
+      v1: [{ metric: 'views', value: 7, sourceField: 'viewCount' }, { metric: 'likes', value: null, sourceField: 'likeCount' }, { metric: 'comments', value: null, sourceField: 'commentCount' }],
+    });
+    expect(calls.map((x) => x.url.split('id=')[1]!.split(',').length)).toEqual([50, 1]);
+    const quota = connector(() => json(403, { error: { errors: [{ reason: 'quotaExceeded' }] } }));
+    const thrown = await quota.c.fetchPostMetrics(creds, ['v0']).catch((e: unknown) => e);
+    expect(quota.c.classifyError({ thrown })).toEqual(classifyYouTube(403, { error: { errors: [{ reason: 'quotaExceeded' }] } }));
+    const signedOut = new YouTubeConnector({ sessions: async () => { throw new YouTubeAuthError('invalid_grant', 'Google signed Own Your Post out.'); } });
+    const dead = await signedOut.fetchPostMetrics(creds, ['v0']).catch((e: unknown) => e);
+    expect(signedOut.classifyError({ thrown: dead })).toMatchObject({ code: classifyYouTube(401, null).code, ownerMessage: 'Google signed Own Your Post out.' });
   });
 
   it('finds an upload by its description on the channel’s uploads list', async () => {

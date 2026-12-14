@@ -116,3 +116,13 @@ Own Your Post deletes one published post on an owner's or admin's confirmed clic
 
 - Source: the official OpenAPI spec, https://raw.githubusercontent.com/pinterest/api-description/main/v5/openapi.yaml (the developers.pinterest.com page renders empty without a browser).
 - Call: `DELETE /v5/pins/{pin_id}`, scopes `boards:read`, `boards:write`, `pins:read`, `pins:write` (already asked for). 204 on success; 404 counts as already gone; 429 is the rate limit.
+
+## Post numbers (read 2026-12-14)
+
+- Source: https://developers.pinterest.com/docs/api/v5/pins-analytics, read 2026-12-14 in a browser (the page needs JavaScript; the plain fetch got an empty shell).
+- `GET /v5/pins/{pin_id}/analytics`, scopes `boards:read` and `pins:read` (sign-in already asks for both). Rate-limit category `org_analytics`.
+- Required: `start_date` (UTC, YYYY-MM-DD, no more than 90 days back), `end_date` (no more than 90 days after start), `metric_types`. Standard Pin types: IMPRESSION, OUTBOUND_CLICK, PIN_CLICK, SAVE, SAVE_RATE, TOTAL_COMMENTS, TOTAL_REACTIONS, USER_FOLLOW, PROFILE_VISIT.
+- The answer is keyed by app type ("ALL" when not split); each has `summary_metrics` for the range, `lifetime_metrics` (TOTAL_COMMENTS, TOTAL_REACTIONS) and `daily_metrics`.
+- Pins created before 2023-03-20 have lifetime numbers only for video and Idea Pins.
+- Own Your Post asks for the last 90 days, reads a Pin only while it is under 89 days old (last read at 86 days) so the range always covers its whole life, and saves views = IMPRESSION, saves = SAVE (summary), comments = TOTAL_COMMENTS, likes = TOTAL_REACTIONS (lifetime). A Pin that answers 404 gives no numbers.
+- Unverified: whether a non-business Pinterest account gets analytics. Tested against a fake only.

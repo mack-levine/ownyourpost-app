@@ -11,7 +11,7 @@ Schedule and publish posts for several businesses from one calendar, and see whe
 - **Checks posts after they publish** wherever the platform lets an app read a post back, and keeps the live link. Telegram posts and Slack photo posts have no such read, so they are marked sent, not checked. Reminder-only posts count as done when you mark them.
 - **Approvals:** posts from agents and the API wait for a person by default, and an owner can turn on approval for teammates' changes to posts (photo alt text excepted).
 - **Works with agents:** a public API, signed webhooks and an MCP server at `/mcp` (see [docs/api.md](docs/api.md)), a guide for agents at [`/llms.txt`](apps/web/public/llms.txt), and an agent skill in [skills/own-your-post](skills/own-your-post/SKILL.md) that drafts posts and waits for a person to approve them. To add the skill and the MCP server to Claude Code in one step: `/plugin install own-your-post --marketplace mack-levine/ownyourpost-app`. For scripts and terminals there is a command-line tool in [packages/cli](packages/cli/README.md).
-- **Reads numbers back** for Instagram, Facebook, Threads and Bluesky.
+- **Reads numbers back** for Instagram, Facebook, Threads, Bluesky, Mastodon, YouTube and Pinterest.
 - Repeating posts, RSS feeds turned into drafts, a photo and video library, and Slideshow Studio for TikTok photo posts.
 
 ## Layout
