@@ -114,7 +114,7 @@ describe('API reads', () => {
     expect(accounts.map((a) => a.id).sort()).toEqual([x, bsky, tiktok].sort());
     expect(JSON.stringify(accounts)).not.toMatch(/vault|token/);
     expect(accounts.find((a) => a.id === tiktok)).toMatchObject({ platform: 'tiktok', postedBy: 'sentstamp', needsReconnect: false });
-    const [{ name }] = await svc<{ name: string }>(`select name from workspaces where id = $1::uuid`, [zip]);
+    const [{ name }] = (await svc<{ name: string }>(`select name from workspaces where id = $1::uuid`, [zip])) as [{ name: string }];
     expect(accounts.every((a) => (a as { business?: string }).business === name)).toBe(true);
   });
 
