@@ -9,6 +9,7 @@ import { MEDIA_ACCEPT, prepareMedia, uploadMedia } from '@/lib/upload-client';
 import { withCredit } from '@/lib/music';
 import { countFor, findUrls, fits, measureLength, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
 import { AUTO, editPart, resolveSplit, savedSplit, setNumbered, type SplitState } from '@/lib/auto-split';
+import { startingAccounts } from '@/lib/starting-accounts';
 import { createPostAction, revisePostAction, type ComposeState } from './actions';
 import { MusicDialog, type MusicResult, type MusicSettings } from './music-panel';
 
@@ -19,6 +20,8 @@ export interface ComposerAccount {
   auto: boolean;
   /** A post too long for this account can go out as a thread (replies to itself). */
   threads: boolean;
+  /** Marked "On for new posts" on the Accounts page: a new post starts with it ticked. */
+  onForNew: boolean;
 }
 /** Platforms where a link can be moved into a reply. */
 const LINK_REPLY = new Set(['x', 'bluesky', 'threads']);
@@ -102,7 +105,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   );
   const [state, action, pending] = useActionState<ComposeState, FormData>(save, { errors: [] });
   const [caption, setCaption] = useState(initial?.caption ?? '');
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(initial?.picked.length ? initial.picked : accounts.length === 1 ? [accounts[0]!.id] : []));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(startingAccounts(accounts, initial?.picked, !!edit)));
   const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
   const [pins, setPins] = useState<Record<string, PinFields>>(initial?.pins ?? {});
   const pinFor = (id: string): PinFields => pins[id] ?? { boardId: '', title: '', link: '' };

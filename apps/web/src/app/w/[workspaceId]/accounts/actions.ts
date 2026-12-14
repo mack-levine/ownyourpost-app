@@ -301,6 +301,15 @@ export async function setXPremium(workspaceId: string, accountId: string, form: 
   redirect(`/w/${workspaceId}/accounts?notice=${error ? 'failed' : 'limit_saved'}`);
 }
 
+// Accounts marked here start ticked on every new post in this business.
+export async function setCrosspostDefault(workspaceId: string, accountId: string, form: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'account.connect');
+  const { error } = await adminClient().rpc('set_account_crosspost_default', {
+    p_actor: userId, p_workspace_id: workspaceId, p_account_id: accountId, p_on: form.get('on_for_new') === 'on',
+  });
+  redirect(`/w/${workspaceId}/accounts?notice=${error ? 'failed' : 'default_saved'}`);
+}
+
 // Removing an account is on the irreversible list, so the page asks first (?remove=<id>) and only the
 // confirm form calls this. remove_account_cancelling cancels its waiting posts and removes it in one
 // step: if the removal is refused, no post is cancelled.
