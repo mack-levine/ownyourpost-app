@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TargetInput } from '../types';
 import { XConnector, type XSpendGuard } from './connector';
-import { pkceChallenge, refreshXToken, X_SCOPES, xAuthorizeUrl, XAuthError, xSignIn, type XTokens } from './oauth';
+import { pkceChallenge, refreshXToken, X_SCOPES, xAuthorizeUrl, XAuthError, xPlanMax, xSignIn, type XTokens } from './oauth';
+import { X_PREMIUM_MAX } from '../thread';
 
 const NOW = Date.UTC(2026, 11, 14, 15, 0);
 const APP = { clientId: 'client-abc', clientSecret: 'secret-xyz' };
@@ -29,7 +30,7 @@ function fakeX(reply: Record<string, () => Response> = {}) {
       if (f.get('code') === 'stale' || f.get('refresh_token') === 'dead') return json({ error: 'invalid_request', error_description: 'Value passed for the token was invalid.' }, 400);
       return json({ token_type: 'bearer', expires_in: 7200, access_token: 'access-2', refresh_token: 'refresh-2', scope: X_SCOPES.join(' ') });
     }
-    if (u.pathname === '/2/users/me') return json({ data: { id: '1500000000000000001', name: 'Pine Hill Pottery', username: 'PineHillPottery' } });
+    if (u.pathname === '/2/users/me') return json({ data: { id: '1500000000000000001', name: 'Pine Hill Pottery', username: 'PineHillPottery', subscription_type: 'None' } });
     if (u.pathname === '/2/media/upload' && (init.method ?? 'GET') === 'GET') {
       statusPolls++;
       return json({ data: { id: '900', processing_info: statusPolls < 2 ? { state: 'in_progress', check_after_secs: 1 } : { state: 'succeeded' } } });
@@ -81,13 +82,26 @@ describe('X sign-in', () => {
 
   it('trades the code with the Basic header, then reads whose account it is', async () => {
     const x = fakeX();
-    const t = await xSignIn({ app: APP, redirectUri: REDIRECT, code: 'code-1', codeVerifier: 'v'.repeat(43), fetch: x.http, now: () => NOW });
+    const { tokens: t, subscriptionType } = await xSignIn({ app: APP, redirectUri: REDIRECT, code: 'code-1', codeVerifier: 'v'.repeat(43), fetch: x.http, now: () => NOW });
     expect(t).toEqual({ userId: '1500000000000000001', username: 'PineHillPottery', accessToken: 'access-2', refreshToken: 'refresh-2', expiresAt: NOW + 7_200_000, scope: X_SCOPES.join(' ') });
+    expect(subscriptionType).toBe('None');
     const token = x.seen[0]!;
     expect(token.auth).toBe(`Basic ${Buffer.from('client-abc:secret-xyz').toString('base64')}`);
     expect(Object.fromEntries(new URLSearchParams(String(token.body)))).toEqual({ grant_type: 'authorization_code', code: 'code-1', redirect_uri: REDIRECT, code_verifier: 'v'.repeat(43) });
-    expect(x.seen[1]).toMatchObject({ path: '/2/users/me', auth: 'Bearer access-2' });
+    // The plan comes on the same account read: one call, nothing extra billed.
+    expect(x.seen.filter((s) => s.path.startsWith('/2/users/me'))).toEqual([expect.objectContaining({ path: '/2/users/me?user.fields=subscription_type', auth: 'Bearer access-2' })]);
     await expect(xSignIn({ app: APP, redirectUri: REDIRECT, code: 'stale', codeVerifier: 'v'.repeat(43), fetch: x.http })).rejects.toBeInstanceOf(XAuthError);
+  });
+
+  it('reads the plan at sign-in: Premium and Premium+ post long, Basic and None stay at 280', async () => {
+    const plan = (subscription_type?: string) => fakeX({
+      '/2/users/me': () => new Response(JSON.stringify({ data: { id: '1500000000000000001', username: 'PineHillPottery', ...(subscription_type ? { subscription_type } : {}) } }), { status: 200 }),
+    });
+    for (const [sub, max] of [['Premium', X_PREMIUM_MAX], ['PremiumPlus', X_PREMIUM_MAX], ['Basic', null], ['None', null], [undefined, null]] as const) {
+      const r = await xSignIn({ app: APP, redirectUri: REDIRECT, code: 'code-1', codeVerifier: 'v'.repeat(43), fetch: plan(sub).http, now: () => NOW });
+      expect([sub, r.subscriptionType, xPlanMax(r.subscriptionType)]).toEqual([sub, sub ?? null, max]);
+      expect(r.tokens).not.toHaveProperty('subscriptionType');
+    }
   });
 
   it('refreshes with the saved refresh token and keeps the new one', async () => {
@@ -204,7 +218,19 @@ describe('X publishing', () => {
     expect(conn.validate(target(link))).toEqual([]);
     expect(conn.validate(target(`${'a'.repeat(257)} https://example.com`)).map((v) => v.code)).toEqual(['caption.too_long']);
     expect(conn.validate(target('🏺'.repeat(141))).map((v) => v.code)).toEqual(['caption.too_long']);
-    // Not a hard stop for a connected account: Premium posts can run longer, and X answers for itself.
-    expect(conn.validate(target('a'.repeat(400))).every((v) => v.severity === 'warning')).toBe(true);
+  });
+
+  it('holds a long post to 280 unless the account has its own limit (X Premium)', () => {
+    const { conn } = setup();
+    const long = 'a'.repeat(400);
+    expect(conn.validate(target(long))).toEqual([expect.objectContaining({ code: 'caption.too_long', severity: 'error' })]);
+    expect(conn.validate(target(long, { overrides: { captionMax: X_PREMIUM_MAX } }))).toEqual([]);
+    expect(conn.validate(target('a'.repeat(X_PREMIUM_MAX + 1), { overrides: { captionMax: X_PREMIUM_MAX } })).map((v) => v.code)).toEqual(['caption.too_long']);
+  });
+
+  it('sends a later part of a thread as a reply to the part before it', async () => {
+    const { conn, creds, seen } = setup();
+    await conn.publish(creds, target('Part two', { overrides: { replyTo: { id: '1800000000000000009', rootId: '1800000000000000001' } } }), 'k');
+    expect(tweets(seen)[0]!.body).toEqual({ text: 'Part two', reply: { in_reply_to_tweet_id: '1800000000000000009' } });
   });
 });

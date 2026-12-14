@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { XAuthError, xSignIn } from '@sentstamp/connectors';
+import { XAuthError, xPlanMax, xSignIn } from '@sentstamp/connectors';
 import { can, isRole } from '@/lib/permissions';
 import { webEngine } from '@/lib/engine';
 import { linkReturn } from '@/lib/link-accounts';
@@ -50,9 +50,9 @@ export async function GET(request: NextRequest) {
   try { slot = await spend.reserve(); } catch { return back('failed'); }
   if (!slot.ok) return back(slot.cap > 0 ? 'x_cap_used' : 'x_off');
 
-  let tokens;
+  let tokens, subscriptionType;
   try {
-    tokens = await xSignIn({ app, redirectUri: callbackUrl(origin, 'x'), code, codeVerifier: pkceVerifier(tokenKey(), state.nonce) });
+    ({ tokens, subscriptionType } = await xSignIn({ app, redirectUri: callbackUrl(origin, 'x'), code, codeVerifier: pkceVerifier(tokenKey(), state.nonce) }));
   } catch (e) {
     // X's reason helps fix a wrong client ID, secret or return address. It never contains the secret.
     if (e instanceof XAuthError) console.warn(`x sign-in refused: ${e.status} ${e.code} ${e.message.slice(0, 160)}`);
@@ -70,6 +70,8 @@ export async function GET(request: NextRequest) {
     p_token_expires_at: null,
   });
   if (error) return back(/owner_only/.test(error.message) ? 'owner_only' : /has_photo_posts/.test(error.message) ? 'has_photo_posts' : 'failed');
+  // X Premium and Premium+ take long posts; Basic and None go back to 280. An owner's own setting still wins.
+  await db.rpc('set_account_caption_detected', { p_account_id: state.accountId, p_max: xPlanMax(subscriptionType ?? null) });
   // Marks the account healthy and puts back any posts that were held while it was disconnected.
   await webEngine().reconnected(state.accountId, { kind: 'user', id: auth.user.id });
   return back('connected');

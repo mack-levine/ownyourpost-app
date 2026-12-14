@@ -3,6 +3,7 @@
 // offline.access adds a refresh token, and each refresh hands back a new one that must be saved.
 import { createHash } from 'node:crypto';
 import type { Fetch } from '../bluesky/xrpc';
+import { X_PREMIUM_MAX } from '../thread';
 
 export const X_AUTHORIZE = 'https://x.com/i/oauth2/authorize';
 export const X_TOKEN = 'https://api.x.com/2/oauth2/token';
@@ -74,8 +75,15 @@ function pack(tok: TokenBody, me: { userId: string; username: string }, keepRefr
   };
 }
 
-/** Exchanges the code X sent back (valid about 30 seconds) and asks X which account approved. */
-export async function xSignIn(o: { app: XApp; redirectUri: string; code: string; codeVerifier: string; fetch?: Fetch; now?: () => number }): Promise<XTokens> {
+/** The caption limit X's plan gives an account: Premium and Premium+ post long, Basic and None keep 280 (null). */
+export const xPlanMax = (subscriptionType: string | null): number | null =>
+  subscriptionType === 'Premium' || subscriptionType === 'PremiumPlus' ? X_PREMIUM_MAX : null;
+
+/**
+ * Exchanges the code X sent back (valid about 30 seconds) and asks X which account approved, and on which plan
+ * (subscription_type comes on the same read, at no extra charge). The plan is not part of the saved tokens.
+ */
+export async function xSignIn(o: { app: XApp; redirectUri: string; code: string; codeVerifier: string; fetch?: Fetch; now?: () => number }): Promise<{ tokens: XTokens; subscriptionType: string | null }> {
   const http = o.fetch ?? fetch;
   const now = (o.now ?? Date.now)();
   const tok = await tokenCall(http, o.app, {
@@ -85,12 +93,13 @@ export async function xSignIn(o: { app: XApp; redirectUri: string; code: string;
   if (tok.scope && !['tweet.write', 'media.write'].every((s) => granted.has(s))) {
     throw new XAuthError(403, 'scope_missing', 'X did not grant the right to post.');
   }
-  const res = await http(`${X_API}/2/users/me`, { headers: { authorization: `Bearer ${tok.access_token}` }, signal: AbortSignal.timeout(30_000) });
-  const body = await res.json().catch(() => ({})) as { data?: { id?: unknown; username?: unknown } };
+  const res = await http(`${X_API}/2/users/me?user.fields=subscription_type`, { headers: { authorization: `Bearer ${tok.access_token}` }, signal: AbortSignal.timeout(30_000) });
+  const body = await res.json().catch(() => ({})) as { data?: { id?: unknown; username?: unknown; subscription_type?: unknown } };
   const id = body.data?.id;
   const username = body.data?.username;
   if (!res.ok || typeof id !== 'string' || typeof username !== 'string') throw new XAuthError(res.status, 'profile', 'X did not say which account this is.');
-  return pack(tok, { userId: id, username }, '', now);
+  const sub = body.data?.subscription_type;
+  return { tokens: pack(tok, { userId: id, username }, '', now), subscriptionType: typeof sub === 'string' ? sub : null };
 }
 
 /** Trades the saved refresh token for new tokens. The old refresh token stops working, so the result must be saved. */

@@ -12,7 +12,7 @@ import type {
   AccountCredentials, ConnectedAccount, Connector, MetricValue, PlatformCapabilities, PlatformError,
   PublishResult, Rendition, StatusResult, TargetInput, ValidationResult,
 } from '../types';
-import { mediaKind, validateTarget } from '../validate';
+import { mediaKind, replyRef, validateTarget } from '../validate';
 import {
   API_TIMEOUT_MS, ApiError, kindForStatus, platformError, readBody, readMedia, refusal, retryAfterHeader, type ApiPhase, type Who,
 } from '../webapi';
@@ -121,10 +121,9 @@ export class XConnector implements Connector {
   /** The owner removes Own Your Post on X (Settings, Security and account access, Apps and sessions). */
   async revoke(): Promise<void> {}
 
-  // Premium accounts may post past 280, so a long caption is only a warning here; if X refuses, its own error shows.
-  // shortcut: one rule for every X account, until per-account limits land.
+  // 280 unless the account has its own limit (overrides.captionMax: X Premium, read at sign-in or set by the owner).
   validate(target: TargetInput): ValidationResult[] {
-    return validateTarget(X_CAPS, target).map((r) => (r.code === 'caption.too_long' ? { ...r, severity: 'warning' as const } : r));
+    return validateTarget(X_CAPS, target);
   }
   async prepareMedia(): Promise<Rendition> { throw new Error('Own Your Post sends photos and videos to X as they are.'); }
   async readQuota() { return []; }
@@ -175,6 +174,9 @@ export class XConnector implements Connector {
       const body: Record<string, unknown> = {};
       if (text) body.text = text;
       if (ids.length) body.media = { media_ids: ids };
+      // A later part of a thread answers the part before it.
+      const replyTo = replyRef(target.overrides.replyTo);
+      if (replyTo) body.reply = { in_reply_to_tweet_id: replyTo.id };
       // Owner-only, off unless the owner ticked it on this post.
       if (X_CAPS.disclosureField && target.disclosure?.[X_CAPS.disclosureField] === true) body[X_CAPS.disclosureField] = true;
       phase = 'publish';
