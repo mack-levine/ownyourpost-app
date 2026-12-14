@@ -104,3 +104,25 @@ describe('Facebook publishing', () => {
     expect(await conn.publish(creds, target('x'))).toMatchObject({ ok: false, error: { code: 'facebook_page.permission_missing', affectsAccount: true } });
   });
 });
+
+describe('Facebook delete', () => {
+  it('deletes a Page post with DELETE /{post-id}; an ambiguous "does not exist" answer is thrown, not taken as deleted', async () => {
+    const { api, conn, creds } = setup();
+    const r = await conn.publish(creds, target('Kiln day'));
+    if (!r.ok) throw new Error('publish failed');
+    await conn.deletePost(creds, r.platformPostId);
+    expect(api.posts).toEqual([]);
+    expect(api.calls.at(-1)).toMatchObject({ step: 'delete', params: { access_token: api.pageToken } });
+    // Graph answers 100/33 for a gone post and for a missing permission alike.
+    await expect(conn.deletePost(creds, r.platformPostId)).rejects.toBeInstanceOf(GraphError);
+  });
+
+  it('leaves a Reel to the owner, and throws when Facebook refuses', async () => {
+    const { api, conn, creds } = setup();
+    await expect(conn.deletePost(creds, '123')).rejects.toThrow(/Reel/);
+    const r = await conn.publish(creds, target('Kiln day'));
+    if (!r.ok) throw new Error('publish failed');
+    api.fail('delete', { status: 403, body: { error: { message: 'Permissions error', type: 'OAuthException', code: 200 } } });
+    await expect(conn.deletePost(creds, r.platformPostId)).rejects.toBeInstanceOf(GraphError);
+  });
+});

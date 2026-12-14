@@ -6,7 +6,7 @@ import { ApiError, API_TIMEOUT_MS, kindForStatus, readBody, retryAfterHeader, ty
 export const PINTEREST_API = 'https://api.pinterest.com/v5';
 
 export interface PinterestCall {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   token: string;
   json?: unknown;
   query?: Record<string, string>;

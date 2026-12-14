@@ -133,3 +133,8 @@ Differences from the 2026-10-29 notes above:
 The slideshow schedule form now follows the Direct Post list in the section above for a photo post: creator info is queried on each render, the privacy menu is that list with no default, only Allow Comment is shown and it starts off, commercial disclosure uses the required sentence and the two boxes, Branded content removes Only me, and the consent sentence switches when Branded content is on. A processing note sits above Schedule. Tested in the form and the public-media unit tests. A live `creator_info` call is unverified.
 
 The OAuth redirect is `{origin}/api/connect/tiktok/callback` and the photo prefix to verify is `{media origin}/api/media/tiktok`. Origin is `APP_URL`, else `https://$VERCEL_URL`, else `http://localhost:3000`. Media origin is `MEDIA_PUBLIC_BASE_URL` or that same origin. There is no custom domain. The public product name is `NEXT_PUBLIC_BRAND_NAME`. See `apps/web/src/lib/brand.ts`.
+
+## Re-read 2026-12-14: delete a post (not enabled, fallback)
+
+- Source: https://developers.tiktok.com/doc/content-posting-api-get-started. The Content Posting API documents no delete endpoint.
+- TikTok posts are deleted by the owner in TikTok, then marked as removed on the post page.

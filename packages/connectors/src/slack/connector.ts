@@ -122,7 +122,21 @@ export class SlackConnector implements Connector {
   async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
-  async deletePost(): Promise<void> { throw new Error('Delete this message in Slack.'); }
+  /**
+   * chat.delete (chat:write) on a words-only post, which is recorded as channel:ts. With a bot token Slack deletes
+   * only the bot's own messages. A post with files has no message ts here, so it is left to the owner in Slack.
+   * A message already gone counts as deleted.
+   */
+  async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
+    const m = /^([CG][A-Z0-9]+):(\d+\.\d+)$/.exec(platformPostId);
+    if (!m) throw new Error('Delete this message in Slack.');
+    const s = await this.opts.sessions(creds.accountId);
+    try {
+      await slackApi(this.http, s.botToken, 'chat.delete', { channel: m[1]!, ts: m[2]! }, this.now());
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'message_not_found')) throw e;
+    }
+  }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     if (raw.thrown !== undefined) return platformError(raw.thrown, 'publish', WHO);

@@ -23,10 +23,12 @@ export const isInApp = (t: { status: string; scheduled_in_app?: string | null })
 
 /**
  * Like labelFor, but an account scheduled in the platform's own app says where it will post from, and a
- * scheduled post the owner chose to post themselves (by_hand_at, migration 0053) says so.
+ * scheduled post the owner chose to post themselves (by_hand_at, migration 0053) says so, and so does a post
+ * taken down from its platform (removed_at, migration 0057).
  */
-export const targetLabel = (t: { status: string; scheduled_in_app?: string | null; by_hand_at?: string | null }): { text: string; tone: Tone | 'inapp' } =>
+export const targetLabel = (t: { status: string; scheduled_in_app?: string | null; by_hand_at?: string | null; removed_at?: string | null }): { text: string; tone: Tone | 'inapp' } =>
   isInApp(t) ? { text: `Scheduled in ${t.scheduled_in_app}`, tone: 'inapp' }
+  : t.status === 'published' && t.removed_at ? { text: 'Removed', tone: 'grey' }
   : t.status === 'scheduled' && t.by_hand_at ? { text: 'You post it', tone: 'blue' }
   : labelFor(t.status);
 

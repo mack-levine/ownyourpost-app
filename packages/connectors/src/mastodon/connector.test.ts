@@ -148,6 +148,16 @@ describe('Mastodon publishing', () => {
     expect(await conn.readBack(creds, '101')).toBeNull();
   });
 
+  it('deletes a post; one already gone counts as deleted; other refusals are thrown', async () => {
+    const { conn, creds, api } = setup();
+    await conn.publish(creds, target('Hi'), KEY);
+    await conn.deletePost(creds, '101');
+    expect(api.statuses).toEqual([]);
+    await conn.deletePost(creds, '101');
+    api.fail('status_delete', { status: 403, body: { error: 'This action is not allowed' } });
+    await expect(conn.deletePost(creds, '101')).rejects.toBeInstanceOf(ApiError);
+  });
+
   it('never shows a token the server echoes back', async () => {
     const { api, conn, creds } = setup();
     api.fail('status', { status: 422, body: { error: `Validation failed for ${api.token}-${'x'.repeat(30)}` } });

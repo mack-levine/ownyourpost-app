@@ -189,3 +189,14 @@ describe('Pinterest publishing', () => {
     expect(codes).toEqual(expect.arrayContaining(['consent.missing', 'pinterest.board_missing', 'pinterest.bad_link']));
   });
 });
+
+describe('Pinterest delete', () => {
+  it('deletes a Pin with DELETE /v5/pins/{id}; one already gone counts as deleted; a refusal is thrown', async () => {
+    const { api, conn, creds } = setup({ 'DELETE https://api.pinterest.com/v5/pins/9001': () => new Response(null, { status: 204 }) });
+    await conn.deletePost(creds, '9001');
+    expect(api.calls.at(-1)).toMatchObject({ method: 'DELETE', url: 'https://api.pinterest.com/v5/pins/9001' });
+    await conn.deletePost(creds, '404404'); // the fake answers 404
+    const refused = setup({ 'DELETE https://api.pinterest.com/v5/pins/9001': () => refused.api.json(403, { code: 29, message: 'not allowed' }) });
+    await expect(refused.conn.deletePost(refused.creds, '9001')).rejects.toThrow();
+  });
+});

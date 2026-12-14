@@ -1,6 +1,6 @@
 'use server';
 
-import { handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
+import { canDeleteOnPlatform, deleteOrder, handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
 import { localToUtc } from '@sentstamp/engine';
 import { redirect } from 'next/navigation';
 import { requireWorkspaceAction } from '@/lib/auth';
@@ -8,6 +8,7 @@ import { inputsFor } from '@/lib/calendar';
 import { signedMediaUrls } from '@/lib/media-server';
 import { readRepeat, ruleJson } from '@/lib/repeat';
 import { webEngine } from '@/lib/engine';
+import { liveConnectors } from '@/lib/publisher';
 import { adminClient } from '@/lib/supabase/admin';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -160,6 +161,56 @@ export async function cancelPost(workspaceId: string, postId: string, form?: For
   let ok = 0;
   for (const t of waiting) if (await webEngine().cancel(t.id, { kind: 'user', id: userId })) ok++;
   done(workspaceId, postId, ok === waiting.length ? 'cancelled_all' : 'failed', form);
+}
+
+// A published post this business can take down: owners and admins only (post.delete_published).
+async function publishedTarget(workspaceId: string, postId: string, targetId: string, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.delete_published');
+  if (!UUID.test(postId) || !UUID.test(targetId)) done(workspaceId, postId, 'failed', form);
+  const { data } = await adminClient().from('post_targets')
+    .select('id, account_id, status, removed_at, by_hand_at, platform_post_id, overrides, social_accounts(platform, publish_mode), posts!inner(workspace_id, post_media(position))')
+    .eq('id', targetId).eq('post_id', postId).eq('posts.workspace_id', workspaceId).maybeSingle();
+  const t = data as unknown as {
+    account_id: string; status: string; removed_at: string | null; by_hand_at: string | null; platform_post_id: string | null;
+    overrides: { threadPosted?: unknown } | null; social_accounts: { platform: Platform; publish_mode: string } | null;
+    posts: { post_media: unknown[] | null };
+  } | null;
+  if (!t?.social_accounts || t.status !== 'published') done(workspaceId, postId, 'failed', form);
+  return { userId, t: t! };
+}
+
+const REMOVE_ERRORS: [RegExp, string][] = [[/not_allowed/, 'owner_only_remove'], [/not_published|unknown_target/, 'failed']];
+
+/**
+ * "Delete from <platform>": one post, on one confirmed click by an owner or admin, through the platform's own
+ * delete call. A thread goes last part first. Then it is recorded as removed; the published record stays.
+ */
+export async function removeFromPlatform(workspaceId: string, postId: string, targetId: string, form?: FormData) {
+  const { userId, t } = await publishedTarget(workspaceId, postId, targetId, form);
+  if (t.removed_at) done(workspaceId, postId, 'removed', form);
+  const platform = t.social_accounts!.platform;
+  const conn = liveConnectors(adminClient())(platform);
+  if (!conn || t.social_accounts!.publish_mode === 'assisted' || t.by_hand_at || !t.platform_post_id
+    || !canDeleteOnPlatform(platform, t.platform_post_id, t.posts.post_media?.length ?? 0)) done(workspaceId, postId, 'remove_not_here', form);
+  const creds = { accountId: t.account_id, accessToken: async (): Promise<string> => { throw new Error('not used'); } };
+  let deleted = true;
+  try {
+    for (const id of deleteOrder(t.platform_post_id!, t.overrides?.threadPosted)) await conn!.deletePost(creds, id);
+  } catch (e) {
+    // Only the kind of error: a platform's message can echo request details.
+    console.error('remove from platform:', platform, e instanceof Error ? e.name : 'error');
+    deleted = false;
+  }
+  if (!deleted) done(workspaceId, postId, 'remove_failed', form);
+  const { error } = await adminClient().rpc('mark_target_removed', { p_actor: userId, p_workspace_id: workspaceId, p_target: targetId });
+  done(workspaceId, postId, error ? 'remove_not_recorded' : 'removed', form);
+}
+
+/** "Mark as removed": the owner deleted it on the platform; only records that. Nothing is sent anywhere. */
+export async function markRemoved(workspaceId: string, postId: string, targetId: string, form?: FormData) {
+  const { userId } = await publishedTarget(workspaceId, postId, targetId, form);
+  const { error } = await adminClient().rpc('mark_target_removed', { p_actor: userId, p_workspace_id: workspaceId, p_target: targetId });
+  done(workspaceId, postId, error ? REMOVE_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'failed' : 'marked_removed', form);
 }
 
 const DELETE_ERRORS: [RegExp, string][] = [[/post_has_proof/, 'has_proof'], [/post_in_flight/, 'in_flight']];

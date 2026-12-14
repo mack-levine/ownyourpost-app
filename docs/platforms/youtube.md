@@ -120,3 +120,8 @@ Differences from earlier notes and the brief:
 - Description limit is now stated in characters [R2] (was read as bytes).
 - Consent: every automatic YouTube post waits for a person's approval in Own Your Post, whoever wrote it (owner, staff, API key, agent). That approval, with the privacy and made-for-kids choices, is the per-upload consent. Any later change to the words, video or time takes it back.
 - Not yet checked live: whether a project still in Testing can upload public videos, whether unverified-app uploads stay public, the exact per-channel `uploadLimitExceeded` size, and whether the uploads playlist lists private videos to their owner (used to look for an upload whose answer was lost).
+
+## Re-read 2026-12-14: delete a video (not enabled, fallback)
+
+- Source: https://developers.google.com/youtube/v3/docs/videos/delete. Needs `youtube`, `youtubepartner` or `youtube.force-ssl`; sign-in asks only `youtube.upload` and `youtube.readonly`, which are not listed.
+- No new scope was added, so videos are deleted by the owner in YouTube Studio, then marked as removed on the post page.

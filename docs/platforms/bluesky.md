@@ -138,3 +138,12 @@ API version current today: AT Protocol has no global API version; endpoints are 
 - Mapping: likes `likeCount`, comments `replyCount`, shares `repostCount` + `quoteCount` (both needed), saves `bookmarkCount`.
 
 Status: tested against a lexicon-shaped fake. Unverified on a real account.
+
+## Re-read 2026-12-14: delete a post (enabled)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057).
+
+- Source: https://raw.githubusercontent.com/bluesky-social/atproto/main/lexicons/com/atproto/repo/deleteRecord.json (the docs.bsky.app page now redirects to a landing page).
+- Call: `com.atproto.repo.deleteRecord` with repo, collection `app.bsky.feed.post` and the record key. The lexicon says "Delete a repository record, or ensure it doesn't exist", so a post already gone succeeds. Only listed error: InvalidSwap (not used; no swap fields sent).
+- Same app-password session as posting; no extra permission.
+- A thread is deleted last part first, then the first part (overrides.threadPosted).

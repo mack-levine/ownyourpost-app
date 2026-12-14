@@ -33,3 +33,11 @@ URLs read (2026-12-02):
 - A lost answer is handed to a person (`canFindExisting = false`).
 - Read back works for posts SentStamp made: Get Webhook Message by its id.
 - Numbers (reactions) are not available to a webhook; none are collected.
+
+## Re-read 2026-12-14: delete a webhook message (enabled)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057).
+
+- Source: https://docs.discord.com/developers/resources/webhook (Delete Webhook Message).
+- Call: `DELETE /webhooks/{webhook.id}/{webhook.token}/messages/{message.id}`; no Authorization header (the token is in the address, never logged); 204 No Content. Optional `thread_id` query is not needed: Own Your Post posts to the channel itself.
+- Discord code 10008 (Unknown Message) counts as already gone.

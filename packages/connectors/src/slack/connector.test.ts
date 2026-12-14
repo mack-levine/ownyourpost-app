@@ -91,3 +91,24 @@ describe('Slack publishing', () => {
     expect(conn.validate(target('x'.repeat(4001))).map((r) => r.code)).toContain('caption.too_long');
   });
 });
+
+describe('Slack delete', () => {
+  it('deletes a words-only message with chat.delete; one already gone counts as deleted; a refusal is thrown', async () => {
+    const { api, conn, creds } = setup();
+    const r = await conn.publish(creds, target('Kiln day'));
+    if (!r.ok) throw new Error('publish failed');
+    await conn.deletePost(creds, r.platformPostId);
+    expect(api.messages).toEqual([]);
+    expect(api.calls.at(-1)).toMatchObject({ step: 'chat.delete', fields: { channel: api.channelId } });
+    await conn.deletePost(creds, r.platformPostId);
+    api.fail('chat.delete', { status: 200, body: { ok: false, error: 'cant_delete_message' } });
+    await expect(conn.deletePost(creds, r.platformPostId)).rejects.toThrow();
+  });
+
+  it('leaves a post with files to the owner', async () => {
+    const { conn, creds } = setup();
+    const r = await conn.publish(creds, target('Kiln day', { postType: 'feed_image', media: [photo(1)] }));
+    if (!r.ok) throw new Error('publish failed');
+    await expect(conn.deletePost(creds, r.platformPostId)).rejects.toThrow(/in Slack/);
+  });
+});

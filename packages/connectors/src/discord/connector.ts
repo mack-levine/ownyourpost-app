@@ -135,7 +135,16 @@ export class DiscordConnector implements Connector {
   async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
-  async deletePost(): Promise<void> { throw new Error('Delete this message in Discord.'); }
+  /** Delete Webhook Message: DELETE /webhooks/{id}/{token}/messages/{message.id}, 204. A message already gone (10008) counts as deleted. */
+  async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
+    if (!/^\d{15,22}$/.test(platformPostId)) throw new Error('This is not a Discord message Own Your Post can delete.');
+    const s = await this.opts.sessions(creds.accountId);
+    try {
+      await discordApi(this.http, { id: s.webhookId, token: s.webhookToken }, `/messages/${platformPostId}`, { method: 'DELETE' }, this.now());
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === '10008')) throw e;
+    }
+  }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     if (raw.thrown !== undefined) return platformError(raw.thrown, 'publish', WHO);

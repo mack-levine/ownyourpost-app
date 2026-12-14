@@ -32,3 +32,12 @@ URLs read (2026-12-02):
 - A lost answer is handed to a person (`canFindExisting = false`).
 - After a post, SentStamp cannot read it back (`canReadBackPost = false`); the proof is "Telegram accepted it".
 - Numbers are not available to a bot for channel posts through the Bot API pages read; none are collected.
+
+## Re-read 2026-12-14: delete a channel post (enabled, single posts)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057).
+
+- Source: https://core.telegram.org/bots/api#deletemessage.
+- Call: `deleteMessage` with `chat_id` and `message_id`; returns True. "A message can only be deleted if it was sent less than 48 hours ago"; a bot with can_post_messages can delete its outgoing messages in a channel. The confirm step says so.
+- "message to delete not found" counts as already gone; any other refusal (too old, rights) is shown and the owner deletes it in Telegram, then presses Mark as removed.
+- An album is recorded by its first message only, so deleting would leave the other photos up: albums are left to the owner.

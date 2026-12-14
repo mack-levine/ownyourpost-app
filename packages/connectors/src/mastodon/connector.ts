@@ -151,7 +151,15 @@ export class MastodonConnector implements Connector {
   async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
-  async deletePost(): Promise<void> { throw new Error('Delete this post on Mastodon.'); }
+  /** DELETE /api/v1/statuses/:id (write:statuses). A post that is already gone counts as deleted. */
+  async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
+    const s = await this.opts.sessions(creds.accountId);
+    try {
+      await this.call(s, `/api/v1/statuses/${encodeURIComponent(platformPostId)}`, { method: 'DELETE' });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+    }
+  }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     if (raw.thrown !== undefined) return platformError(raw.thrown, 'publish', WHO);

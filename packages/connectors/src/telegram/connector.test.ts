@@ -116,3 +116,18 @@ describe('Telegram publishing', () => {
     expect(conn.validate(target('x', { postType: 'feed_image', media: [{ ...photo(1), width: 6000, height: 4500 }] })).map((r) => r.code)).toContain('media.too_large_dimensions');
   });
 });
+
+describe('Telegram delete', () => {
+  it('deletes the channel message; one already gone counts as deleted; a refusal (too old) is thrown', async () => {
+    const { api, conn, creds } = setup();
+    const r = await conn.publish(creds, target('Kiln day'));
+    if (!r.ok) throw new Error('publish failed');
+    await conn.deletePost(creds, r.platformPostId);
+    expect(api.messages).toEqual([]);
+    expect(api.calls.at(-1)).toMatchObject({ method: 'deleteMessage', fields: { chat_id: String(api.chatId), message_id: 41 } });
+    await conn.deletePost(creds, r.platformPostId);
+    api.fail('deleteMessage', { status: 400, body: { ok: false, error_code: 400, description: "Bad Request: message can't be deleted" } });
+    await expect(conn.deletePost(creds, r.platformPostId)).rejects.toThrow(/can't be deleted/);
+    await expect(conn.deletePost(creds, 'nonsense')).rejects.toThrow();
+  });
+});

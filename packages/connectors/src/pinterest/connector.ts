@@ -175,7 +175,15 @@ export class PinterestConnector implements Connector {
   async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
-  async deletePost(): Promise<void> { throw new Error('Delete this Pin on Pinterest.'); }
+  /** DELETE /v5/pins/{pin_id} (pins:write, which sign-in asks for). A Pin already gone counts as deleted. */
+  async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
+    const s = await this.opts.sessions(creds.accountId);
+    try {
+      await this.call(s, `/pins/${encodeURIComponent(platformPostId)}`, { method: 'DELETE' });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+    }
+  }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     if (raw.thrown !== undefined) return platformError(raw.thrown, 'publish', WHO);

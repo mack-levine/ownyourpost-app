@@ -234,3 +234,19 @@ describe('X publishing', () => {
     expect(tweets(seen)[0]!.body).toEqual({ text: 'Part two', reply: { in_reply_to_tweet_id: '1800000000000000009' } });
   });
 });
+
+describe('X delete', () => {
+  it('deletes one post with DELETE /2/tweets/:id; one already gone counts as deleted', async () => {
+    const { conn, creds, seen, json } = setup({ '/2/tweets/1800000000000000001': () => json({ data: { deleted: true } }) });
+    await conn.deletePost(creds, '1800000000000000001');
+    expect(seen.at(-1)).toMatchObject({ method: 'DELETE', path: '/2/tweets/1800000000000000001', auth: 'Bearer access-1' });
+    await conn.deletePost(creds, '1800000000000000002'); // the fake answers 404
+  });
+
+  it('throws when X refuses or does not say it was deleted', async () => {
+    const refused = setup({ '/2/tweets/1': () => refused.json({ title: 'Forbidden' }, 403) });
+    await expect(refused.conn.deletePost(refused.creds, '1')).rejects.toThrow();
+    const unsure = setup({ '/2/tweets/1': () => unsure.json({ data: { deleted: false } }) });
+    await expect(unsure.conn.deletePost(unsure.creds, '1')).rejects.toThrow(/did not say/);
+  });
+});

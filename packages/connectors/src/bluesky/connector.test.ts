@@ -1,5 +1,6 @@
 // Contract tests: the Bluesky connector against a lexicon-shaped fake PDS. No network.
 import { describe, expect, it } from 'vitest';
+import { deleteOrder } from '../delete';
 import { captionHash, idempotencyKey } from '../hash';
 import type { Rendition, TargetInput } from '../types';
 import { BlueskyConnector, parsePostUri, POST_COLLECTION } from './connector';
@@ -164,6 +165,22 @@ describe('Bluesky publish', () => {
     if (!r.ok) throw new Error('publish failed');
     await conn.deletePost(creds, r.platformPostId);
     expect(pds.records.size).toBe(0);
+  });
+
+  it('deletes a thread last part first, then the first part; a part already gone counts as deleted', async () => {
+    const { pds, conn, creds } = await setup();
+    const one = await conn.publish(creds, target('Part one'), idempotencyKey('t1', 0));
+    if (!one.ok) throw new Error('publish failed');
+    const two = await conn.publish(creds, target('Part two', { overrides: { replyTo: { id: one.platformPostId, rootId: one.platformPostId } } }), idempotencyKey('t1', 1));
+    if (!two.ok) throw new Error('publish failed');
+    const three = await conn.publish(creds, target('Part three', { overrides: { replyTo: { id: two.platformPostId, rootId: one.platformPostId } } }), idempotencyKey('t1', 2));
+    if (!three.ok) throw new Error('publish failed');
+    const ids = deleteOrder(one.platformPostId, [{ id: one.platformPostId }, { id: two.platformPostId }, { id: three.platformPostId }]);
+    expect(ids).toEqual([three.platformPostId, two.platformPostId, one.platformPostId]);
+    await conn.deletePost(creds, ids[0]!); // gone before the owner pressed Delete
+    for (const id of ids) await conn.deletePost(creds, id);
+    expect(pds.records.size).toBe(0);
+    expect(pds.deleted.slice(1)).toEqual(ids.map((id) => parsePostUri(id)!.rkey));
   });
 });
 

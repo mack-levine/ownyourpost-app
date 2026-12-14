@@ -165,3 +165,8 @@ How Own Your Post signs in now (verified against the docs only; no real sign-in 
 Differences from what we built on 2026-12-02: host graph.facebook.com instead of graph.instagram.com; Meta app ID and secret instead of the Instagram app ID and secret; a configuration ID; a token with no end date instead of a 60-day token; `instagram_*` permission names instead of `instagram_business_*`.
 
 Not stated anywhere read: a deauthorize or data deletion callback for Unified login (The owner removes the app in Business Settings, Integrations, Connected apps; the token then fails and the account asks to be connected again); whether the Instagram Login removal route still receives anything. Unverified: the exact error Meta gives a revoked system user token (we treat code 190 as disconnected, as before).
+
+## Re-read 2026-12-14: delete a post (not enabled, fallback)
+
+- Source: https://developers.facebook.com/docs/instagram-platform/reference/instagram-media. A DELETE exists but "This api only supports Instagram API with Facebook login only" and needs `instagram_manage_contents`. Own Your Post connects with Instagram Login.
+- So Instagram posts are deleted by the owner in Instagram, then marked as removed on the post page. Meta: no browser automation.

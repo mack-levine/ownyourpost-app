@@ -44,7 +44,7 @@ export interface XConnectorOptions {
   mediaWaitMs?: number;
 }
 
-interface XCall { method?: 'GET' | 'POST'; json?: unknown; form?: FormData; timeoutMs?: number }
+interface XCall { method?: 'GET' | 'POST' | 'DELETE'; json?: unknown; form?: FormData; timeoutMs?: number }
 interface MediaOut { data?: { id?: unknown; processing_info?: { state?: unknown; check_after_secs?: unknown } } }
 
 /** One call to X's API. A refusal becomes an ApiError; 402 (no credit) and a spending-cap 429 get their own codes. */
@@ -239,7 +239,18 @@ export class XConnector implements Connector {
   }
   async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
-  async deletePost(): Promise<void> { throw new Error('Delete this post on X.'); }
+  /** DELETE /2/tweets/:id (tweet.write). Only ever one post per person's click; a post already gone counts as deleted. */
+  async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
+    const s = await this.opts.sessions(creds.accountId);
+    let out: { data?: { deleted?: unknown } };
+    try {
+      out = await xApi(this.http, s.accessToken, `/2/tweets/${encodeURIComponent(platformPostId)}`, { method: 'DELETE' }, this.now());
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return;
+      throw e;
+    }
+    if (out?.data?.deleted !== true) throw new ApiError(502, 'not_deleted', 'X did not say the post was deleted', 'server');
+  }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     if (raw.thrown !== undefined) return xError(raw.thrown, 'publish');

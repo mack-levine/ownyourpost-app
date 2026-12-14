@@ -19,3 +19,4 @@ export * from './slack';
 export * from './youtube';
 export * from './pinterest';
 export * from './x';
+export * from './delete';

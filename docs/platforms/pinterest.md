@@ -109,3 +109,10 @@ API version current today: Pinterest REST API v5, base `https://api.pinterest.co
 - New: `ai_disclosures` field exists on Pin create [5][8].
 - Organic formats "simplified to image or video Pins" [4]; carousel support for organic Pins is uncertain.
 - Data storage rule is strict: no storing Pinterest API data [7].
+
+## Re-read 2026-12-14: delete a Pin (enabled)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057).
+
+- Source: the official OpenAPI spec, https://raw.githubusercontent.com/pinterest/api-description/main/v5/openapi.yaml (the developers.pinterest.com page renders empty without a browser).
+- Call: `DELETE /v5/pins/{pin_id}`, scopes `boards:read`, `boards:write`, `pins:read`, `pins:write` (already asked for). 204 on success; 404 counts as already gone; 429 is the rate limit.

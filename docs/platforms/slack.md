@@ -41,3 +41,11 @@ URLs read (2026-12-02):
 - Posts with files have no message `ts` in the answer, so they are recorded by their first file's id and shown without a link. Words-only posts get their link from `chat.getPermalink`.
 - A lost answer is handed to a person (`canFindExisting = false`). Slack has no idempotency key.
 - Numbers are not collected.
+
+## Re-read 2026-12-14: delete a message (enabled, words-only posts)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057).
+
+- Source: https://docs.slack.dev/reference/methods/chat.delete.
+- Call: `chat.delete` with `channel` and `ts`, scope `chat:write` (already asked for). With a bot token it deletes only the bot's own messages. Rate limit Tier 3. `message_not_found` counts as already gone.
+- A post with files is recorded by its first file's id, not a message ts, so it is left to the owner in Slack (then Mark as removed).

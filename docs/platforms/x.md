@@ -113,3 +113,11 @@ EXACT current self-serve model (cost flag):
 - Post-write cap: none on pay-per-use; limited by 100 posts/15 min/user and 10,000/24 h/app plus credit balance [1][9]. Read cap: 3M Post reads/month [1][2].
 - Pay-per-use exists: yes. COST FLAG: each post costs $0.015, but a post containing a URL costs $0.20 (13x) [1]. Example: 30 posts/month per connected account = $0.45 without links, $6.00 with links, plus reads for analytics.
 - Not in brief: quote posts Enterprise-only; programmatic replies/mentions restricted on self-serve; `made_with_ai` field exists.
+
+## Re-read 2026-12-14: delete a post (enabled)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057).
+
+- Source: https://docs.x.com/x-api/posts/delete-post. `DELETE /2/tweets/:id`, scopes `tweet.read`, `tweet.write`, `users.read` (already asked for). Answer `data.deleted` (boolean); anything but true is treated as not deleted. 404 counts as already gone.
+- Pricing: https://docs.x.com/x-api/getting-started/pricing lists "Interaction: Delete $0.010 per request" next to "Post: Create $0.015". The page does not say whether "Interaction: Delete" covers deleting posts, so the confirm step says X may charge about $0.01 for each post deleted. unverified until the first live delete shows on the usage page.
+- A thread is deleted last part first, then the first part (each part is one request).

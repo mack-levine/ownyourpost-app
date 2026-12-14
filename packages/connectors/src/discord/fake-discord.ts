@@ -3,7 +3,7 @@
 import type { Fetch } from '../bluesky/xrpc';
 import { DISCORD_API } from './api';
 
-type Step = 'get_webhook' | 'execute' | 'get_message';
+type Step = 'get_webhook' | 'execute' | 'get_message' | 'delete_message';
 interface Scripted { status: number; body?: unknown; afterWrite?: boolean; throw?: boolean }
 export interface FakeDiscordMessage { id: string; content?: string; files: { name: string; type: string; size: number }[]; attachments: Record<string, unknown>[]; allowedMentions: unknown }
 
@@ -37,7 +37,7 @@ export class FakeDiscord {
     if (this.deleted || m[1] !== this.webhookId) return json(404, { message: 'Unknown Webhook', code: 10015 });
     if (m[2] !== this.token) return json(401, { message: 'Invalid Webhook Token', code: 50027 });
     const method = init?.method ?? 'GET';
-    const step: Step = m[4] ? 'get_message' : method === 'POST' ? 'execute' : 'get_webhook';
+    const step: Step = m[4] ? (method === 'DELETE' ? 'delete_message' : 'get_message') : method === 'POST' ? 'execute' : 'get_webhook';
     let payload: Record<string, unknown> = {};
     const files: { name: string; type: string; size: number }[] = [];
     if (init?.body instanceof FormData) {
@@ -60,6 +60,12 @@ export class FakeDiscord {
       return json(200, { id: this.webhookId, type: this.type, guild_id: this.guildId, channel_id: this.channelId, name: 'Own Your Post', avatar: null, token: this.token, application_id: null });
     }
     const out = (msg: FakeDiscordMessage) => ({ id: msg.id, channel_id: this.channelId, webhook_id: this.webhookId, content: msg.content ?? '', timestamp: '2026-12-02T15:00:00.000000+00:00', attachments: msg.files.map((f, i) => ({ id: String(i), filename: f.name })) });
+    if (step === 'delete_message') {
+      const i = this.messages.findIndex((x) => x.id === messageId);
+      if (i < 0) return json(404, { message: 'Unknown Message', code: 10008 });
+      this.messages.splice(i, 1);
+      return new Response(null, { status: 204 });
+    }
     if (step === 'get_message') {
       const msg = this.messages.find((x) => x.id === messageId);
       return msg ? json(200, out(msg)) : json(404, { message: 'Unknown Message', code: 10008 });

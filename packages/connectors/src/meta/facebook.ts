@@ -229,13 +229,24 @@ export class FacebookPageConnector implements Connector {
 
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
-  async deletePost(): Promise<void> { throw new Error('Delete this post on Facebook.'); }
+  /**
+   * DELETE /{page-post-id} with the Page token (pages_manage_posts): docs/platforms/facebook-pages.md, re-read
+   * 2026-12-14. Facebook documents no delete for a Reel (a video id), so that is left to the owner on Facebook.
+   * Any refusal is thrown, even one that may mean the post is already gone: Graph's "does not exist" answer
+   * (code 100, subcode 33) also comes back for a missing permission, so the owner checks on Facebook and marks it.
+   */
+  async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
+    if (isVideoId(platformPostId)) throw new Error('Delete this Reel on Facebook.');
+    const s = await this.opts.sessions(creds.accountId);
+    const out = await this.call<{ success?: unknown }>(`${V}/${platformPostId}`, s, 'DELETE');
+    if (out?.success !== true) throw new Error('Facebook did not say the post was deleted.');
+  }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     return classifyRawMeta(raw, WHO, this.now());
   }
 
-  private call<T>(path: string, s: FacebookSession, method: 'GET' | 'POST', params?: Record<string, string | number | boolean | undefined>): Promise<T> {
+  private call<T>(path: string, s: FacebookSession, method: 'GET' | 'POST' | 'DELETE', params?: Record<string, string | number | boolean | undefined>): Promise<T> {
     return graph<T>(this.http, FACEBOOK_GRAPH, path, { method, token: s.accessToken, ...(params ? { params } : {}) });
   }
 }

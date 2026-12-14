@@ -138,7 +138,21 @@ export class TelegramConnector implements Connector {
   async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
 
-  async deletePost(): Promise<void> { throw new Error('Delete this post in Telegram.'); }
+  /**
+   * deleteMessage on the channel post (chat:message id). Telegram only deletes a message sent less than 48 hours
+   * ago, and only one message: an album's other photos stay, so the web app offers this for single posts only.
+   * A message already gone counts as deleted.
+   */
+  async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
+    const [chat, id] = platformPostId.split(':');
+    if (!chat || !id || !/^\d+$/.test(id)) throw new Error('This is not a Telegram post Own Your Post can delete.');
+    const s = await this.opts.sessions(creds.accountId);
+    try {
+      await telegramApi(this.http, s.botToken, 'deleteMessage', { chat_id: chat, message_id: Number(id) });
+    } catch (e) {
+      if (!(e instanceof ApiError && /message to delete not found/i.test(e.message))) throw e;
+    }
+  }
 
   classifyError(raw: { status?: number; body?: unknown; thrown?: unknown }): PlatformError {
     if (raw.thrown !== undefined) return platformError(raw.thrown, 'publish', WHO);

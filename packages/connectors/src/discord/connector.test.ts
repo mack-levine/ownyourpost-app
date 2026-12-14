@@ -97,3 +97,18 @@ describe('Discord publishing', () => {
     expect(conn.validate(target('x', { postType: 'feed_image', media: [photo(1, 15_000_000), photo(2, 15_000_000)] })).map((r) => r.code)).toContain('media.too_large_total');
   });
 });
+
+describe('Discord delete', () => {
+  it('deletes the webhook message; one already gone counts as deleted; other refusals are thrown', async () => {
+    const { api, conn, creds } = setup();
+    const r = await conn.publish(creds, target('Kiln day'));
+    if (!r.ok) throw new Error('publish failed');
+    await conn.deletePost(creds, r.platformPostId);
+    expect(api.messages).toEqual([]);
+    expect(api.steps().at(-1)).toBe('delete_message');
+    await conn.deletePost(creds, r.platformPostId);
+    api.fail('delete_message', { status: 403, body: { message: 'Missing Permissions', code: 50013 } });
+    await expect(conn.deletePost(creds, r.platformPostId)).rejects.toThrow();
+    await expect(conn.deletePost(creds, '../x')).rejects.toThrow();
+  });
+});

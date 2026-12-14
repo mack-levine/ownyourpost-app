@@ -2,7 +2,7 @@
 // 2026-12-02 (docs/platforms/mastodon.md); nothing here has been compared with a real answer yet.
 import type { Fetch } from '../bluesky/xrpc';
 
-type Step = 'apps' | 'token' | 'me' | 'media' | 'media_get' | 'status' | 'status_get' | 'read_media';
+type Step = 'apps' | 'token' | 'me' | 'media' | 'media_get' | 'status' | 'status_get' | 'status_delete' | 'read_media';
 interface Scripted { status: number; body?: unknown; /** apply the write, then fail (or, with throw, lose the answer) */ afterWrite?: boolean; throw?: boolean }
 export interface FakeMedia { id: string; description?: string; type: string; size: number; readyAfter: number }
 export interface FakeStatus { id: string; text: string; mediaIds: string[]; visibility: string }
@@ -112,6 +112,11 @@ export class FakeMastodon {
       return json(200, this.out(st));
     }
     const st = this.statuses.find((x) => x.id === last);
+    if (step === 'status_delete') {
+      if (!st) return json(404, { error: 'Record not found' });
+      this.statuses.splice(this.statuses.indexOf(st), 1);
+      return json(200, this.out(st));
+    }
     return st ? json(200, this.out(st)) : json(404, { error: 'Record not found' });
   }
 
@@ -133,5 +138,6 @@ function stepFor(path: string, method: string): Step | null {
   if (method === 'GET' && /^\/api\/v1\/media\/\d+$/.test(path)) return 'media_get';
   if (method === 'POST' && path === '/api/v1/statuses') return 'status';
   if (method === 'GET' && /^\/api\/v1\/statuses\/\d+$/.test(path)) return 'status_get';
+  if (method === 'DELETE' && /^\/api\/v1\/statuses\/\d+$/.test(path)) return 'status_delete';
   return null;
 }

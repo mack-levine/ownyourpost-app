@@ -1,4 +1,4 @@
-import { handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
+import { canDeleteOnPlatform, handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
 import { postedParts } from '@sentstamp/engine';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -18,7 +18,7 @@ import { autoReadNote, latestResults, measureWords, RESULT_LABELS, RESULT_METRIC
 import { hasBlank } from '@sentstamp/slideshow';
 import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel } from '@/lib/status';
 import { userClient } from '@/lib/supabase/server';
-import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, postAutomaticallyAgain, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
+import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
 
@@ -67,7 +67,13 @@ const NOTICES: Record<string, { kind: 'ok' | 'bad'; text: string }> = {
   bad_link: { kind: 'bad', text: 'The link must start with https://. Nothing changed.' },
   bad_numbers: { kind: 'bad', text: 'Use whole numbers only, like 1250. Nothing was saved.' },
   no_numbers: { kind: 'bad', text: 'Type at least one number first.' },
-  has_proof: { kind: 'bad', text: 'This post went out, so it stays as the record. You can cancel what is still waiting.' },
+  has_proof: { kind: 'bad', text: 'This post is still up on a platform, so it stays as the record. Delete it from each platform first (on its card below), or cancel what is still waiting.' },
+  removed: { kind: 'ok', text: 'Deleted from the platform. Own Your Post keeps its record here, marked as removed.' },
+  marked_removed: { kind: 'ok', text: 'Marked as removed. Nothing was sent to the platform.' },
+  remove_failed: { kind: 'bad', text: 'The platform did not delete it, so nothing changed here. Open it on the platform to delete it there, then press Mark as removed.' },
+  remove_not_here: { kind: 'bad', text: 'Own Your Post can’t delete this one on the platform. Open it there to delete it, then press Mark as removed.' },
+  remove_not_recorded: { kind: 'bad', text: 'It was deleted on the platform, but Own Your Post could not record that. Press Mark as removed.' },
+  owner_only_remove: { kind: 'bad', text: 'Only an owner or admin can take a post down.' },
   in_flight: { kind: 'bad', text: 'This post is going out right now. Try again in a few minutes.' },
   failed: { kind: 'bad', text: 'That did not go through, probably because the post changed meanwhile. Refresh and try again.' },
   created_repeat: { kind: 'ok', text: 'Scheduled, with its repeats. Each repeat is its own post on the calendar, made two weeks ahead.' },
@@ -96,7 +102,7 @@ interface LaterPost { id: string; scheduled_at: string | null; series_index: num
 
 interface Target {
   id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown } | null; permalink: string | null; confirmation: string | null;
-  by_hand_at: string | null; attempt_generation: number;
+  by_hand_at: string | null; attempt_generation: number; platform_post_id: string | null; removed_at: string | null;
   published_at: string | null; last_error_message: string | null; last_error_action: string | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
 }
@@ -108,7 +114,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   const { workspace, role } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const supabase = await userClient();
   const { data: post } = await supabase.from('posts')
-    .select('id, base_caption, status, scheduled_at, campaign, deleted_at, content_version, series_id, series_index, post_targets(id, account_id, status, scheduled_in_app, overrides, by_hand_at, attempt_generation, permalink, confirmation, published_at, last_error_message, last_error_action, social_accounts(platform, handle, publish_mode)), post_media(position, media_assets(r2_key, mime, alt_text))')
+    .select('id, base_caption, status, scheduled_at, campaign, deleted_at, content_version, series_id, series_index, post_targets(id, account_id, status, scheduled_in_app, overrides, by_hand_at, attempt_generation, platform_post_id, removed_at, permalink, confirmation, published_at, last_error_message, last_error_action, social_accounts(platform, handle, publish_mode)), post_media(position, media_assets(r2_key, mime, alt_text))')
     .eq('id', postId).eq('workspace_id', workspaceId).maybeSingle();
   if (!post) notFound();
   const targets = (post.post_targets ?? []) as unknown as Target[];
@@ -166,7 +172,9 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   // An automatic YouTube account: approving is the per-upload consent YouTube asks for, with its two choices.
   const youtubeWaiting = live.some((t) => t.status === 'pending_approval' && t.social_accounts?.platform === 'youtube' && t.social_accounts.publish_mode === 'auto');
   const cancellable = live.filter((t) => CANCELLABLE.has(t.status));
-  const hasProof = targets.some((t) => t.status === 'published');
+  // A post taken down from its platform (migration 0057) no longer keeps the post from being deleted.
+  const hasProof = targets.some((t) => t.status === 'published' && !t.removed_at);
+  const mayRemove = can(role, 'post.delete_published');
   const inFlight = targets.some((t) => IN_FLIGHT.includes(t.status));
   // Shown in the header when delete_post would take it; otherwise the menu says why it stays.
   const mayDelete = !hasProof && !inFlight;
@@ -217,7 +225,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                         question={`Cancel it for ${cancellable.length === 1 ? 'the 1 account' : `all ${cancellable.length} accounts`} still waiting?`} />
                     </form>
                   )}
-                  {!mayDelete && <span className="muted">A post that went out can’t be deleted here: it is your record that it was posted.</span>}
+                  {!mayDelete && <span className="muted">A post that is still up on a platform can’t be deleted here: it is your record that it was posted. Delete it from each platform first, on its card below.</span>}
                 </div>
               </details>
             )}
@@ -487,14 +495,17 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                           <p className="caption small">{p}</p>
                           <div className="row" style={{ gap: 6 }}>
                             <CopyButton text={p} small label={`Copy part ${i + 1}`} />
-                            {posted[i]?.permalink && <a href={posted[i]!.permalink} rel="noopener noreferrer" target="_blank">Part {i + 1} live <Icon name="external" size={14} /></a>}
+                            {posted[i]?.permalink && !t.removed_at && <a href={posted[i]!.permalink} rel="noopener noreferrer" target="_blank">Part {i + 1} live <Icon name="external" size={14} /></a>}
                           </div>
                         </li>
                       ))}
                     </ol>
                   </details>
                 )}
-                {t.status === 'published' && (
+                {t.status === 'published' && t.removed_at && (
+                  <p>Removed from {platformLabel(platform)} <span className="muted">{formatInZone(t.removed_at, tz)}</span></p>
+                )}
+                {t.status === 'published' && !t.removed_at && (
                   <p>
                     {t.permalink ? <a href={t.permalink} rel="noopener noreferrer" target="_blank">See it live <Icon name="external" size={14} /></a> : 'Posted.'}
                     {t.published_at && <span className="muted"> {formatInZone(t.published_at, tz)}</span>}
@@ -532,6 +543,41 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                         </form>
                       </details>
                     )}
+                    {mayRemove && !t.removed_at && (() => {
+                      const name = `${platformLabel(platform)} ${handleText(platform, t.social_accounts?.handle ?? '')}`;
+                      const viaApi = auto && !t.by_hand_at && canDeleteOnPlatform(platform, t.platform_post_id, photos.length);
+                      const mark = (
+                        <form action={markRemoved.bind(null, workspaceId, postId, t.id)}>
+                          <ConfirmSubmit small label="Mark as removed" confirmLabel="Yes, mark it removed" keepLabel="Keep"
+                            question={`Mark it as removed from ${name}? Do this after you deleted it there. Nothing is sent to ${platformLabel(platform)}.`} />
+                        </form>
+                      );
+                      return viaApi ? (
+                        <details>
+                          <summary>Take it down</summary>
+                          <div className="stack" style={{ marginTop: 8 }}>
+                            <form action={removeFromPlatform.bind(null, workspaceId, postId, t.id)}>
+                              <ConfirmSubmit small danger label={`Delete from ${platformLabel(platform)}`} confirmLabel="Yes, delete it there" keepLabel="Keep it up"
+                                question={`Delete this post${posted.length > 1 ? `, all ${posted.length} parts of the thread,` : ''} from ${name}? It can’t be undone on ${platformLabel(platform)}. Own Your Post keeps its record here, marked as removed.${platform === 'x' ? ' X may charge Own Your Post about $0.01 for each post it deletes.' : platform === 'telegram' ? ' Telegram only deletes posts sent in the last 48 hours.' : ''}`} />
+                            </form>
+                            <p className="muted">Already deleted it on {platformLabel(platform)}? Then only record it:</p>
+                            {mark}
+                          </div>
+                        </details>
+                      ) : (
+                        <details>
+                          <summary>Take it down</summary>
+                          <div className="stack" style={{ marginTop: 8 }}>
+                            <p className="muted">
+                              Own Your Post can’t delete this one on {platformLabel(platform)}.{' '}
+                              {t.permalink ? <a href={t.permalink} rel="noopener noreferrer" target="_blank">Open on {platformLabel(platform)} to delete it <Icon name="external" size={14} /></a> : `Open ${platformLabel(platform)} to delete it.`}
+                              {' '}Then mark it as removed here.
+                            </p>
+                            {mark}
+                          </div>
+                        </details>
+                      );
+                    })()}
                   </>
                 )}
                 {isInApp(t) && (

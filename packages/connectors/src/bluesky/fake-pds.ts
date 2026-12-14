@@ -16,6 +16,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 export class FakePds {
   readonly records = new Map<string, Stored>();   // rkey -> record
   readonly blobs: { mime: string; size: number }[] = [];
+  /** Record keys passed to deleteRecord, in call order. */
+  readonly deleted: string[] = [];
   readonly calls: { nsid: string; auth: string | null }[] = [];
   readonly handles = new Map<string, string>([['friend.bsky.social', 'did:plc:friend']]);
   private readonly script = new Map<string, Scripted[]>();
@@ -112,6 +114,7 @@ export class FakePds {
         return json(200, { records: page, ...(start + limit < all.length ? { cursor: String(start + limit) } : {}) });
       }
       case 'com.atproto.repo.deleteRecord':
+        this.deleted.push(String(body?.rkey));
         this.records.delete(String(body?.rkey));
         return json(200, {});
       default:

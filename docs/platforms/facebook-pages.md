@@ -136,3 +136,12 @@ Pages read: https://developers.facebook.com/docs/graph-api/reference/v27.0/insig
 - Rate: error 80001 "too many calls to this Page account". No figures. Most metrics update once a day; last 2 years only.
 
 Status: tested against a doc-shaped fake. Unverified on real Facebook.
+
+## Re-read 2026-12-14: delete a Page post (enabled, not Reels)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057). Meta: API calls only, one post per human click, no bulk, nothing automatic.
+
+- Source: https://developers.facebook.com/docs/pages-api/posts ("send a DELETE request to the /page_post_id endpoint"; success `{"success": true}`).
+- Permission: https://developers.facebook.com/docs/permissions says `pages_manage_posts` "allows your app to create, edit and delete your Page posts". Already asked for; no new permission.
+- Any refusal is shown, even code 100 subcode 33 ("does not exist"): Graph gives that answer for a missing permission too, so it is not taken as deleted. The owner checks on Facebook and presses Mark as removed.
+- Reels (a bare video id) are not deleted through the API: the Video reference (https://developers.facebook.com/docs/graph-api/reference/video/) has no Deleting section. The owner deletes a Reel on Facebook and presses Mark as removed.

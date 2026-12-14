@@ -3,7 +3,7 @@
 import type { Fetch } from '../bluesky/xrpc';
 import { TELEGRAM_API } from './api';
 
-type Method = 'getMe' | 'getChat' | 'getChatMember' | 'sendMessage' | 'sendPhoto' | 'sendVideo' | 'sendMediaGroup';
+type Method = 'getMe' | 'getChat' | 'getChatMember' | 'sendMessage' | 'sendPhoto' | 'sendVideo' | 'sendMediaGroup' | 'deleteMessage';
 interface Scripted { status: number; body?: unknown; afterWrite?: boolean; throw?: boolean }
 export interface FakeMessage { message_id: number; text?: string; caption?: string; kind: 'text' | 'photo' | 'video'; group?: number }
 
@@ -67,6 +67,12 @@ export class FakeTelegram {
     }
     if (this.botStatus !== 'administrator' || !this.canPost) return refuse(403, 'Forbidden: bot is not a member of the channel chat');
     const out = (msg: FakeMessage) => ({ message_id: msg.message_id, chat, date: 1_764_687_600, ...(msg.text ? { text: msg.text } : {}), ...(msg.caption ? { caption: msg.caption } : {}) });
+    if (method === 'deleteMessage') {
+      const i = this.messages.findIndex((x) => x.message_id === f.message_id);
+      if (i < 0) return refuse(400, 'Bad Request: message to delete not found');
+      this.messages.splice(i, 1);
+      return ok(true);
+    }
     const caption = typeof f.caption === 'string' ? f.caption : undefined;
     if (caption && caption.length > 1024) return refuse(400, 'Bad Request: message caption is too long');
     if (method === 'sendMessage') {

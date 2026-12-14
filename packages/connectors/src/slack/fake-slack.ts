@@ -3,7 +3,7 @@
 import type { Fetch } from '../bluesky/xrpc';
 import { SLACK_API } from './api';
 
-type Step = 'auth.test' | 'chat.postMessage' | 'chat.getPermalink' | 'files.getUploadURLExternal' | 'upload' | 'files.completeUploadExternal';
+type Step = 'auth.test' | 'chat.postMessage' | 'chat.getPermalink' | 'files.getUploadURLExternal' | 'upload' | 'files.completeUploadExternal' | 'chat.delete';
 interface Scripted { status: number; body?: unknown; afterWrite?: boolean; throw?: boolean; headers?: Record<string, string> }
 export interface FakeSlackMessage { ts: string; channel: string; text?: string; files: string[] }
 
@@ -68,6 +68,12 @@ export class FakeSlack {
     if (step === 'chat.getPermalink') {
       const m = this.messages.find((x) => x.ts === f.message_ts && x.channel === f.channel);
       return m ? ok({ channel: m.channel, permalink: `https://pinehill.slack.com/archives/${m.channel}/p${m.ts.replace('.', '')}` }) : no('message_not_found');
+    }
+    if (step === 'chat.delete') {
+      const i = this.messages.findIndex((x) => x.ts === f.ts && x.channel === f.channel);
+      if (i < 0) return no('message_not_found');
+      this.messages.splice(i, 1);
+      return ok({ channel: f.channel, ts: f.ts });
     }
     if (f.channel !== this.channelId && f.channel_id !== this.channelId) return no('channel_not_found');
     if (!this.inChannel) return no('not_in_channel');

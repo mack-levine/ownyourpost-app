@@ -142,3 +142,8 @@ Pages read: https://developers.facebook.com/docs/threads/insights, https://devel
 - No rate figure on these pages.
 
 Status: tested against a doc-shaped fake. Unverified on real Threads.
+
+## Re-read 2026-12-14: delete a post (not enabled, fallback)
+
+- Source: https://developers.facebook.com/docs/threads/posts/delete-posts. `DELETE /{threads-media-id}` needs the `threads_delete` permission, which sign-in does not ask for; 100 deletes per 24 hours.
+- No new permission was added, so Threads posts are deleted by the owner in Threads, then marked as removed on the post page.

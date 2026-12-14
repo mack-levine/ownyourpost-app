@@ -29,7 +29,7 @@ function kindFor(status: number, code: number | null): Kind {
   return kindForStatus(status);
 }
 
-export async function discordApi<T>(http: Fetch, hook: DiscordWebhook, path: string, init: { method?: 'GET' | 'POST'; body?: FormData | string; query?: Record<string, string>; timeoutMs?: number } = {}, now = Date.now()): Promise<T> {
+export async function discordApi<T>(http: Fetch, hook: DiscordWebhook, path: string, init: { method?: 'GET' | 'POST' | 'DELETE'; body?: FormData | string; query?: Record<string, string>; timeoutMs?: number } = {}, now = Date.now()): Promise<T> {
   const url = new URL(`${DISCORD_API}/webhooks/${hook.id}/${hook.token}${path}`);
   for (const [k, v] of Object.entries(init.query ?? {})) url.searchParams.set(k, v);
   const res = await http(url.toString(), {

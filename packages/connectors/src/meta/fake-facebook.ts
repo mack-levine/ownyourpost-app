@@ -4,7 +4,7 @@ import type { Fetch } from '../bluesky/xrpc';
 import { FACEBOOK_GRAPH } from './graph';
 import { insightsAnswer, newInsights } from './fake-insights';
 
-type Step = 'token' | 'exchange' | 'me' | 'accounts' | 'photo' | 'feed' | 'reel_start' | 'reel_finish' | 'upload' | 'read' | 'insights';
+type Step = 'token' | 'exchange' | 'me' | 'accounts' | 'photo' | 'feed' | 'reel_start' | 'reel_finish' | 'upload' | 'read' | 'delete' | 'insights';
 interface Scripted { status: number; body?: unknown; /** apply the write, then fail (or, with throw, lose the answer) */ afterWrite?: boolean; throw?: boolean }
 interface Post { id: string; message?: string; photos: string[]; created_time: string }
 interface Reel { id: string; description?: string; fileUrl?: string; finished: boolean; status: Record<string, unknown> }
@@ -63,7 +63,7 @@ export class FakeFacebook {
     if (p === `/v27.0/${this.pageId}/photos`) return 'photo';
     if (p === `/v27.0/${this.pageId}/feed`) return method === 'POST' ? 'feed' : null;
     if (p === `/v27.0/${this.pageId}/video_reels`) return method === 'GET' ? null : q.upload_phase === 'start' ? 'reel_start' : 'reel_finish';
-    if (/^\/v27\.0\/(\d+_\d+|\d+)$/.test(p)) return 'read';
+    if (/^\/v27\.0\/(\d+_\d+|\d+)$/.test(p)) return method === 'DELETE' ? 'delete' : 'read';
     if (/^\/v27\.0\/\d+_\d+\/insights$/.test(p)) return method === 'GET' ? 'insights' : null;
     return null;
   }
@@ -119,6 +119,10 @@ export class FakeFacebook {
     const reel = this.reels.get(id);
     const known = !!reel || this.posts.some((p) => p.id === id);
     if (!known) return json(400, fbError(100, 'Unsupported get request', 33));
+    if (step === 'delete') {
+      this.posts.splice(this.posts.findIndex((p) => p.id === id), 1);
+      return json(200, { success: true });
+    }
     if (step === 'insights') return insightsAnswer(this.insights, id, q.metric, FB_POST_METRICS);
     if (q.fields?.includes('reactions.')) {
       // Field expansion with summaries, as on the reactions and comments edges (docs/platforms/facebook-pages.md).

@@ -41,3 +41,11 @@ URLs read (2026-12-02):
 - No `visibility` is sent: the account's own default applies (Codex review, 2026-12-02).
 - Every post carries `Idempotency-Key` (the engine's key), so a resend inside an hour returns the same post. A lost answer is still handed to a person (`canFindExisting = false`): the engine does not resend an answer that may have posted, and the status words come back as HTML, so searching by words is unreliable.
 - Numbers (`replies_count`, `reblogs_count`, `favourites_count`) are on the Status; not collected here.
+
+## Re-read 2026-12-14: delete a post (enabled)
+
+Own Your Post deletes one published post on an owner's or admin's confirmed click (post page, "Take it down"). Never in bulk, never on its own. The record stays, marked as removed (migration 0057).
+
+- Source: https://docs.joinmastodon.org/methods/statuses/ (Delete a status).
+- Call: `DELETE /api/v1/statuses/:id`, scope `write:statuses` (already asked for). Returns the deleted status; 404 "Record not found" when it is gone, which counts as deleted.
+- A thread is deleted last part first, then the first part.
