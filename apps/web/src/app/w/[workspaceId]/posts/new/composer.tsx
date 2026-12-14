@@ -7,7 +7,8 @@ import { MediaView } from '@/app/ui/media-view';
 import { RepeatFields } from '@/app/ui/repeat-fields';
 import { MEDIA_ACCEPT, prepareMedia, uploadMedia } from '@/lib/upload-client';
 import { withCredit } from '@/lib/music';
-import { countFor, findUrls, fits, linksToReply, measureLength, splitThread, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
+import { countFor, findUrls, fits, measureLength, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
+import { AUTO, editPart, resolveSplit, savedSplit, setNumbered, type SplitState } from '@/lib/auto-split';
 import { createPostAction, revisePostAction, type ComposeState } from './actions';
 import { MusicDialog, type MusicResult, type MusicSettings } from './music-panel';
 
@@ -19,12 +20,8 @@ export interface ComposerAccount {
   /** A post too long for this account can go out as a thread (replies to itself). */
   threads: boolean;
 }
-/** An account's thread: the words it was split from, and its parts. Stale once the words change. */
-interface Thread { source: string; parts: string[]; numbered: boolean }
 /** Platforms where a link can be moved into a reply. */
 const LINK_REPLY = new Set(['x', 'bluesky', 'threads']);
-/** The "1/3" the splitter puts at the end of a numbered part. */
-const PART_LABEL = /\n\d+\/\d+$/;
 export interface LibraryPhoto { id: string; url: string; alt: string | null; video?: boolean }
 
 interface Photo {
@@ -101,8 +98,8 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const [picked, setPicked] = useState<Set<string>>(() => new Set(initial?.picked.length ? initial.picked : accounts.length === 1 ? [accounts[0]!.id] : []));
   const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
   const [tab, setTab] = useState<string>('all');
-  const [threads, setThreads] = useState<Record<string, Thread>>(() => Object.fromEntries(Object.entries(initial?.threads ?? {})
-    .map(([id, parts]) => [id, { source: initial?.overrides[id] ?? initial?.caption ?? '', parts, numbered: parts.every((p) => PART_LABEL.test(p)) }])));
+  const [splits, setSplits] = useState<Record<string, SplitState>>(() => Object.fromEntries(Object.entries(initial?.threads ?? {})
+    .map(([id, parts]) => [id, savedSplit(parts, initial?.overrides[id] ?? initial?.caption ?? '')])));
   const textBox = useRef<HTMLTextAreaElement>(null);
   // Controlled, because a form reset after a failed save would otherwise wipe the date and time.
   const [date, setDate] = useState(start.date);
@@ -155,27 +152,12 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   }
   const clearOverride = (id: string) => setOverrides((o) => { const n = { ...o }; delete n[id]; return n; });
 
-  // A thread counts only while the words it was split from are still the account's words.
-  const threadOf = (a: ComposerAccount) => (threads[a.id]?.source === textFor(a.id) ? threads[a.id]! : null);
-  function split(a: ComposerAccount, numbered: boolean, links = false) {
-    const rule = ruleOf(a);
-    if (!rule) return;
-    const source = textFor(a.id);
-    const parts = (links ? linksToReply(source, rule, { numbered }) : null) ?? splitThread(source, rule, { numbered });
-    if (parts.length < 2) return unsplit(a.id); // it fits in one post
-    setThreads((t) => ({ ...t, [a.id]: { source, parts, numbered } }));
-  }
-  // Numbering adds or takes off "1/3" on the parts as they are now, keeping any edits and a link moved to a reply.
-  const renumber = (id: string, numbered: boolean) => setThreads((t) => {
-    const bare = t[id]!.parts.map((p) => p.replace(PART_LABEL, ''));
-    return { ...t, [id]: { ...t[id]!, numbered, parts: numbered ? bare.map((p, i) => `${p}\n${i + 1}/${bare.length}`) : bare } };
-  });
-  const unsplit = (id: string) => setThreads((t) => { const n = { ...t }; delete n[id]; return n; });
-  const setPart = (id: string, i: number, value: string) =>
-    setThreads((t) => ({ ...t, [id]: { ...t[id]!, parts: t[id]!.parts.map((p, j) => (j === i ? value : p)) } }));
+  // A post too long for an account that takes threads is split live; see lib/auto-split.ts for the three modes.
+  const splitOf = (a: ComposerAccount) => resolveSplit(textFor(a.id), ruleOf(a), a.threads, splits[a.id]);
+  const setSplit = (id: string, change: (st: SplitState) => SplitState) => setSplits((s) => ({ ...s, [id]: change(s[id] ?? AUTO) }));
   /** Opens this account's own wording, ready to cut. With one account that is the main box. */
   function writeShorter(a: ComposerAccount) {
-    unsplit(a.id);
+    setSplit(a.id, () => ({ ...AUTO, mode: 'off' }));
     if (chosen.length > 1) {
       setOverrides((o) => ({ ...o, [a.id]: o[a.id] ?? caption }));
       setTab(a.id);
@@ -218,6 +200,11 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
     const gone = keep ? null : oldCredit;
     setCaption((c) => withCredit(c, gone, newCredit));
     setOverrides((o) => Object.fromEntries(Object.entries(o).map(([id, text]) => [id, withCredit(text, gone, newCredit)])));
+    // Hand-edited thread parts don't follow the words, so the credit goes on (or comes off) their last part.
+    setSplits((s) => Object.fromEntries(Object.entries(s).map(([id, st]) => [id, st.mode !== 'manual' || !st.parts ? st : {
+      ...st, source: withCredit(st.source ?? '', gone, newCredit),
+      parts: st.parts.map((p, i) => (i === st.parts!.length - 1 ? withCredit(p, gone, newCredit) : p)),
+    }])));
   }
 
   async function applyMusic(key: string, r: MusicResult) {
@@ -340,12 +327,15 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           {chosen.map((a) => overrides[a.id] !== undefined && overrides[a.id] !== caption && (
             <input key={a.id} type="hidden" name={`caption_${a.id}`} value={overrides[a.id]} />
           ))}
-          {chosen.map((a) => threadOf(a) && <input key={a.id} type="hidden" name={`thread_${a.id}`} value={JSON.stringify(threadOf(a)!.parts)} />)}
+          {chosen.map((a) => {
+            const parts = splitOf(a).parts;
+            return parts && <input key={a.id} type="hidden" name={`thread_${a.id}`} value={JSON.stringify(parts)} />;
+          })}
           <p id="caption-count" className="counter" aria-live="polite">
             {chosen.length === 0 ? 'Pick an account to see its character limit.' : chosen.filter((a) => a.max !== null && a.unit).map((a) => {
               const n = measureLength(textFor(a.id), a.unit!);
-              const thread = threadOf(a);
-              if (thread) return <span key={a.id}><Pf platform={a.platform} /> {thread.parts.length} parts</span>;
+              const parts = splitOf(a).parts;
+              if (parts) return <span key={a.id}><Pf platform={a.platform} /> {parts.length} posts</span>;
               return <span key={a.id} className={n > a.max! ? 'over' : undefined}><Pf platform={a.platform} /> {fmt(n)}/{fmt(a.max!)}{n > a.max! ? ` · ${fmt(n - a.max!)} over` : ''}</span>;
             })}
           </p>
@@ -353,30 +343,31 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
             const rule = ruleOf(a);
             if (!rule) return null;
             const text = textFor(a.id);
-            const thread = threadOf(a);
-            const stale = !thread && threads[a.id] !== undefined;
+            const st = splits[a.id] ?? AUTO;
+            const { parts, manual, stale } = splitOf(a);
             const tooLong = !fits(text, rule);
             const name = `${platformLabel(a.platform)} @${a.handle}`;
             const linkReply = LINK_REPLY.has(a.platform) && a.threads && findUrls(text).length > 0 && text.trim().length > 0;
-            if (!thread && !tooLong) {
+            const auto = () => setSplit(a.id, (s) => ({ ...AUTO, numbered: s.numbered, links: s.links }));
+            if (!parts && !tooLong) {
               return linkReply ? (
                 <div key={a.id} className="row" style={{ gap: 6 }}>
-                  <button type="button" className="ghost sm" onClick={() => split(a, false, true)}>Put the link in a reply on {name}</button>
+                  <button type="button" className="ghost sm" onClick={() => setSplit(a.id, (s) => ({ ...AUTO, numbered: s.numbered, links: true }))}>
+                    Put the link in a reply on {name}
+                  </button>
                 </div>
               ) : null;
             }
-            if (!thread) {
+            if (!parts) {
               const over = countFor(text, rule) - rule.max;
               return (
                 <div key={a.id} className="notice warn stack" role="group" aria-label={`Too long for ${name}`}>
-                  <span>
-                    {stale ? `You changed the words after splitting for ${name}. Split again or write a shorter version.`
-                      : over > 0 ? `${fmt(over)} characters too long for ${name}, which takes ${fmt(rule.max)}.`
-                      : `Too long for ${name}.`}
-                  </span>
+                  <span>{over > 0 ? `${fmt(over)} characters too long for ${name}, which takes ${fmt(rule.max)}.` : `Too long for ${name}.`}</span>
                   <div className="row" style={{ gap: 6 }}>
-                    {a.threads && <button type="button" className="secondary sm" onClick={() => split(a, false)}>Split into a thread</button>}
-                    {a.threads && linkReply && <button type="button" className="ghost sm" onClick={() => split(a, false, true)}>Put the link in a reply</button>}
+                    {a.threads && <button type="button" className="secondary sm" onClick={auto}>Split into a thread</button>}
+                    {linkReply && (
+                      <button type="button" className="ghost sm" onClick={() => setSplit(a.id, (s) => ({ ...AUTO, numbered: s.numbered, links: true }))}>Put the link in a reply</button>
+                    )}
                     <button type="button" className="secondary sm" onClick={() => writeShorter(a)}>Write a shorter version</button>
                   </div>
                 </div>
@@ -384,14 +375,22 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
             }
             return (
               <fieldset key={a.id} className="stack">
-                <legend>Thread for {name}: {thread.parts.length} parts, each a reply to the one before</legend>
-                {thread.parts.map((p, i) => {
+                <legend>
+                  {tooLong ? `Too long for ${name}, so it’s split into ${parts.length} posts` : `${name}: the link goes in a reply`}, each a reply to the one before.
+                </legend>
+                {manual && (
+                  <p className="muted small">
+                    {stale ? 'You changed the full text after editing the parts. These parts are what goes out.' : 'You edited the parts, so they no longer follow the full text.'}
+                    {' '}<button type="button" className="ghost sm" onClick={auto}>Split again from the full text</button>
+                  </p>
+                )}
+                {parts.map((p, i) => {
                   const n = countFor(p, rule);
                   const id = `part-${a.id}-${i}`;
                   return (
                     <div key={i} className="stack" style={{ gap: 4 }}>
                       <label htmlFor={id}>Part {i + 1}</label>
-                      <textarea id={id} rows={3} value={p} onChange={(e) => setPart(a.id, i, e.target.value)} aria-describedby={`${id}-n`} />
+                      <textarea id={id} rows={3} value={p} onChange={(e) => setSplit(a.id, (s) => editPart(s, parts, i, e.target.value, text))} aria-describedby={`${id}-n`} />
                       <span id={`${id}-n`} className={`muted small${fits(p, rule) && p.trim() ? '' : ' over'}`}>
                         {fmt(n)}/{fmt(rule.max)}{n > rule.max ? ` · ${fmt(n - rule.max)} over` : ''}{p.trim() ? '' : ' · empty'}
                       </span>
@@ -399,11 +398,14 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
                   );
                 })}
                 <label className="check">
-                  <input type="checkbox" checked={thread.numbered} onChange={(e) => renumber(a.id, e.target.checked)} />
-                  Number the parts (1/{thread.parts.length})
+                  <input type="checkbox" checked={st.numbered} onChange={(e) => setSplit(a.id, (s) => setNumbered(s, e.target.checked))} />
+                  Number the parts (1/{parts.length})
                 </label>
                 <div className="row" style={{ gap: 6 }}>
-                  <button type="button" className="ghost sm" onClick={() => unsplit(a.id)}>Undo the split</button>
+                  {linkReply && !st.links && !manual && (
+                    <button type="button" className="ghost sm" onClick={() => setSplit(a.id, (s) => ({ ...s, links: true }))}>Put the link in a reply</button>
+                  )}
+                  <button type="button" className="ghost sm" onClick={() => setSplit(a.id, () => ({ ...AUTO, mode: 'off' }))}>Undo split</button>
                   <button type="button" className="ghost sm" onClick={() => writeShorter(a)}>Write a shorter version instead</button>
                 </div>
               </fieldset>
@@ -529,10 +531,10 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
         <div className="card-head"><h2>Preview</h2><span className="muted">A sketch; each app adds its own look</span></div>
         {chosen.length === 0 && <div className="card flat"><div className="empty"><span>Pick an account to see how the post reads there.</span></div></div>}
         {chosen.map((a) => {
-          const thread = threadOf(a);
-          const text = thread ? thread.parts.join('\n\n— reply —\n\n') : textFor(a.id);
+          const parts = splitOf(a).parts;
+          const text = parts ? parts.join('\n\n— reply —\n\n') : textFor(a.id);
           const cells = graphemes(text);
-          const over = !thread && a.max !== null && a.unit === 'graphemes' && cells.length > a.max;
+          const over = !parts && a.max !== null && a.unit === 'graphemes' && cells.length > a.max;
           const shown = ready.slice(0, 4);
           return (
             <div key={a.id} className="preview" style={{ ['--biz' as string]: color }}>
