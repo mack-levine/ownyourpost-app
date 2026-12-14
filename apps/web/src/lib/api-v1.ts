@@ -203,7 +203,9 @@ export function planTargets(accounts: AccountRow[], media: MediaRow[], captionFo
     const auto = a.postedBy === 'sentstamp';
     let postType: PostType | null;
     if (video) {
-      postType = auto ? (a.platform === 'instagram' || a.platform === 'facebook_page' ? 'reel_short' : a.platform === 'youtube' ? 'video' : null) : videoPostType(caps, (media[0]?.height ?? 0) > (media[0]?.width ?? 0));
+      postType = auto
+        ? (a.platform === 'instagram' || a.platform === 'facebook_page' ? 'reel_short' : a.platform === 'youtube' || a.platform === 'x' ? 'video' : a.platform === 'pinterest' ? 'pin' : null)
+        : videoPostType(caps, (media[0]?.height ?? 0) > (media[0]?.width ?? 0));
     } else {
       postType = photoPostType(caps, media.length);
     }

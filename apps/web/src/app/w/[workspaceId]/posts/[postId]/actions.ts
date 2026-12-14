@@ -59,6 +59,7 @@ const HAND_OFF_ERRORS: [RegExp, string][] = [
   [/post_cancelled/, 'This one was cancelled for this account.'],
   [/has_blanks/, 'The words still have a “[Fill in: …]” blank. Write it first (Edit), then post it.'],
   [/scheduled_in_app/, 'This one is scheduled inside another app. Post or change it there.'],
+  [/thread_started/, 'Part of this thread is already out, so Own Your Post finishes it. Nothing was opened. If it is stuck, press Retry.'],
 ];
 
 /**

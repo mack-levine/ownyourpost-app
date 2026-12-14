@@ -102,7 +102,8 @@ function checkAccounts(accounts: Account[], captionFor: (accountId: string) => s
         continue;
       }
       const caps = getCapabilities(a.platform as Platform);
-      const postType = auto && AUTO_REEL.has(a.platform) ? 'reel_short' : videoPostType(caps, tall);
+      // An automatic YouTube upload is a plain video (migration 0050); YouTube decides itself whether it is a Short.
+      const postType = auto && AUTO_REEL.has(a.platform) ? 'reel_short' : auto && a.platform === 'youtube' ? 'video' : videoPostType(caps, tall);
       if (!postType) {
         errors.push(`${name}: Own Your Post can’t hold a video post for ${PLATFORM_LABELS[a.platform as Platform]}. Remove the video or that account.`);
         continue;

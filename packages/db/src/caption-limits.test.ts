@@ -105,6 +105,10 @@ describe('create_post_with_threads and revise_post_with_threads', () => {
     await expect(svc(`select revise_post_with_threads($1, $2, $3, 'Other words', null, $4, '{}', false, $5)`,
       [OWNER, ws, post, targets, JSON.stringify({ [bsky]: ['Other', 'words'] })])).rejects.toThrow(/post_in_flight/);
     expect((await overridesOf(post))[0]).toMatchObject({ parts: ['Long', 'words'], threadPosted: [{ id: 'at://one' }] });
+    // Nor can the owner take it over and start again from part 1: Own Your Post finishes it.
+    await expect(svc(`select hand_off_target($1, $2, $3)`, [OWNER, ws, id])).rejects.toThrow(/thread_started/);
+    expect((await svc<{ status: string; by_hand_at: string | null }>(`select status, by_hand_at from post_targets where id = $1`, [id])))
+      .toEqual([{ status: 'scheduled', by_hand_at: null }]);
   });
 
   it('saves nothing when the thread is refused', async () => {

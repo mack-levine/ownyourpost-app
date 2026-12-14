@@ -188,6 +188,12 @@ describe('post types', () => {
     const r = planTargets([{ id: 'yt', platform: 'youtube', handle: 'h', postedBy: 'sentstamp' }], [clip], () => 'Kiln day', null);
     expect(r).toEqual({ postTypes: new Map([['yt', 'video']]), problems: [] });
   });
+
+  it('gives automatic X and Pinterest videos the types their migrations store', () => {
+    const clip = { id: 'v1', mime: 'video/mp4', width: 1280, height: 720, bytes: 5_000_000, durationMs: 30_000 };
+    const r = planTargets(['x', 'pinterest'].map((p) => ({ id: p, platform: p, handle: 'h', postedBy: 'sentstamp' })), [clip], () => 'Kiln day', null);
+    expect(r.postTypes).toEqual(new Map([['x', 'video'], ['pinterest', 'pin']]));
+  });
 });
 
 describe('media', () => {
