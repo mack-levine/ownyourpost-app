@@ -101,6 +101,19 @@ export async function postItYourself(workspaceId: string, postId: string, target
 
 const isVideoMime = (mime: string) => mime.startsWith('video/');
 
+const RESUME_ERRORS: [RegExp, string][] = [
+  [/not_allowed/, 'owner_only_resume'], [/post_changed/, 'changed'], [/time_in_past/, 'resume_time_passed'],
+  [/already_posted/, 'resume_posted'],
+];
+
+// "Post automatically again": undoes "Post it yourself" for one account (migration 0053). Same right as
+// scheduling without approval; `generation` is the attempt number the page showed.
+export async function postAutomaticallyAgain(workspaceId: string, postId: string, targetId: string, generation: number, form?: FormData) {
+  const { userId } = await ownTarget(workspaceId, postId, targetId, form);
+  const { error } = await adminClient().rpc('resume_auto_target', { p_actor: userId, p_workspace_id: workspaceId, p_target: targetId, p_generation: generation });
+  done(workspaceId, postId, error ? RESUME_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'failed' : 'resumed', form);
+}
+
 // Takes the "scheduled in <app>" label off an account, for a post that was cancelled or changed in that app.
 // The account stays cancelled here and the post drops off the calendars and the feed.
 export async function clearScheduledInApp(workspaceId: string, postId: string, targetId: string, form?: FormData) {

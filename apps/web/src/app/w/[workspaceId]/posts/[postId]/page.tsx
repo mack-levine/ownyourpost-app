@@ -17,7 +17,7 @@ import { autoReadNote, latestResults, measureWords, RESULT_LABELS, RESULT_METRIC
 import { hasBlank } from '@sentstamp/slideshow';
 import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel } from '@/lib/status';
 import { userClient } from '@/lib/supabase/server';
-import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
+import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, postAutomaticallyAgain, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
 
@@ -36,6 +36,10 @@ const NOTICES: Record<string, { kind: 'ok' | 'bad'; text: string }> = {
   updated: { kind: 'ok', text: 'Saved.' },
   draft: { kind: 'ok', text: 'Saved as a draft. It has no time, so nothing will go out until you schedule it.' },
   marked: { kind: 'ok', text: 'Marked as posted.' },
+  resumed: { kind: 'ok', text: 'Back on automatic. Own Your Post posts it at its time.' },
+  owner_only_resume: { kind: 'bad', text: 'Only someone who schedules without approval can turn automatic posting back on.' },
+  resume_time_passed: { kind: 'bad', text: 'Its time has passed, so it stays yours to post. To post it automatically, give it a new time (Edit), then press Post automatically again.' },
+  resume_posted: { kind: 'bad', text: 'This one has already gone out.' },
   in_app_no_send_back: { kind: 'bad', text: 'Part of this post is scheduled inside another app, so it can’t go back for changes here. Approve it, or cancel the account that needs changing.' },
   in_app_time: { kind: 'ok', text: 'Saved. Own Your Post shows the new time. Nothing was sent anywhere.' },
   pick_time: { kind: 'bad', text: 'Pick a date and a time. Nothing changed.' },
@@ -89,6 +93,7 @@ interface LaterPost { id: string; scheduled_at: string | null; series_index: num
 
 interface Target {
   id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string } | null; permalink: string | null; confirmation: string | null;
+  by_hand_at: string | null; attempt_generation: number;
   published_at: string | null; last_error_message: string | null; last_error_action: string | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
 }
@@ -100,7 +105,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   const { workspace, role } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const supabase = await userClient();
   const { data: post } = await supabase.from('posts')
-    .select('id, base_caption, status, scheduled_at, campaign, deleted_at, content_version, series_id, series_index, post_targets(id, account_id, status, scheduled_in_app, overrides, permalink, confirmation, published_at, last_error_message, last_error_action, social_accounts(platform, handle, publish_mode)), post_media(position, media_assets(r2_key, mime, alt_text))')
+    .select('id, base_caption, status, scheduled_at, campaign, deleted_at, content_version, series_id, series_index, post_targets(id, account_id, status, scheduled_in_app, overrides, by_hand_at, attempt_generation, permalink, confirmation, published_at, last_error_message, last_error_action, social_accounts(platform, handle, publish_mode)), post_media(position, media_assets(r2_key, mime, alt_text))')
     .eq('id', postId).eq('workspace_id', workspaceId).maybeSingle();
   if (!post) notFound();
   const targets = (post.post_targets ?? []) as unknown as Target[];
@@ -399,6 +404,15 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             const caption = t.overrides?.caption ?? post.base_caption;
             const filled = handOffLink(platform, { text: caption, handle: t.social_accounts?.handle, photoUrl: photos.some((p) => !isVideo(p.mime)) ? 'https://photo' : null }).filled;
             const auto = t.social_accounts?.publish_mode !== 'assisted';
+            // The owner chose "Post it yourself" on an automatic account: it stays theirs until they undo it.
+            const handed = auto && !!t.by_hand_at;
+            const stickyNote = <p className="muted">You chose to post this one yourself, so Own Your Post won’t post it, even if you move it to a new time. At its time you get a reminder.</p>;
+            const resumeForm = handed && direct && !deleted && (
+              <form action={postAutomaticallyAgain.bind(null, workspaceId, postId, t.id, t.attempt_generation)}>
+                <ConfirmSubmit small label="Post automatically again" confirmLabel="Yes, post it automatically" keepLabel="Keep posting it myself"
+                  question={`Turn automatic posting back on for ${platformLabel(platform)}? Own Your Post then posts it at its time. If you already posted it yourself, don’t: it would go out twice.`} />
+              </form>
+            );
             const own = caption !== post.base_caption;
             const handOff = (label?: string, secondary?: boolean) => (
               <PostItYourself workspaceId={workspaceId} postId={postId} targetId={t.id} caption={caption} platform={platformLabel(platform)} label={label} secondary={secondary} />
@@ -502,17 +516,19 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                     itself, both choices show, and choosing this one stops the automatic send. */}
                 {editor && !deleted && !isInApp(t) && (EARLY.has(t.status) || t.status === 'at_risk') && (
                   <div className="stack">
-                    {auto && t.status === 'scheduled' && <p className="muted">Posts automatically at its time, and the live link shows here. Or post it yourself instead.</p>}
-                    {auto && t.status === 'draft' && <p className="muted">To post it automatically, give it a time (Edit). Or post it yourself now.</p>}
+                    {handed && stickyNote}
+                    {auto && !handed && t.status === 'scheduled' && <p className="muted">Posts automatically at its time, and the live link shows here. Or post it yourself instead.</p>}
+                    {auto && !handed && t.status === 'draft' && <p className="muted">To post it automatically, give it a time (Edit). Or post it yourself now.</p>}
                     {t.status === 'pending_approval' || (t.status === 'draft' && !direct) ? (
                       <p className="muted">Once it is approved you can post it yourself.</p>
                     ) : (
                       <div className="row">
-                        {handOff(undefined, auto && t.status === 'scheduled')}
-                        <span className="muted">{what}{photos.length > 0 ? ' and saves the photos' : ''}.{auto ? ' Own Your Post then won’t post it.' : ''}</span>
+                        {handOff(undefined, auto && !handed && t.status === 'scheduled')}
+                        <span className="muted">{what}{photos.length > 0 ? ' and saves the photos' : ''}.{auto && !handed ? ' Own Your Post then won’t post it.' : ''}</span>
                       </div>
                     )}
-                    {!auto && MARK_EARLY.has(t.status) && (
+                    {resumeForm}
+                    {(!auto || handed) && MARK_EARLY.has(t.status) && (
                       <details>
                         <summary>Already posted it?</summary>
                         <form action={markPosted.bind(null, workspaceId, postId, t.id)} className="stack" style={{ marginTop: 8 }}>
@@ -528,7 +544,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                 )}
                 {t.status === 'awaiting_owner' && editor && (
                   <>
-                    {auto && <p className="muted">You chose to post this one yourself, so Own Your Post won’t post it. Moving the post to a new time puts it back on automatic.</p>}
+                    {auto && <p className="muted">You chose to post this one yourself, so Own Your Post won’t post it, even if you move it to a new time.</p>}
                     <ol className="plain">
                       <li>{filled ? `Open ${platformLabel(platform)} with the words filled in` : `Copy the words and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the saved photos,' : ''} and press Post.</li>
                       <li>Come back and mark it as posted.</li>
@@ -544,6 +560,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                       </label>
                       <div className="row"><button type="submit"><Icon name="check" /> Mark as posted</button></div>
                     </form>
+                    {resumeForm}
                   </>
                 )}
                 {editor && !deleted && CANCELLABLE.has(t.status) && (

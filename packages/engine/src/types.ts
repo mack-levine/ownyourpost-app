@@ -67,10 +67,13 @@ export interface EngineTarget {
   jobSeq: number;
   jobDueAt: number | null;
   jobRunId: string | null;
+
+  /** The owner chose "Post it yourself" (migration 0053): handled like a hand-posted account, never sent. */
+  byHand?: boolean;
 }
 
 /** Fields the engine may change besides status. */
-export type TargetPatch = Partial<Omit<EngineTarget, 'id' | 'postId' | 'workspaceId' | 'accountId' | 'status'>>;
+export type TargetPatch = Partial<Omit<EngineTarget, 'id' | 'postId' | 'workspaceId' | 'accountId' | 'status' | 'byHand'>>;
 
 export interface EngineAccount {
   id: string;

@@ -423,6 +423,17 @@ describe('assisted accounts (The owner posts by hand)', () => {
     expect(await w.store.listOpenAlerts()).toHaveLength(0);
   });
 
+  it('a post the owner chose to post themselves is handed over at its time, never sent, on an automatic account', async () => {
+    const w = await setup({ platform: 'bluesky' });
+    const id = await w.add(5 * MIN, { byHand: true });
+    await w.advance(6 * MIN);
+    expect(await w.t(id)).toMatchObject({ status: 'awaiting_owner', claimToken: null });
+    expect(w.store.attempts).toHaveLength(0);
+    expect(w.posts()).toHaveLength(0);
+    expect(w.sent).toEqual([expect.objectContaining({ code: YOUR_TURN, targetId: id })]);
+    expect(await w.engine.markPosted(id, null, { kind: 'user' })).toBe(true);
+  });
+
   it('never records an early mark on an account Own Your Post publishes to itself', async () => {
     const w = await setup({ platform: 'bluesky' });
     const id = await w.add(3 * 60 * MIN);

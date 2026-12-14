@@ -118,10 +118,84 @@ describe('hand_off_target', () => {
     await expect(handOff(OWNER, (await targetOf(gone)).id)).rejects.toThrow(/post_cancelled/);
   });
 
+  it('sticks when the post moves to a new time: at that time it is the owner\'s turn again, never sent', async () => {
+    const post = await createPost(OWNER, inMinutes(60));
+    const t = await targetOf(post);
+    await handOff(OWNER, t.id);
+    await svc(`select reschedule_post($1, $2, $3, $4)`, [OWNER, ws, post, inMinutes(120)]);
+    const moved = await targetOf(post);
+    expect(moved.status).toBe('scheduled');
+    expect((await svc<{ b: boolean }>(`select by_hand_at is not null as b from post_targets where id = $1`, [t.id]))[0]!.b).toBe(true);
+    expect((await svc<{ r: { by_hand: boolean } }>(`select engine_get_target($1) as r`, [t.id]))[0]!.r.by_hand).toBe(true);   // the publisher sees it
+
+    await makeDue(post);
+    expect(await claim(t.id, moved.gen)).toBeNull();   // the row guard refuses the send
+    await svc(`select engine_hand_due_to_owner()`);
+    expect((await targetOf(post)).status).toBe('awaiting_owner');
+    const turn = await svc(`select 1 from alerts where target_id = $1 and code = 'assisted.your_turn' and resolved_at is null`, [t.id]);
+    expect(turn).toHaveLength(1);
+    expect(await sends(t.id)).toBe(0);
+  });
+
   it('only the service role may call it', async () => {
     const post = await createPost(OWNER, inMinutes(60));
     const t = await targetOf(post);
     await expect(asUser(db, OWNER, (tx) => tx.query(`select hand_off_target($1, $2, $3)`, [OWNER, ws, t.id]))).rejects.toThrow(/permission denied/);
     expect((await targetOf(post)).status).toBe('scheduled');
+  });
+});
+
+describe('resume_auto_target ("Post automatically again")', () => {
+  const resume = (actor: string, target: string, gen: number) => svc(`select resume_auto_target($1, $2, $3, $4)`, [actor, ws, target, gen]);
+  const byHandAt = async (target: string) =>
+    (await svc<{ b: boolean }>(`select by_hand_at is not null as b from post_targets where id = $1`, [target]))[0]!.b;
+
+  it('puts a handed-off post back on the schedule, checking the attempt number the page showed', async () => {
+    const post = await createPost(OWNER, inMinutes(60));
+    const t = await targetOf(post);
+    await handOff(OWNER, t.id);
+    const handed = await targetOf(post);
+    await expect(resume(OWNER, t.id, t.gen)).rejects.toThrow(/post_changed/);   // an old page
+    await expect(resume(EDITOR, t.id, handed.gen)).rejects.toThrow(/not_allowed/);
+    await resume(OWNER, t.id, handed.gen);
+    const back = await targetOf(post);
+    expect(back).toMatchObject({ status: 'scheduled', gen: handed.gen + 1 });
+    expect(await byHandAt(t.id)).toBe(false);
+    await makeDue(post);
+    expect(await claim(t.id, back.gen)).not.toBeNull();   // automatic again
+    expect(await sends(t.id)).toBe(1);
+  });
+
+  it('clears the choice on a post that was moved and is scheduled again', async () => {
+    const post = await createPost(OWNER, inMinutes(60));
+    const t = await targetOf(post);
+    await handOff(OWNER, t.id);
+    await svc(`select reschedule_post($1, $2, $3, $4)`, [OWNER, ws, post, inMinutes(90)]);
+    await svc(`update post_targets set preflight_at = now() where id = $1`, [t.id]);   // checked while hand-posted
+    const moved = await targetOf(post);
+    await resume(OWNER, t.id, moved.gen);
+    expect((await svc<{ p: string | null }>(`select preflight_at as p from post_targets where id = $1`, [t.id]))[0]!.p).toBeNull();
+    expect(await targetOf(post)).toMatchObject({ status: 'scheduled', gen: moved.gen + 1 });   // a run that read the hand-off is now stale
+    expect(await byHandAt(t.id)).toBe(false);
+  });
+
+  it('refuses a post whose time has passed, one marked posted, and a hand-posted account', async () => {
+    const late = await createPost(OWNER, inMinutes(60));
+    const l = await targetOf(late);
+    await handOff(OWNER, l.id);
+    await makeDue(late);
+    await expect(resume(OWNER, l.id, (await targetOf(late)).gen)).rejects.toThrow(/time_in_past/);
+    expect((await targetOf(late)).status).toBe('awaiting_owner');
+
+    const done = await createPost(OWNER, inMinutes(60));
+    const d = await targetOf(done);
+    await handOff(OWNER, d.id);
+    await svc(`update post_targets set status = 'published' where id = $1`, [d.id]);
+    await expect(resume(OWNER, d.id, (await targetOf(done)).gen)).rejects.toThrow(/already_posted/);
+
+    const x = await createPost(OWNER, inMinutes(60), byHand);
+    const xt = await targetOf(x);
+    await handOff(OWNER, xt.id);
+    await expect(resume(OWNER, xt.id, (await targetOf(x)).gen)).rejects.toThrow(/hand_posted_account/);
   });
 });
