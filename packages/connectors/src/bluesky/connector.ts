@@ -7,7 +7,7 @@ import type {
   AccountCredentials, ConnectedAccount, Connector, FindExistingQuery, MetricValue, PlatformCapabilities, PlatformError,
   PublishResult, Rendition, StatusResult, TargetInput, ValidationResult,
 } from '../types';
-import { validateTarget } from '../validate';
+import { replyRef, validateTarget } from '../validate';
 import { classifyBlueskyError, type Phase } from './errors';
 import { detectFacets } from './facets';
 import type { BlueskySession, SessionProvider } from './session';
@@ -85,10 +85,14 @@ export class BlueskyConnector implements Connector {
       const embed = await this.buildEmbed(s, target);
       const rkey = tidForAttempt(idempotencyKey, Date.parse(target.scheduledAt));
       const langs = Array.isArray(target.overrides.langs) ? (target.overrides.langs as string[]).slice(0, 3) : undefined;
+      // A later part of a thread: a reply needs strong references (uri and cid) to the first part and the one before.
+      const replyTo = replyRef(target.overrides.replyTo);
+      const reply = replyTo ? { root: await this.strongRef(s, replyTo.rootId), parent: await this.strongRef(s, replyTo.id) } : undefined;
       const record: Record<string, unknown> = {
         $type: POST_COLLECTION,
         text,
         createdAt: new Date(this.now()).toISOString(),
+        ...(reply ? { reply } : {}),
         ...(facets.length ? { facets } : {}),
         ...(embed ? { embed } : {}),
         ...(langs?.length ? { langs } : {}),
@@ -226,6 +230,14 @@ export class BlueskyConnector implements Connector {
   // ----- helpers -----
 
   private pds(s: BlueskySession) { return { serviceUrl: s.pdsUrl, fetch: s.fetch }; }
+
+  /** The uri and cid of a post this account made, for a reply. A post that is gone cannot be replied to. */
+  private async strongRef(s: BlueskySession, uri: string): Promise<StrongRef> {
+    const p = parsePostUri(uri);
+    const r = p ? await this.getRecord(s, p.did, p.rkey) : null;
+    if (!r?.cid) throw new XrpcError(400, 'InvalidRequest', 'The earlier part of this thread is no longer on Bluesky.', new Headers());
+    return { uri: r.uri, cid: r.cid };
+  }
 
   private async getRecord(s: BlueskySession, did: string, rkey: string): Promise<RecordOut | null> {
     try {

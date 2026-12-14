@@ -10,7 +10,7 @@ import type {
   AccountCredentials, ConnectedAccount, Connector, FindExistingQuery, MetricValue, PlatformCapabilities, PlatformError,
   PublishResult, Rendition, StatusResult, TargetInput, ValidationResult,
 } from '../types';
-import { mediaKind, validateTarget } from '../validate';
+import { mediaKind, replyRef, threadParts, validateTarget } from '../validate';
 import { classifyMetaError, type MetaPhase } from './errors';
 import { graph, GraphError, THREADS_GRAPH, THREADS_VERSION } from './graph';
 import { altTexts, classifyRawMeta, insightValues, isBadRequest, isMissing, sumOf } from './shared';
@@ -69,7 +69,14 @@ export class ThreadsConnector implements Connector {
   /** The owner removes Own Your Post in Threads' settings (Account, Website permissions). */
   async revoke(): Promise<void> {}
 
-  validate(target: TargetInput): ValidationResult[] { return validateTarget(THREADS_CAPS, target); }
+  validate(target: TargetInput): ValidationResult[] {
+    const out = validateTarget(THREADS_CAPS, target);
+    // Replying to its own post needs threads_manage_replies, which Own Your Post does not ask for yet.
+    if (threadParts(target.overrides)) {
+      out.push({ code: 'thread.needs_permission', severity: 'error', field: 'parts', message: 'Own Your Post can’t post a thread to Threads by itself yet. Write a shorter version, or post this account by hand.' });
+    }
+    return out;
+  }
 
   /** Threads scales photo width itself (320 to 1440), so photos go as they are; nothing is re-rendered for it yet. */
   async prepareMedia(): Promise<Rendition> { throw new Error('Own Your Post sends photos to Threads as they are and cannot re-render them for Threads yet.'); }
@@ -100,8 +107,11 @@ export class ThreadsConnector implements Connector {
       const alts = altTexts(target.overrides.altText, media.length);
       const budget = { leftMs: READY_BUDGET_MS };
       let containerId: string;
+      // A later part of a thread. Threads needs the threads_manage_replies permission for this, which Own Your Post
+      // does not ask for yet, so validate() refuses threads until it does.
+      const replyTo = replyRef(target.overrides.replyTo);
       if (media.length === 0) {
-        containerId = await this.createContainer(s, { media_type: 'TEXT', text });
+        containerId = await this.createContainer(s, { media_type: 'TEXT', text, reply_to_id: replyTo?.id });
       } else if (media.length === 1) {
         containerId = await this.createContainer(s, { media_type: 'IMAGE', image_url: media[0]!.url, text, alt_text: alts[0] });
       } else {

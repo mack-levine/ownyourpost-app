@@ -92,6 +92,24 @@ export function measureLength(text: string, unit: LengthUnit): number {
   }
 }
 
+// ---------- Threads ----------
+
+/** Platforms whose API lets an account reply to its own post, so a long post can go out as a thread. */
+export const THREAD_PLATFORMS: ReadonlySet<string> = new Set(['x', 'bluesky', 'threads', 'mastodon']);
+
+/** The parts stored on a target (overrides.parts), when it is a thread of two or more. */
+export function threadParts(overrides: Record<string, unknown> | null | undefined): string[] | null {
+  const p = overrides?.parts;
+  if (!Array.isArray(p) || p.length < 2 || !p.every((s) => typeof s === 'string' && s.trim())) return null;
+  return p as string[];
+}
+
+/** overrides.replyTo, set by the engine on the later parts of a thread: the part just before, and the first part. */
+export function replyRef(v: unknown): { id: string; rootId: string } | null {
+  const r = v as { id?: unknown; rootId?: unknown } | null;
+  return r && typeof r.id === 'string' && r.id && typeof r.rootId === 'string' && r.rootId ? { id: r.id, rootId: r.rootId } : null;
+}
+
 // ---------- Validator ----------
 
 const err = (code: string, field: string, message: string, autoFix?: ValidationResult['autoFix']): ValidationResult =>
@@ -182,23 +200,34 @@ export function validateTarget(caps: PlatformCapabilities, target: TargetInput):
   const o = target.overrides ?? {};
   const caption = target.caption ?? '';
 
-  // Caption
+  // Caption. overrides.captionMax is this account's own limit (X Premium, a Mastodon server's setting);
+  // overrides.parts is a thread, checked part by part.
+  const parts = threadParts(o);
+  if (parts && !THREAD_PLATFORMS.has(caps.platform)) {
+    out.push(err('thread.unsupported', 'parts', `${p} has no way to post a thread. Write a shorter version instead.`));
+  }
+  // A lost answer is checked by searching for the part's words, so two parts with the same words could be mixed up.
+  if (parts && new Set(parts.map((s) => s.trim())).size < parts.length) {
+    out.push(err('thread.repeated_part', 'parts', 'Two parts of the thread say exactly the same thing. Change one, or number the parts.'));
+  }
   if (!pt.caption) {
     if (caption.trim()) out.push(warn('caption.not_supported', 'caption', `${p} doesn't show a caption on a ${label}, so the caption will be left off.`));
   } else {
-    const n = measureLength(caption, pt.caption.unit);
-    if (n > pt.caption.max) {
-      out.push(err('caption.too_long', 'caption', captionTooLongMessage(p, pt.caption.unit, n, pt.caption.max), 'truncate_suggest'));
-    }
-    if (pt.caption.maxBytes !== undefined) {
-      const bytes = utf8Length(caption);
-      if (bytes > pt.caption.maxBytes) {
-        out.push(err('caption.too_long_bytes', 'caption', `The caption uses too many emoji or special characters for ${p}'s size limit. Remove some of them or shorten it.`, 'truncate_suggest'));
+    const max = typeof o.captionMax === 'number' && Number.isInteger(o.captionMax) && o.captionMax > 0 ? o.captionMax : pt.caption.max;
+    const texts = parts ?? [caption];
+    texts.forEach((text, i) => {
+      const where = parts ? `Part ${i + 1} of ${parts.length}: ` : '';
+      const n = measureLength(text, pt.caption!.unit);
+      if (n > max) {
+        out.push(err('caption.too_long', parts ? `parts[${i}]` : 'caption', where + captionTooLongMessage(p, pt.caption!.unit, n, max), 'truncate_suggest'));
       }
-    }
-    if (pt.caption.truncatesAt !== undefined && n > pt.caption.truncatesAt && n <= pt.caption.max) {
-      out.push(warn('caption.truncated_in_feed', 'caption', `${p} shows only the first ${fmt(pt.caption.truncatesAt)} characters in the feed; the rest sits behind "more".`));
-    }
+      if (pt.caption!.maxBytes !== undefined && utf8Length(text) > pt.caption!.maxBytes) {
+        out.push(err('caption.too_long_bytes', parts ? `parts[${i}]` : 'caption', `${where}The caption uses too many emoji or special characters for ${p}'s size limit. Remove some of them or shorten it.`, 'truncate_suggest'));
+      }
+      if (!parts && pt.caption!.truncatesAt !== undefined && n > pt.caption!.truncatesAt && n <= max) {
+        out.push(warn('caption.truncated_in_feed', 'caption', `${p} shows only the first ${fmt(pt.caption!.truncatesAt)} characters in the feed; the rest sits behind "more".`));
+      }
+    });
   }
 
   // Title

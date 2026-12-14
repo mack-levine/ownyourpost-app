@@ -32,6 +32,7 @@ export const ACCOUNT_NOTICES: Record<string, AccountNotice> = {
   run_busy: { kind: 'bad', text: 'Own Your Post is in the middle of posting. Nothing changed. Try again in a few minutes.' },
   failed: { kind: 'bad', text: 'That did not save. Nothing changed. Try again.' },
   connected: { kind: 'ok', text: 'Connected. Own Your Post now posts to this account at each post’s time, and shows you the live link.' },
+  limit_saved: { kind: 'ok', text: 'Saved. New posts to this account are checked against its own length limit.' },
   by_hand: { kind: 'ok', text: 'Back to posting by hand. The saved sign-in was deleted. Scheduled posts will remind you instead.' },
   not_app_password: { kind: 'bad', text: 'That is not an app password. It looks like xxxx-xxxx-xxxx-xxxx and comes from Bluesky’s App passwords screen. Never use your main password here.' },
   bad_password: { kind: 'bad', text: 'Bluesky did not accept that app password for this handle. Make a new one and paste it in. If the handle here is short, remove the account and add it with its full handle, like name.bsky.social.' },

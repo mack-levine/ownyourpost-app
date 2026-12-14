@@ -12,7 +12,8 @@ import { PlatformGrid } from '@/app/ui/platform-grid';
 import { accountNotice } from '@/lib/account-notices';
 import { LINK_FAILED, META_PLATFORMS, PASTE_PLATFORMS } from '@/lib/link-accounts';
 import { PASTE_WORDS, PasteFields, PasteSteps } from '@/app/ui/paste-fields';
-import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectTikTok, postByHand, removeAccount } from './actions';
+import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectTikTok, postByHand, removeAccount, setXPremium } from './actions';
+import { X_PREMIUM_MAX } from '@sentstamp/connectors';
 
 export const metadata: Metadata = { title: 'Accounts' };
 
@@ -39,7 +40,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
   const { workspace, role, userId } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const supabase = await userClient();
   const [{ data: accounts, error }, { data: holds }] = await Promise.all([
-    supabase.from('social_accounts').select('id, platform, handle, status, publish_mode')
+    supabase.from('social_accounts').select('id, platform, handle, status, publish_mode, caption_max')
       .eq('workspace_id', workspaceId).is('removed_at', null).order('platform').order('handle'),
     supabase.from('workspace_holds').select('blocked_platforms').eq('workspace_id', workspaceId).maybeSingle(),
   ]);
@@ -187,6 +188,15 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
                         <p className="muted">TikTok posting has not been set up on this site yet. Slideshows can still be downloaded and posted by hand.</p>
                       )}
                     </details>
+                  )}
+                  {a.platform === 'x' && connectable && (
+                    <form action={setXPremium.bind(null, workspaceId, a.id)} className="row" style={{ gap: 8 }}>
+                      <label className="check">
+                        <input type="checkbox" name="premium" defaultChecked={a.caption_max === X_PREMIUM_MAX} />
+                        This account has X Premium (long posts up to {X_PREMIUM_MAX.toLocaleString('en-US')} characters)
+                      </label>
+                      <button type="submit" className="secondary sm">Save</button>
+                    </form>
                   )}
                   {a.publish_mode !== 'assisted' && removable && (
                     <form action={postByHand.bind(null, workspaceId, a.id)}>

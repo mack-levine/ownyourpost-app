@@ -7,10 +7,24 @@ import { MediaView } from '@/app/ui/media-view';
 import { RepeatFields } from '@/app/ui/repeat-fields';
 import { MEDIA_ACCEPT, prepareMedia, uploadMedia } from '@/lib/upload-client';
 import { withCredit } from '@/lib/music';
+import { countFor, findUrls, fits, linksToReply, measureLength, splitThread, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
 import { createPostAction, revisePostAction, type ComposeState } from './actions';
 import { MusicDialog, type MusicResult, type MusicSettings } from './music-panel';
 
-export interface ComposerAccount { id: string; label: string; platform: string; handle: string; max: number | null; weighted: boolean; auto: boolean }
+export interface ComposerAccount {
+  id: string; label: string; platform: string; handle: string;
+  /** This account's own caption limit and how the platform counts it; null where the post type takes no words. */
+  max: number | null; unit: LengthUnit | null; maxBytes?: number;
+  auto: boolean;
+  /** A post too long for this account can go out as a thread (replies to itself). */
+  threads: boolean;
+}
+/** An account's thread: the words it was split from, and its parts. Stale once the words change. */
+interface Thread { source: string; parts: string[]; numbered: boolean }
+/** Platforms where a link can be moved into a reply. */
+const LINK_REPLY = new Set(['x', 'bluesky', 'threads']);
+/** The "1/3" the splitter puts at the end of a numbered part. */
+const PART_LABEL = /\n\d+\/\d+$/;
 export interface LibraryPhoto { id: string; url: string; alt: string | null; video?: boolean }
 
 interface Photo {
@@ -42,20 +56,19 @@ function readLink(mixedAssetId: string): MusicLink | null {
 
 export interface ComposerInitial {
   caption: string; picked: string[]; overrides: Record<string, string>; photos: LibraryPhoto[]; label: string;
+  /** Saved threads, by account. */
+  threads?: Record<string, string[]>;
 }
 
 const MAX_PHOTOS = 10; // the most any platform takes here; the server checks each platform's own limit
 
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter() : null;
-const URL_RE = /https?:\/\/\S+/g;
 const graphemes = (s: string) => (segmenter ? [...segmenter.segment(s)].map((g) => g.segment) : [...s]);
 
-// A quick count for the live hint. The server checks the exact rule for each platform before saving.
-function roughLength(text: string, weighted: boolean): number {
-  if (!weighted) return graphemes(text).length;
-  const urls = text.match(URL_RE) ?? [];
-  return graphemes(text.replace(URL_RE, '')).length + urls.length * 23; // X counts every link as 23
-}
+/** The account's caption rule, as the server checks it. */
+const ruleOf = (a: ComposerAccount): CaptionRule | null =>
+  a.max !== null && a.unit ? { max: a.max, unit: a.unit, ...(a.maxBytes !== undefined ? { maxBytes: a.maxBytes } : {}) } : null;
+const fmt = (n: number) => n.toLocaleString('en-US');
 
 /** The date and time right now, plus some minutes, as the business's own clock reads it. */
 function clock(tz: string, plusMinutes: number): { date: string; time: string } {
@@ -88,6 +101,9 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const [picked, setPicked] = useState<Set<string>>(() => new Set(initial?.picked.length ? initial.picked : accounts.length === 1 ? [accounts[0]!.id] : []));
   const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
   const [tab, setTab] = useState<string>('all');
+  const [threads, setThreads] = useState<Record<string, Thread>>(() => Object.fromEntries(Object.entries(initial?.threads ?? {})
+    .map(([id, parts]) => [id, { source: initial?.overrides[id] ?? initial?.caption ?? '', parts, numbered: parts.every((p) => PART_LABEL.test(p)) }])));
+  const textBox = useRef<HTMLTextAreaElement>(null);
   // Controlled, because a form reset after a failed save would otherwise wipe the date and time.
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time);
@@ -138,6 +154,34 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
     setOverrides((o) => ({ ...o, [activeAccount.id]: value }));
   }
   const clearOverride = (id: string) => setOverrides((o) => { const n = { ...o }; delete n[id]; return n; });
+
+  // A thread counts only while the words it was split from are still the account's words.
+  const threadOf = (a: ComposerAccount) => (threads[a.id]?.source === textFor(a.id) ? threads[a.id]! : null);
+  function split(a: ComposerAccount, numbered: boolean, links = false) {
+    const rule = ruleOf(a);
+    if (!rule) return;
+    const source = textFor(a.id);
+    const parts = (links ? linksToReply(source, rule, { numbered }) : null) ?? splitThread(source, rule, { numbered });
+    if (parts.length < 2) return unsplit(a.id); // it fits in one post
+    setThreads((t) => ({ ...t, [a.id]: { source, parts, numbered } }));
+  }
+  // Numbering adds or takes off "1/3" on the parts as they are now, keeping any edits and a link moved to a reply.
+  const renumber = (id: string, numbered: boolean) => setThreads((t) => {
+    const bare = t[id]!.parts.map((p) => p.replace(PART_LABEL, ''));
+    return { ...t, [id]: { ...t[id]!, numbered, parts: numbered ? bare.map((p, i) => `${p}\n${i + 1}/${bare.length}`) : bare } };
+  });
+  const unsplit = (id: string) => setThreads((t) => { const n = { ...t }; delete n[id]; return n; });
+  const setPart = (id: string, i: number, value: string) =>
+    setThreads((t) => ({ ...t, [id]: { ...t[id]!, parts: t[id]!.parts.map((p, j) => (j === i ? value : p)) } }));
+  /** Opens this account's own wording, ready to cut. With one account that is the main box. */
+  function writeShorter(a: ComposerAccount) {
+    unsplit(a.id);
+    if (chosen.length > 1) {
+      setOverrides((o) => ({ ...o, [a.id]: o[a.id] ?? caption }));
+      setTab(a.id);
+    }
+    requestAnimationFrame(() => textBox.current?.focus());
+  }
 
   async function addFiles(files: File[]) {
     const room = MAX_PHOTOS - photos.length;
@@ -288,7 +332,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
             </div>
           )}
           <textarea
-            id="caption" rows={7} value={editing} onChange={(e) => setText(e.target.value)} aria-describedby="caption-count"
+            ref={textBox} id="caption" rows={7} value={editing} onChange={(e) => setText(e.target.value)} aria-describedby="caption-count"
             placeholder={activeAccount ? `Wording just for ${platformLabel(activeAccount.platform)}` : 'Write the post'}
           />
           <input type="hidden" name="caption" value={caption} />
@@ -296,12 +340,75 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           {chosen.map((a) => overrides[a.id] !== undefined && overrides[a.id] !== caption && (
             <input key={a.id} type="hidden" name={`caption_${a.id}`} value={overrides[a.id]} />
           ))}
+          {chosen.map((a) => threadOf(a) && <input key={a.id} type="hidden" name={`thread_${a.id}`} value={JSON.stringify(threadOf(a)!.parts)} />)}
           <p id="caption-count" className="counter" aria-live="polite">
-            {chosen.length === 0 ? 'Pick an account to see its character limit.' : chosen.filter((a) => a.max !== null).map((a) => {
-              const n = roughLength(textFor(a.id), a.weighted);
-              return <span key={a.id} className={n > a.max! ? 'over' : undefined}><Pf platform={a.platform} /> {n}/{a.max}{n > a.max! ? ` · ${n - a.max!} over` : ''}</span>;
+            {chosen.length === 0 ? 'Pick an account to see its character limit.' : chosen.filter((a) => a.max !== null && a.unit).map((a) => {
+              const n = measureLength(textFor(a.id), a.unit!);
+              const thread = threadOf(a);
+              if (thread) return <span key={a.id}><Pf platform={a.platform} /> {thread.parts.length} parts</span>;
+              return <span key={a.id} className={n > a.max! ? 'over' : undefined}><Pf platform={a.platform} /> {fmt(n)}/{fmt(a.max!)}{n > a.max! ? ` · ${fmt(n - a.max!)} over` : ''}</span>;
             })}
           </p>
+          {chosen.map((a) => {
+            const rule = ruleOf(a);
+            if (!rule) return null;
+            const text = textFor(a.id);
+            const thread = threadOf(a);
+            const stale = !thread && threads[a.id] !== undefined;
+            const tooLong = !fits(text, rule);
+            const name = `${platformLabel(a.platform)} @${a.handle}`;
+            const linkReply = LINK_REPLY.has(a.platform) && a.threads && findUrls(text).length > 0 && text.trim().length > 0;
+            if (!thread && !tooLong) {
+              return linkReply ? (
+                <div key={a.id} className="row" style={{ gap: 6 }}>
+                  <button type="button" className="ghost sm" onClick={() => split(a, false, true)}>Put the link in a reply on {name}</button>
+                </div>
+              ) : null;
+            }
+            if (!thread) {
+              const over = countFor(text, rule) - rule.max;
+              return (
+                <div key={a.id} className="notice warn stack" role="group" aria-label={`Too long for ${name}`}>
+                  <span>
+                    {stale ? `You changed the words after splitting for ${name}. Split again or write a shorter version.`
+                      : over > 0 ? `${fmt(over)} characters too long for ${name}, which takes ${fmt(rule.max)}.`
+                      : `Too long for ${name}.`}
+                  </span>
+                  <div className="row" style={{ gap: 6 }}>
+                    {a.threads && <button type="button" className="secondary sm" onClick={() => split(a, false)}>Split into a thread</button>}
+                    {a.threads && linkReply && <button type="button" className="ghost sm" onClick={() => split(a, false, true)}>Put the link in a reply</button>}
+                    <button type="button" className="secondary sm" onClick={() => writeShorter(a)}>Write a shorter version</button>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <fieldset key={a.id} className="stack">
+                <legend>Thread for {name}: {thread.parts.length} parts, each a reply to the one before</legend>
+                {thread.parts.map((p, i) => {
+                  const n = countFor(p, rule);
+                  const id = `part-${a.id}-${i}`;
+                  return (
+                    <div key={i} className="stack" style={{ gap: 4 }}>
+                      <label htmlFor={id}>Part {i + 1}</label>
+                      <textarea id={id} rows={3} value={p} onChange={(e) => setPart(a.id, i, e.target.value)} aria-describedby={`${id}-n`} />
+                      <span id={`${id}-n`} className={`muted small${fits(p, rule) && p.trim() ? '' : ' over'}`}>
+                        {fmt(n)}/{fmt(rule.max)}{n > rule.max ? ` · ${fmt(n - rule.max)} over` : ''}{p.trim() ? '' : ' · empty'}
+                      </span>
+                    </div>
+                  );
+                })}
+                <label className="check">
+                  <input type="checkbox" checked={thread.numbered} onChange={(e) => renumber(a.id, e.target.checked)} />
+                  Number the parts (1/{thread.parts.length})
+                </label>
+                <div className="row" style={{ gap: 6 }}>
+                  <button type="button" className="ghost sm" onClick={() => unsplit(a.id)}>Undo the split</button>
+                  <button type="button" className="ghost sm" onClick={() => writeShorter(a)}>Write a shorter version instead</button>
+                </div>
+              </fieldset>
+            );
+          })}
           {chosen.length > 1 && tab === 'all' && <p className="muted">Need different wording somewhere? Pick that account’s tab above.</p>}
         </section>
 
@@ -422,9 +529,10 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
         <div className="card-head"><h2>Preview</h2><span className="muted">A sketch; each app adds its own look</span></div>
         {chosen.length === 0 && <div className="card flat"><div className="empty"><span>Pick an account to see how the post reads there.</span></div></div>}
         {chosen.map((a) => {
-          const text = textFor(a.id);
+          const thread = threadOf(a);
+          const text = thread ? thread.parts.join('\n\n— reply —\n\n') : textFor(a.id);
           const cells = graphemes(text);
-          const over = a.max !== null && !a.weighted && cells.length > a.max;
+          const over = !thread && a.max !== null && a.unit === 'graphemes' && cells.length > a.max;
           const shown = ready.slice(0, 4);
           return (
             <div key={a.id} className="preview" style={{ ['--biz' as string]: color }}>

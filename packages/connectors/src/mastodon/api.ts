@@ -61,3 +61,17 @@ export async function mastodonApi<T>(http: Fetch, origin: string, path: string, 
   }
   return { status: res.status, body: body as T };
 }
+
+/**
+ * A server's own post length limit, from GET /api/v2/instance (configuration.statuses.max_characters), or null when the
+ * server does not say. docs.joinmastodon.org/entities/Instance/, checked 2026-12-14.
+ */
+export async function mastodonMaxCharacters(http: Fetch, origin: string): Promise<number | null> {
+  try {
+    const { body } = await mastodonApi<{ configuration?: { statuses?: { max_characters?: unknown } } }>(http, origin, '/api/v2/instance', { timeoutMs: 10_000 });
+    const n = body?.configuration?.statuses?.max_characters;
+    return typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 100_000 ? n : null;
+  } catch {
+    return null; // the default limit still applies
+  }
+}

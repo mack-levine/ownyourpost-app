@@ -2,7 +2,7 @@
 
 import {
   facebookAuthorizeUrl, instagramAuthorizeUrl, loginWithAppPassword, mastodonAuthorizeUrl, parseMastodonHandle, threadsAuthorizeUrl, tiktokAuthorizeUrl,
-  XrpcError, type AppPasswordTokens,
+  X_PREMIUM_MAX, XrpcError, type AppPasswordTokens,
 } from '@sentstamp/connectors';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -209,6 +209,15 @@ export async function postByHand(workspaceId: string, accountId: string) {
   const code = !error ? 'by_hand' : /owner_only/.test(error.message) ? 'owner_only'
     : /runner_busy/.test(error.message) ? 'run_busy' : /has_open_posts/.test(error.message) ? 'busy' : 'failed';
   redirect(`/w/${workspaceId}/accounts?notice=${code}`);
+}
+
+// X Premium lets an account post long posts. X does not tell us without a connection, so the owner says so here.
+export async function setXPremium(workspaceId: string, accountId: string, form: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'account.connect');
+  const { error } = await adminClient().rpc('set_account_caption_max', {
+    p_actor: userId, p_workspace_id: workspaceId, p_account_id: accountId, p_max: form.get('premium') === 'on' ? X_PREMIUM_MAX : null,
+  });
+  redirect(`/w/${workspaceId}/accounts?notice=${error ? 'failed' : 'limit_saved'}`);
 }
 
 // Removing an account is on the irreversible list, so the page asks first (?remove=<id>) and only the

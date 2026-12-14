@@ -12,7 +12,7 @@ import type {
   AccountCredentials, ConnectedAccount, Connector, MetricValue, PlatformCapabilities, PlatformError,
   PublishResult, Rendition, StatusResult, TargetInput, ValidationResult,
 } from '../types';
-import { mediaKind, validateTarget } from '../validate';
+import { mediaKind, replyRef, validateTarget } from '../validate';
 import { ApiError, fileName, kindForStatus, platformError, readMedia, refusal, type ApiPhase, type Who } from '../webapi';
 import { mastodonApi, type MastodonCall } from './api';
 
@@ -91,6 +91,8 @@ export class MastodonConnector implements Connector {
       const text = lfOnly(target.caption).trim();
       if (text) form.set('status', text);
       for (const id of ids) form.append('media_ids[]', id);
+      const replyTo = replyRef(target.overrides.replyTo); // a later part of a thread
+      if (replyTo) form.set('in_reply_to_id', replyTo.id);
       // No visibility is sent, so the account's own default (public, unlisted or followers only) applies.
       phase = 'publish';
       const { body } = await this.call<StatusOut>(s, '/api/v1/statuses', { form, headers: { 'idempotency-key': idempotencyKey } });

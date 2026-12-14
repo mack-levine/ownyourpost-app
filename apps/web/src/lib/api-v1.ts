@@ -170,7 +170,7 @@ export async function getPost(request: Request, deps: ApiDeps, postId: string): 
 
 // ---------- Writes ----------
 
-interface AccountRow { id: string; platform: string; handle: string | null; postedBy: string }
+interface AccountRow { id: string; platform: string; handle: string | null; postedBy: string; captionMax?: number | null }
 interface MediaRow { id: string; mime: string; width: number | null; height: number | null; bytes: number | null; durationMs: number | null }
 
 // Words alone: a text post where the platform has one, else its own kind that needs no media (Google's local post).
@@ -211,7 +211,7 @@ export function planTargets(accounts: AccountRow[], media: MediaRow[], captionFo
     }
     postTypes.set(a.id, postType);
     const found = validateTarget(caps, {
-      targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: {}, media: video ? renditions.slice(0, 1) : renditions, disclosure: {},
+      targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: a.captionMax ? { captionMax: a.captionMax } : {}, media: video ? renditions.slice(0, 1) : renditions, disclosure: {},
       scheduledAt: scheduledAt ?? new Date().toISOString(),
     }).filter((r) => r.severity === 'error' && (!video || auto || r.code.startsWith('caption.')));
     for (const p of found) problems.push(`${name}: ${p.message}`);

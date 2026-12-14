@@ -1,4 +1,5 @@
-import { composeLink, type Platform } from '@sentstamp/connectors';
+import { composeLink, threadParts, type Platform } from '@sentstamp/connectors';
+import { postedParts } from '@sentstamp/engine';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -87,7 +88,7 @@ interface Series {
 interface LaterPost { id: string; scheduled_at: string | null; series_index: number; post_targets: { status: string; scheduled_in_app: string | null }[] }
 
 interface Target {
-  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string } | null; permalink: string | null; confirmation: string | null;
+  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown } | null; permalink: string | null; confirmation: string | null;
   published_at: string | null; last_error_message: string | null; last_error_action: string | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
 }
@@ -396,8 +397,11 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             const platform = (t.social_accounts?.platform ?? 'x') as Platform;
             const label = targetLabel(t);
             const caption = t.overrides?.caption ?? post.base_caption;
-            const open = composeLink(platform, caption);
-            const own = caption !== post.base_caption;
+            const parts = threadParts(t.overrides ?? {});
+            const posted = postedParts(t.overrides ?? {});
+            // A thread opens with its first part filled in; the rest are copied in order as replies.
+            const open = composeLink(platform, parts?.[0] ?? caption);
+            const own = !parts && caption !== post.base_caption;
             const numbers = results.get(t.id);
             return (
               <section key={t.id} className="card" aria-label={nameOf.get(t.id)}>
@@ -412,6 +416,22 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   <details>
                     <summary>Its own wording</summary>
                     <p className="caption small" style={{ marginTop: 6 }}>{caption}</p>
+                  </details>
+                )}
+                {parts && (
+                  <details open={t.status === 'awaiting_owner'}>
+                    <summary>A thread of {parts.length} parts{posted.length && t.status !== 'published' ? `, ${posted.length} out so far` : ''}</summary>
+                    <ol className="stack" style={{ marginTop: 6 }}>
+                      {parts.map((p, i) => (
+                        <li key={i} className="stack" style={{ gap: 4 }}>
+                          <p className="caption small">{p}</p>
+                          <div className="row" style={{ gap: 6 }}>
+                            <CopyButton text={p} small label={`Copy part ${i + 1}`} />
+                            {posted[i]?.permalink && <a href={posted[i]!.permalink} rel="noopener noreferrer" target="_blank">Part {i + 1} live <Icon name="external" size={14} /></a>}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
                   </details>
                 )}
                 {t.status === 'published' && (
@@ -499,7 +519,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                     <div className="stack" style={{ marginTop: 8 }}>
                       <div className="row">
                         {open && <a className="button secondary sm" href={open} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} /> Open {platformLabel(platform)} with this filled in</a>}
-                        <CopyButton text={caption} small />
+                        <CopyButton text={parts?.[0] ?? caption} small />
                       </div>
                       {MARK_EARLY.has(t.status) ? (
                         <form action={markPosted.bind(null, workspaceId, postId, t.id)} className="stack">
@@ -526,12 +546,13 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   <>
                     <ol className="plain">
                       {photos.length > 0 && <li>Save the {photos.length === 1 ? 'photo' : `${photos.length} photos`}.</li>}
-                      <li>{open ? `Open ${platformLabel(platform)} with the words filled in` : `Copy the words and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the photos,' : ''} and press Post.</li>
+                      <li>{open ? `Open ${platformLabel(platform)} with the ${parts ? 'first part' : 'words'} filled in` : `Copy the ${parts ? 'first part' : 'words'} and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the photos,' : ''} and press Post.</li>
+                      {parts && <li>Reply to that post with part 2, then reply to each new part with the next one, in order, using the copy buttons above.</li>}
                       <li>Come back and mark it as posted.</li>
                     </ol>
                     <div className="row">
                       {open && <a className="button" href={open} target="_blank" rel="noopener noreferrer"><Icon name="external" /> Open {platformLabel(platform)}</a>}
-                      <CopyButton text={caption} />
+                      <CopyButton text={parts?.[0] ?? caption} />
                     </div>
                     <form action={markPosted.bind(null, workspaceId, postId, t.id)} className="stack">
                       <label>

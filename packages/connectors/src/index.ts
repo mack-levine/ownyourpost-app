@@ -1,6 +1,9 @@
 export * from './types';
 export * from './capabilities';
 export * from './validate';
+export {
+  X_PREMIUM_MAX, MAX_PARTS, accountMax, captionRule, countFor, fits, splitThread, linksToReply, type CaptionRule, type AccountLimits,
+} from './thread';
 export * from './hash';
 export * from './assisted';
 export * from './fake/scenarios';

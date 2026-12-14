@@ -6,7 +6,7 @@
 // - the attempt generation bumps only once we have shown the previous attempt did not post;
 // - every failure ends in an alert, and the sweeper re-raises any alert a crash skipped.
 import {
-  captionHash, getCapabilities, idempotencyKey, PLATFORM_LABELS, validateTarget, type AccountCredentials, type Connector, type PlatformCapabilities, type PlatformError,
+  captionHash, getCapabilities, idempotencyKey, PLATFORM_LABELS, threadParts, validateTarget, type AccountCredentials, type Connector, type PlatformCapabilities, type PlatformError,
   type Platform, type PublishResult, type TargetInput,
 } from '@sentstamp/connectors';
 import { accountAlert, movedAlert, targetAlert, YOUR_TURN, yourTurnAlert } from './alerts';
@@ -14,7 +14,7 @@ import { bucketRules, planQuotaMoves, type BucketRule } from './limiter';
 import { backoffMs, DEFAULT_RETRY, retryDeadline, type RetryPolicy } from './retry';
 import {
   SYSTEM, type Actor, type AlertInput, type EngineAccount, type EngineStore, type EngineTarget, type Expect,
-  type JobQueue, type Notifier, type PublishJob, type TargetError, type TargetPatch,
+  type JobQueue, type Notifier, type PublishJob, type TargetError, type TargetPatch, type ThreadPart,
 } from './types';
 
 export interface EngineConfig {
@@ -84,6 +84,22 @@ const ACCOUNT_DOWN = (p: string): TargetError => ({
 
 const RELEASE: TargetPatch = { leaseUntil: null, claimToken: null };
 
+/** The parts of a thread already out, from overrides.threadPosted. */
+export function postedParts(o: Record<string, unknown>): ThreadPart[] {
+  const p = o.threadPosted;
+  return Array.isArray(p) ? p.filter((x): x is ThreadPart => !!x && typeof (x as ThreadPart).id === 'string' && !!(x as ThreadPart).id) : [];
+}
+
+/** A later part of a thread failed: say exactly which parts went out, and that Retry sends only the rest. */
+function partFailed(e: PlatformError, i: number, n: number): PlatformError {
+  const out = i === 1 ? `Part 1 of ${n} went out` : `Parts 1 to ${i} of ${n} went out`;
+  return {
+    ...e,
+    ownerMessage: `${out}; part ${i + 1} did not. ${e.ownerMessage}`,
+    ownerAction: `${e.ownerAction} Only the parts that did not go out are sent again.`.trim(),
+  };
+}
+
 export class PublishEngine {
   readonly cfg: EngineConfig;
   private readonly store: EngineStore;
@@ -135,13 +151,8 @@ export class PublishEngine {
 
     const key = idempotencyKey(c.id, c.generation);
     const started = c.attemptStartedAt ?? now;
-    let result: PublishResult;
-    try {
-      result = await conn.publish(this.d.credentials(account), this.input(c), key);
-    } catch (thrown) {
-      if (isFatal(thrown)) throw thrown;
-      result = { ok: false, error: conn.classifyError({ thrown }) };
-    }
+    const parts = threadParts(c.overrides);
+    const result = parts ? await this.publishThread(conn, account, c, parts, key) : await this.publishOnce(conn, account, this.input(c, account), key);
     this.crash('published');
     await s.recordAttempt({
       targetId: c.id, generation: c.generation, idempotencyKey: key, startedAt: started, durationMs: (await s.now()) - started,
@@ -151,6 +162,50 @@ export class PublishEngine {
     this.crash('recorded');
     await this.afterPublish(c, account, conn, result, { status: 'publishing', claimToken: token });
     return 'done';
+  }
+
+  private async publishOnce(conn: Connector, account: EngineAccount, input: TargetInput, key: string): Promise<PublishResult> {
+    try {
+      return await conn.publish(this.d.credentials(account), input, key);
+    } catch (thrown) {
+      if (isFatal(thrown)) throw thrown;
+      return { ok: false, error: conn.classifyError({ thrown }) };
+    }
+  }
+
+  /**
+   * A thread: each part goes out as a reply to the part before, in order. Parts already out (recorded in
+   * overrides.threadPosted by an earlier try) are never sent again. Photos go on the first part only.
+   * The result stands for the whole thread: its id and link are the first part's.
+   */
+  private async publishThread(conn: Connector, account: EngineAccount, c: EngineTarget, parts: string[], key: string): Promise<PublishResult> {
+    const done = postedParts(c.overrides);
+    const base = this.input(c, account);
+    const first = done.length;
+    for (let i = first; i < parts.length; i++) {
+      // Every part is a post to the platform: each one after the first of this try takes its own rate-limit token.
+      if (i > first) {
+        const take = await this.store.takeTokens(this.cfg.limits(conn.capabilities(), account.id));
+        if (!take.ok) {
+          return { ok: false, error: partFailed({
+            class: 'retryable', code: 'engine.thread_rate_limit', retryAfterMs: take.waitMs, mayHavePublished: false,
+            ownerMessage: `${labelOf(account)} allows only so many posts at a time.`, ownerAction: 'The rest goes out by itself shortly.',
+          }, i, parts.length) };
+        }
+      }
+      const input: TargetInput = i === 0 ? { ...base, caption: parts[0]! } : {
+        ...base, caption: parts[i]!, postType: 'text', media: [],
+        overrides: { ...base.overrides, altText: [], replyTo: { id: done[i - 1]!.id, rootId: done[0]!.id } },
+      };
+      const r = await this.publishOnce(conn, account, input, i === 0 ? key : `${key}:${i}`);
+      if (!r.ok) return i === 0 ? r : { ok: false, error: partFailed(r.error, i, parts.length) };
+      done.push({ id: r.platformPostId, ...(r.permalink ? { permalink: r.permalink } : {}) });
+      // Another attempt took over (or the post moved on): stop, so two workers never send the same parts.
+      if (!(await this.store.saveThreadProgress(c.id, c.generation, done))) {
+        return { ok: false, error: { class: 'retryable', code: 'engine.thread_taken_over', ownerMessage: 'Another try took over this thread.', ownerAction: '', mayHavePublished: false } };
+      }
+    }
+    return { ok: true, platformPostId: done[0]!.id, ...(done[0]!.permalink ? { permalink: done[0]!.permalink } : {}), state: 'published' };
   }
 
   /** Runs every minute. Each part is idempotent; two sweepers at once are harmless. */
@@ -325,7 +380,7 @@ export class PublishEngine {
 
     const problems: TargetError[] = [];
     let patch: TargetPatch = stage === 't30' ? { preflightAt: now } : {};
-    const results = conn ? conn.validate(this.input(t)) : validateTarget(getCapabilities(account.platform), this.input(t));
+    const results = conn ? conn.validate(this.input(t, account)) : validateTarget(getCapabilities(account.platform), this.input(t, account));
     // A video on a hand-posted account is the person's to add in the app, which enforces its own video
     // rules; Own Your Post checks only the words it hands over.
     const handVideo = !conn && t.media.some((m) => m.mime.startsWith('video/'));
@@ -503,10 +558,26 @@ export class PublishEngine {
       return this.fail(t, account, expect, cannotCheck(err, labelOf(account)), `${labelOf(account)} cannot be searched; a person checks`);
     }
     const from = (t.attemptStartedAt ?? t.dueAt) - this.cfg.findPaddingMs;
-    const found = await conn.findExisting(this.d.credentials(account), {
-      captionHash: captionHash(t.caption), windowStart: new Date(from).toISOString(), windowEnd: new Date(now + this.cfg.findPaddingMs).toISOString(),
+    // In a thread, look for the part that was going out when the answer was lost.
+    const parts = threadParts(t.overrides);
+    const done = postedParts(t.overrides);
+    const looking = parts ? parts[Math.min(done.length, parts.length - 1)]! : t.caption;
+    const hit = await conn.findExisting(this.d.credentials(account), {
+      captionHash: captionHash(looking), windowStart: new Date(from).toISOString(), windowEnd: new Date(now + this.cfg.findPaddingMs).toISOString(),
     });
-    if (found) return this.confirm(t, account, conn, expect, found.platformPostId, found.permalink ?? null);
+    // A part already recorded is not the one being looked for (two parts can have the same words).
+    const found = hit && !done.some((p) => p.id === hit.platformPostId) ? hit : null;
+    if (found && parts && done.length + 1 < parts.length) {
+      // That part is out: record it, and send only the parts after it on a fresh attempt.
+      const posted = [...done, { id: found.platformPostId, ...(found.permalink ? { permalink: found.permalink } : {}) }];
+      if (!(await s.saveThreadProgress(t.id, t.generation, posted))) return;
+      const u = await s.update(t.id, expect, 'scheduled', { generation: t.generation + 1, dueAt: now, nextCheckAt: null, checkDeadline: null },
+        `part ${posted.length} of the thread found; sending the rest`, SYSTEM);
+      if (u) await this.enqueue(u);
+      return;
+    }
+    const first = parts ? done[0] : undefined;
+    if (found) return this.confirm(t, account, conn, expect, first?.id ?? found.platformPostId, first ? first.permalink ?? null : found.permalink ?? null);
     if (t.checkDeadline !== null && now < t.checkDeadline) {
       await s.update(t.id, expect, null, { nextCheckAt: now + this.cfg.recheckMs }, 'not found yet', SYSTEM);
       return;
@@ -626,9 +697,11 @@ export class PublishEngine {
     await this.store.update(t.id, { status: 'scheduled', generation: t.generation }, null, { jobSeq: seq, jobDueAt: t.dueAt, jobRunId: runId }, 'job queued', SYSTEM);
   }
 
-  private input(t: EngineTarget): TargetInput {
+  private input(t: EngineTarget, account: EngineAccount): TargetInput {
+    // The account's own caption limit (X Premium, a Mastodon server's setting) is checked in place of the platform's.
+    const overrides = account.captionMax ? { ...t.overrides, captionMax: account.captionMax } : t.overrides;
     return {
-      targetId: t.id, accountId: t.accountId, postType: t.postType, caption: t.caption, overrides: t.overrides,
+      targetId: t.id, accountId: t.accountId, postType: t.postType, caption: t.caption, overrides,
       media: t.media, disclosure: t.disclosure, scheduledAt: new Date(t.scheduledAt).toISOString(),
     };
   }

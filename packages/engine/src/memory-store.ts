@@ -3,7 +3,7 @@
 import { takeAll, type BucketRule, type BucketState } from './limiter';
 import { assertTransition, type TargetStatus } from './states';
 import type {
-  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, TargetFilter, TargetPatch,
+  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, TargetFilter, TargetPatch, ThreadPart,
 } from './types';
 
 export interface TransitionLog {
@@ -113,6 +113,14 @@ export class MemoryStore implements SimStore {
   async recordAttempt(a: AttemptRecord): Promise<void> {
     await tick();
     this.attempts.push(clone(a));
+  }
+
+  async saveThreadProgress(id: string, generation: number, posted: ThreadPart[]): Promise<boolean> {
+    await tick();
+    const t = this.targets.get(id);
+    if (!t || t.generation !== generation || (t.status !== 'publishing' && t.status !== 'outcome_unknown')) return false;
+    t.overrides = { ...t.overrides, threadPosted: clone(posted) };
+    return true;
   }
 
   async setAccountStatus(accountId: string, status: EngineAccount['status']): Promise<void> {

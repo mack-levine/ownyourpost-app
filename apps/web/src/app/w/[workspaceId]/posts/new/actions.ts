@@ -1,6 +1,6 @@
 'use server';
 
-import { getCapabilities, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition } from '@sentstamp/connectors';
+import { accountMax, getCapabilities, MAX_PARTS, THREAD_PLATFORMS, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition } from '@sentstamp/connectors';
 import { videoPostType } from '@/lib/video-post-type';
 import { localToUtc } from '@sentstamp/engine';
 import { redirect } from 'next/navigation';
@@ -9,6 +9,7 @@ import { requireWorkspaceAction } from '@/lib/auth';
 import { readRepeat, ruleJson } from '@/lib/repeat';
 import { PLATFORM_LABELS } from '@/lib/platforms';
 import { adminClient } from '@/lib/supabase/admin';
+import { AUTO_THREADS, COMPOSER_ACCOUNT_COLUMNS } from '@/lib/composer-accounts';
 
 export interface ComposeState { errors: string[] }
 
@@ -16,7 +17,7 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^(\d{2}):(\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-interface Account { id: string; platform: string; handle: string; publish_mode?: string }
+interface Account { id: string; platform: string; handle: string; publish_mode?: string; caption_max?: number | null; caption_max_detected?: number | null }
 interface Asset { id: string; mime: string; width: number | null; height: number | null; bytes: number | null; duration_ms: number | null }
 
 // The platform's photo post type that fits this many photos: one photo, or several (carousel).
@@ -54,7 +55,12 @@ const AUTO_REEL = new Set(['instagram', 'facebook_page']);
 
 // The same platform limits pre-flight checks later, so problems show up now rather than at post time.
 // `captionFor` gives the wording for one account: its own, or the main caption.
-function checkAccounts(accounts: Account[], captionFor: (accountId: string) => string, media: Rendition[], scheduledAt: string | null, errors: string[]) {
+function checkAccounts(accounts: Account[], captionFor: (accountId: string) => string, media: Rendition[], scheduledAt: string | null, errors: string[], parts: Map<string, string[]> = new Map()) {
+  // Each account's own limit (X Premium, a Mastodon server's setting) and its thread, if it has one.
+  const overridesFor = (a: Account) => {
+    const max = accountMax({ captionMax: a.caption_max, captionMaxDetected: a.caption_max_detected });
+    return { ...(max ? { captionMax: max } : {}), ...(parts.has(a.id) ? { parts: parts.get(a.id) } : {}) };
+  };
   const postTypes = new Map<string, PostType>();
   // A video on a hand-posted account: the person saves it from Own Your Post and adds it in the app. Own Your Post
   // records the platform's video post type and checks the words; the video's own rules (shape, length,
@@ -78,7 +84,7 @@ function checkAccounts(accounts: Account[], captionFor: (accountId: string) => s
       }
       postTypes.set(a.id, postType);
       const problems = validateTarget(caps, {
-        targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: {}, media: media.slice(0, 1), disclosure: {},
+        targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: overridesFor(a), media: media.slice(0, 1), disclosure: {},
         scheduledAt: scheduledAt ?? new Date().toISOString(),
       }).filter((r) => r.severity === 'error' && (auto || r.code.startsWith('caption.')));
       for (const p of problems) errors.push(`${name}: ${p.message}`);
@@ -95,7 +101,7 @@ function checkAccounts(accounts: Account[], captionFor: (accountId: string) => s
     }
     postTypes.set(a.id, postType);
     const problems = validateTarget(caps, {
-      targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: {}, media, disclosure: {},
+      targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: overridesFor(a), media, disclosure: {},
       scheduledAt: scheduledAt ?? new Date().toISOString(),
     }).filter((r) => r.severity === 'error');
     for (const p of problems) errors.push(`${name}: ${p.message}`);
@@ -132,6 +138,7 @@ const SAVE_ERRORS: [RegExp, string][] = [
   [/unknown_account/, 'One of those accounts is no longer here. Refresh and pick again.'],
   [/unknown_photo/, 'One of those photos is missing. Remove it and add it again.'],
   [/unknown_post/, 'That post is no longer here.'],
+  [/thread_unsupported|bad_parts/, 'One of those accounts can’t take that thread. Write a shorter version instead.'],
 ];
 const saveError = (message: string | undefined): ComposeState =>
   ({ errors: [SAVE_ERRORS.find(([re]) => re.test(message ?? ''))?.[1] ?? 'That did not save. Nothing changed. Try again.'] });
@@ -139,6 +146,8 @@ const saveError = (message: string | undefined): ComposeState =>
 interface Draft {
   caption: string; mediaIds: string[]; label: string; scheduledAt: string | null;
   accounts: Account[]; postTypes: Map<string, PostType>; ownWording: (accountId: string) => string | null;
+  /** Accounts whose post goes out as a thread, with its parts in order. */
+  threads: Map<string, string[]>;
 }
 
 // Reads and checks everything the composer sends. Problems are added to `errors` in the order a person fixes them.
@@ -158,7 +167,7 @@ async function readDraft(workspaceId: string, tz: string, form: FormData, errors
 
   const db = adminClient();
   const { data: accounts } = accountIds.length
-    ? await db.from('social_accounts').select('id, platform, handle, publish_mode').eq('workspace_id', workspaceId).is('removed_at', null).in('id', accountIds)
+    ? await db.from('social_accounts').select(COMPOSER_ACCOUNT_COLUMNS).eq('workspace_id', workspaceId).is('removed_at', null).in('id', accountIds)
     : { data: [] as Account[] };
   if ((accounts ?? []).length !== accountIds.length) errors.push('One of those accounts is no longer here. Refresh and pick again.');
   const { data: assets } = mediaIds.length
@@ -170,8 +179,34 @@ async function readDraft(workspaceId: string, tz: string, form: FormData, errors
   if (scheduledAt && (hasBlank(caption) || accountIds.some((id) => hasBlank(ownWording(id))))) {
     errors.push('The words still have a “[Fill in: …]” blank. Write that part, or save it as a draft.');
   }
-  const postTypes = checkAccounts(accounts ?? [], (id) => ownWording(id) ?? caption, asRenditions(mediaIds, byId), scheduledAt, errors);
-  return { caption, mediaIds, label, scheduledAt, accounts: accounts ?? [], postTypes, ownWording };
+  const threads = readThreads(form, accounts ?? [], errors);
+  const postTypes = checkAccounts(accounts ?? [], (id) => ownWording(id) ?? caption, asRenditions(mediaIds, byId), scheduledAt, errors, threads);
+  return { caption, mediaIds, label, scheduledAt, accounts: accounts ?? [], postTypes, ownWording, threads };
+}
+
+// A thread the composer split for an account: its parts, in order, as JSON in thread_<accountId>.
+function readThreads(form: FormData, accounts: Account[], errors: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const a of accounts) {
+    const raw = form.get(`thread_${a.id}`);
+    if (typeof raw !== 'string' || !raw) continue;
+    const name = `${PLATFORM_LABELS[a.platform as Platform]} @${a.handle}`;
+    let parts: unknown = null;
+    try { parts = JSON.parse(raw); } catch { /* reported below */ }
+    if (!Array.isArray(parts) || !parts.every((p) => typeof p === 'string')) {
+      errors.push(`${name}: the thread did not come through. Split it again.`);
+      continue;
+    }
+    const clean = parts.map((p: string) => p.trim());
+    if (clean.length < 2) continue;
+    if (clean.length > MAX_PARTS) errors.push(`${name}: a thread takes up to ${MAX_PARTS} parts. Make it shorter.`);
+    else if (clean.some((p) => !p)) errors.push(`${name}: one part of the thread is empty. Write it or undo the split.`);
+    else if (!THREAD_PLATFORMS.has(a.platform)) errors.push(`${name} has no way to post a thread. Write a shorter version instead.`);
+    else if (a.publish_mode && a.publish_mode !== 'assisted' && !AUTO_THREADS.has(a.platform)) {
+      errors.push(`${name}: Own Your Post can’t post a thread there by itself yet. Write a shorter version.`);
+    } else out.set(a.id, clean);
+  }
+  return out;
 }
 
 // Photo descriptions typed in the composer are saved to the photos first, because a post Own Your Post
@@ -216,6 +251,7 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
   const errors: string[] = [];
   const d = await readDraft(workspaceId, workspace.timezone, form, errors);
   const rule = readRepeat(form, d.scheduledAt ? String(form.get('date') ?? '') : null, errors);
+  if (rule && d.threads.size) errors.push('A repeating post can’t be split into a thread yet. Write a shorter version, or turn off the repeat.');
   if (errors.length) return { errors };
 
   const db = adminClient();
@@ -235,9 +271,10 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
     redirect(`/w/${workspaceId}/posts/${made.postId}?notice=${made.repeated ? 'created_repeat' : 'repeat_failed'}`);
   }
   await saveDescriptions(workspaceId, userId, form, d.mediaIds);
-  const { data: postId, error } = await db.rpc('create_post', {
+  // The post and each account's thread save together, so nothing sends or approves it without its thread.
+  const { data: postId, error } = await db.rpc('create_post_with_threads', {
     p_actor: userId, p_workspace_id: workspaceId, p_caption: d.caption, p_scheduled_at: d.scheduledAt, p_tz: workspace.timezone,
-    p_targets: targetsOf(d), p_media: d.mediaIds, p_child_ok: form.get('child_ok') === 'on',
+    p_targets: targetsOf(d), p_media: d.mediaIds, p_child_ok: form.get('child_ok') === 'on', p_parts: Object.fromEntries(d.threads),
   });
   if (error || typeof postId !== 'string') return saveError(error?.message);
   if (d.label) await db.rpc('set_post_label', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_label: d.label });
@@ -255,9 +292,9 @@ export async function revisePostAction(workspaceId: string, postId: string, _pre
   if (errors.length) return { errors };
 
   await saveDescriptions(workspaceId, userId, form, d.mediaIds);
-  const { error } = await db.rpc('revise_post', {
+  const { error } = await db.rpc('revise_post_with_threads', {
     p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_caption: d.caption, p_scheduled_at: d.scheduledAt,
-    p_targets: targetsOf(d), p_media: d.mediaIds, p_child_ok: form.get('child_ok') === 'on',
+    p_targets: targetsOf(d), p_media: d.mediaIds, p_child_ok: form.get('child_ok') === 'on', p_parts: Object.fromEntries(d.threads),
   });
   if (error) return saveError(error.message);
   await db.rpc('set_post_label', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_label: d.label });
