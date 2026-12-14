@@ -92,6 +92,21 @@ describe('create_post_with_threads and revise_post_with_threads', () => {
     expect((await overridesOf(post))[0]!.parts).toBeUndefined();
   });
 
+  it('refuses to edit a thread that has started going out, and keeps its progress (0055)', async () => {
+    const bsky = await addAccount('bluesky', 'pinehill5.bsky.social');
+    const targets = JSON.stringify([{ accountId: bsky, postType: 'text' }]);
+    const [{ id: post }] = await svc<{ id: string }>(`select create_post_with_threads($1, $2, 'Long words', null, 'UTC', $3, '{}', false, $4) as id`,
+      [OWNER, ws, targets, JSON.stringify({ [bsky]: ['Long', 'words'] })]) as [{ id: string }];
+    const [{ id }] = await svc<{ id: string }>(`select id from post_targets where post_id = $1`, [post]) as [{ id: string }];
+    // Part 1 went out, part 2 failed, and the post waits for its retry.
+    await svc(`update post_targets set status = 'publishing' where id = $1`, [id]);
+    await svc(`select engine_thread_progress($1, 0, $2)`, [id, JSON.stringify([{ id: 'at://one' }])]);
+    await svc(`update post_targets set status = 'scheduled' where id = $1`, [id]);
+    await expect(svc(`select revise_post_with_threads($1, $2, $3, 'Other words', null, $4, '{}', false, $5)`,
+      [OWNER, ws, post, targets, JSON.stringify({ [bsky]: ['Other', 'words'] })])).rejects.toThrow(/post_in_flight/);
+    expect((await overridesOf(post))[0]).toMatchObject({ parts: ['Long', 'words'], threadPosted: [{ id: 'at://one' }] });
+  });
+
   it('saves nothing when the thread is refused', async () => {
     const ig = await addAccount('instagram', 'pinehill_ig');
     const before = (await svc<{ n: number }>(`select count(*)::int as n from posts`))[0]!.n;

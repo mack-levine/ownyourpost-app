@@ -1,6 +1,6 @@
 'use server';
 
-import { handOffLink, type Platform } from '@sentstamp/connectors';
+import { handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
 import { localToUtc } from '@sentstamp/engine';
 import { redirect } from 'next/navigation';
 import { requireWorkspaceAction } from '@/lib/auth';
@@ -82,11 +82,12 @@ export async function postItYourself(workspaceId: string, postId: string, target
     .select('overrides, social_accounts(platform, handle), posts!inner(base_caption, post_media(position, media_assets(r2_key, mime)))')
     .eq('id', targetId).maybeSingle();
   const t = data as unknown as {
-    overrides: { caption?: string } | null; social_accounts: { platform: Platform; handle: string | null } | null;
+    overrides: { caption?: string; parts?: unknown } | null; social_accounts: { platform: Platform; handle: string | null } | null;
     posts: { base_caption: string; post_media: { position: number; media_assets: { r2_key: string; mime: string } | null }[] };
   } | null;
   if (!t?.social_accounts) return gone;
-  const text = t.overrides?.caption ?? t.posts.base_caption;
+  // A thread opens with its first part; the page copies the rest one by one.
+  const text = threadParts(t.overrides)?.[0] ?? t.overrides?.caption ?? t.posts.base_caption;
   const media = [...(t.posts.post_media ?? [])].sort((a, b) => a.position - b.position).flatMap((m) => (m.media_assets ? [m.media_assets] : []));
   const keys = media.map((m) => m.r2_key);
   const name = (k: string) => `${isVideoMime(media.find((m) => m.r2_key === k)!.mime) ? 'video' : 'photo'}-${keys.indexOf(k) + 1}.${k.split('.').pop()}`;
