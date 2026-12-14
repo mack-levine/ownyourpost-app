@@ -31,3 +31,17 @@ export async function saveMetaApp(provider: MetaProvider, form: FormData) {
     : await adminClient().rpc('set_platform_app', { p_actor: user.id, p_provider: provider, p_app_id: appId, p_ciphertext: ciphertext });
   back(error ? 'failed' : 'saved');
 }
+
+// Saves Own Your Post's Google OAuth client ID and secret for YouTube uploads. Operators only, like the Meta apps.
+export async function saveYouTubeApp(form: FormData) {
+  const { user } = await requireUser();
+  if (!(await isOperator(user.id))) notFound();
+  const back = (notice: string): never => redirect(`/setup?notice=${notice}&p=youtube#youtube`);
+  const clientId = String(form.get('app_id') ?? '').trim();
+  const secret = String(form.get('app_secret') ?? '').trim();
+  if (!/^[0-9]{5,30}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com$/.test(clientId)) back('bad_client_id');
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(secret)) back('bad_secret');
+  if (!hasTokenKey()) back('not_ready');
+  const { error } = await adminClient().rpc('set_youtube_app', { p_actor: user.id, p_client_id: clientId, p_ciphertext: sealAppSecret('youtube', secret) });
+  back(error ? 'failed' : 'saved');
+}

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireWorkspaceAction } from '@/lib/auth';
 import { can } from '@/lib/permissions';
-import { isOperator, metaReady as readMetaReady } from '@/lib/platform-apps';
+import { isOperator, metaReady as readMetaReady, platformAppId } from '@/lib/platform-apps';
 import { PLATFORM_LABELS } from '@/lib/platforms';
 import { Icon } from '@/app/ui/icons';
 import { Pf, handleText } from '@/app/ui/platform';
@@ -12,7 +12,7 @@ import { PlatformGrid } from '@/app/ui/platform-grid';
 import { accountNotice } from '@/lib/account-notices';
 import { LINK_FAILED, META_PLATFORMS, PASTE_PLATFORMS } from '@/lib/link-accounts';
 import { PASTE_WORDS, PasteFields, PasteSteps } from '@/app/ui/paste-fields';
-import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectTikTok, postByHand, removeAccount } from './actions';
+import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectTikTok, connectYouTube, postByHand, removeAccount } from './actions';
 
 export const metadata: Metadata = { title: 'Accounts' };
 
@@ -49,6 +49,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
   const connectable = can(role, 'account.connect');
   const [metaReady, operator] = connectable ? await Promise.all([readMetaReady(), isOperator(userId)]) : [new Set<string>(), false];
   const tiktokReady = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
+  const youtubeReady = connectable && accounts?.some((a) => a.platform === 'youtube') ? !!(await platformAppId('youtube')) : false;
   const confirming = removable && typeof remove === 'string' ? accounts?.find((a) => a.id === remove) : undefined;
   const cancelledCount = typeof cancelled === 'string' ? Number(cancelled) : 0;
 
@@ -185,6 +186,28 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
                         </>
                       ) : (
                         <p className="muted">TikTok posting has not been set up on this site yet. Slideshows can still be downloaded and posted by hand.</p>
+                      )}
+                    </details>
+                  )}
+                  {a.platform === 'youtube' && connectable && (a.publish_mode === 'assisted' || a.status !== 'active') && (
+                    <details>
+                      <summary>{a.publish_mode === 'assisted' ? 'Turn on automatic posting' : 'Connect again'}</summary>
+                      {youtubeReady ? (
+                        <>
+                          <p className="muted">
+                            Google will ask you to sign in and let Own Your Post upload videos and see your channel. Pick the account that owns
+                            @{a.handle}. Own Your Post never sees your password, and you can remove it in your Google Account under Security at
+                            any time. One video goes out per post, and only after a person approves that upload and picks who can see it.
+                          </p>
+                          <form action={connectYouTube.bind(null, workspaceId, a.id)}>
+                            <div className="row"><button type="submit">Connect with YouTube</button></div>
+                          </form>
+                        </>
+                      ) : (
+                        <p className="muted">
+                          Own Your Post&apos;s connection to YouTube has not been set up on this site yet.{' '}
+                          {operator ? <Link href="/setup#youtube">Set it up</Link> : 'Ask the person who runs this site.'}
+                        </p>
                       )}
                     </details>
                   )}

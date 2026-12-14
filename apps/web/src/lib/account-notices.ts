@@ -70,7 +70,16 @@ export const ACCOUNT_NOTICES: Record<string, AccountNotice> = {
   slack_bad_channel: { kind: 'bad', text: 'That is not a Slack channel ID. Nothing changed. It is at the bottom of the channel’s details and looks like C0123456789.' },
   slack_down: { kind: 'bad', text: 'We could not reach Slack. Nothing changed. Try again in a minute.' },
   wrong_tiktok_account: { kind: 'bad', text: 'You approved with a different TikTok account than this one. Nothing changed. Switch accounts in TikTok, then try again.' },
-  tiktok_use_main_address: { kind: 'bad', text: 'You were on an old address for this site. You are on the right one now. Press Connect with TikTok again.' },
+  youtube_not_set_up: { kind: 'bad', text: 'YouTube posting has not been set up on this site yet. Nothing changed.' },
+  youtube_cancelled: { kind: 'bad', text: 'You cancelled on Google, so nothing changed.' },
+  youtube_refused: { kind: 'bad', text: 'Google did not finish the sign-in. Nothing changed. Try again in a minute.' },
+  youtube_down: { kind: 'bad', text: 'We could not reach Google. Nothing changed. Try again in a minute.' },
+  youtube_scopes: { kind: 'bad', text: 'Own Your Post needs both boxes Google shows: uploading videos and seeing your channel. Nothing changed. Press Connect with YouTube again and leave both ticked.' },
+  youtube_no_channel: { kind: 'bad', text: 'That Google account has no YouTube channel. Nothing changed. Sign in with the account that owns the channel.' },
+  wrong_youtube_account: { kind: 'bad', text: 'You approved with a different YouTube channel than this one. Nothing changed. Its handle here must be the channel\'s @handle. Pick the right Google account or channel, then try again.' },
+  youtube_has_posts: { kind: 'bad', text: 'This account has posts on their way that were set up for posting by hand. Post or cancel those first, then connect.' },
+  youtube_use_main_address: { kind: 'bad', text: 'You were on an old address for this site. You are on the right one now. Press Connect with YouTube again.' },
+  tiktok_use_main_address:{ kind: 'bad', text: 'You were on an old address for this site. You are on the right one now. Press Connect with TikTok again.' },
 };
 
 /**

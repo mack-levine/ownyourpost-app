@@ -1,6 +1,6 @@
 import type { MediaSpec, PlatformCapabilities } from '../types';
 
-// Source: docs/platforms/youtube.md (checked 2026-10-29)
+// Source: docs/platforms/youtube.md (checked 2026-10-29, re-read 2026-12-14)
 
 const video: MediaSpec = {
   kind: 'video',
@@ -19,12 +19,13 @@ const short: MediaSpec = {
   maxDurationMs: 180_000,
 };
 
-const title = { max: 100, required: true };
+// Own Your Post sends the caption's first line as the title, cut to 100, so a separate title is optional.
+const title = { max: 100, required: false };
 const description = { max: 5000, unit: 'bytes_utf8' } as const;
 
 export const youtube: PlatformCapabilities = {
   platform: 'youtube',
-  checkedAt: '2026-10-29',
+  checkedAt: '2026-12-14',
   docUrl: 'https://developers.google.com/youtube/v3/docs/videos/insert',
   postTypes: [
     { type: 'video', media: { min: 1, max: 1, specs: [video] }, caption: description, title, coverFrame: true, link: 'in_caption', publishFlow: 'chunked_upload' },
@@ -39,6 +40,8 @@ export const youtube: PlatformCapabilities = {
     // Per-channel uploadLimitExceeded cap exists but its size is not published.
   ],
   requiresHumanConsentPerPost: true,
+  // Chosen by the person who approves each upload. Left out, YouTube would make the video public.
+  requiredChoices: ['privacyStatus', 'madeForKids'],
   disclosureField: 'status.containsSyntheticMedia',
   reviewGate: {
     name: 'YouTube API compliance audit and Google OAuth verification',

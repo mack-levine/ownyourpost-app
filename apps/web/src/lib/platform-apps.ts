@@ -7,7 +7,7 @@ import { open, seal, tokenKey } from '@/lib/token-box';
 // Threads, Instagram and Facebook each have their own ID and secret, even inside one Meta app. The secret is
 // encrypted with the same key as account tokens.
 export type MetaProvider = 'threads' | 'instagram' | 'facebook';
-export type Provider = MetaProvider | 'tiktok' | 'mastodon';
+export type Provider = MetaProvider | 'tiktok' | 'mastodon' | 'youtube';
 
 /** Each Meta sign-in: the platform its accounts are on, and its name. */
 export const META_PROVIDERS: Record<MetaProvider, { platform: 'threads' | 'instagram' | 'facebook_page'; label: string }> = {

@@ -123,10 +123,24 @@ export async function retryTarget(workspaceId: string, postId: string, targetId:
 // `version` is the version of the post the page showed; decide_post refuses if it has been edited since.
 async function decide(workspaceId: string, postId: string, version: number, approve: boolean, comment: string | null, form?: FormData) {
   const { userId } = await requireWorkspaceAction(workspaceId, 'post.approve');
-  const { error } = await adminClient().rpc('decide_post', {
-    p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_version: version, p_approve: approve, p_comment: comment,
-  });
+  // A YouTube upload is approved with its choices (approve_youtube_post, migration 0050): that approval is the
+  // person's consent YouTube asks for. Without them decide_post refuses, and the post page asks.
+  const youtube = approve && form?.get('yt') === '1';
+  const kids = String(form?.get('yt_kids') ?? '');
+  const synthetic = form?.get('yt_synthetic_shown') === '1' ? form.get('yt_synthetic') === 'on' : null;
+  const { error } = youtube
+    ? await adminClient().rpc('approve_youtube_post', {
+      p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_version: version,
+      p_privacy: String(form?.get('yt_privacy') ?? '') || null, p_made_for_kids: kids === 'yes' ? true : kids === 'no' ? false : null, p_synthetic: synthetic,
+    })
+    : await adminClient().rpc('decide_post', {
+      p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_version: version, p_approve: approve, p_comment: comment,
+    });
+  // Approved from elsewhere (the to-do list): the post page asks the YouTube choices.
+  if (error && /youtube_choices_needed/.test(error.message)) done(workspaceId, postId, 'youtube_choices');
   const notice = !error ? (approve ? 'approved' : 'sent_back')
+    : /youtube_privacy|youtube_kids/.test(error.message) ? 'youtube_choices'
+    : /synthetic_owner_only/.test(error.message) ? 'owner_only'
     : /time_in_past/.test(error.message) ? 'time_passed'
     : /owner_only/.test(error.message) ? 'owner_only'
     : /post_changed/.test(error.message) ? 'changed'

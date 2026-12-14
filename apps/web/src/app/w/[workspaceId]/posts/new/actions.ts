@@ -49,7 +49,9 @@ function readWhen(form: FormData, tz: string, errors: string[], keep: string | n
 }
 
 /** Where Own Your Post publishes a video by itself: as a Reel on Instagram and Facebook, as a plain video elsewhere. */
-const AUTO_VIDEO = new Set(['instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack']);
+const AUTO_VIDEO = new Set(['instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube']);
+// Asked when a person approves the upload (YouTube, migration 0050), so not of the composer.
+const ASKED_AT_APPROVAL = new Set(['consent.missing', 'choice.missing']);
 const AUTO_REEL = new Set(['instagram', 'facebook_page']);
 
 // The same platform limits pre-flight checks later, so problems show up now rather than at post time.
@@ -80,7 +82,7 @@ function checkAccounts(accounts: Account[], captionFor: (accountId: string) => s
       const problems = validateTarget(caps, {
         targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: {}, media: media.slice(0, 1), disclosure: {},
         scheduledAt: scheduledAt ?? new Date().toISOString(),
-      }).filter((r) => r.severity === 'error' && (auto || r.code.startsWith('caption.')));
+      }).filter((r) => r.severity === 'error' && (auto || r.code.startsWith('caption.')) && !ASKED_AT_APPROVAL.has(r.code));
       for (const p of problems) errors.push(`${name}: ${p.message}`);
     }
     return postTypes;

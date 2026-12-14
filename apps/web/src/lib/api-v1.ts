@@ -201,7 +201,7 @@ export function planTargets(accounts: AccountRow[], media: MediaRow[], captionFo
     const auto = a.postedBy === 'sentstamp';
     let postType: PostType | null;
     if (video) {
-      postType = auto ? (a.platform === 'instagram' || a.platform === 'facebook_page' ? 'reel_short' : null) : videoPostType(caps, (media[0]?.height ?? 0) > (media[0]?.width ?? 0));
+      postType = auto ? (a.platform === 'instagram' || a.platform === 'facebook_page' ? 'reel_short' : a.platform === 'youtube' ? 'video' : null) : videoPostType(caps, (media[0]?.height ?? 0) > (media[0]?.width ?? 0));
     } else {
       postType = photoPostType(caps, media.length);
     }
@@ -213,7 +213,8 @@ export function planTargets(accounts: AccountRow[], media: MediaRow[], captionFo
     const found = validateTarget(caps, {
       targetId: 'new', accountId: a.id, postType, caption: captionFor(a.id), overrides: {}, media: video ? renditions.slice(0, 1) : renditions, disclosure: {},
       scheduledAt: scheduledAt ?? new Date().toISOString(),
-    }).filter((r) => r.severity === 'error' && (!video || auto || r.code.startsWith('caption.')));
+    // YouTube's consent and choices are a person's, made when approving the held post (migration 0050).
+    }).filter((r) => r.severity === 'error' && (!video || auto || r.code.startsWith('caption.')) && r.code !== 'consent.missing' && r.code !== 'choice.missing');
     for (const p of found) problems.push(`${name}: ${p.message}`);
   }
   return { postTypes, problems };

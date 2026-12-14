@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { requireUser } from '@/lib/auth';
 import { appOrigin, callbackUrl, isOperator, META_PROVIDERS, platformAppId, type MetaProvider } from '@/lib/platform-apps';
-import { saveMetaApp } from './actions';
+import { saveMetaApp, saveYouTubeApp } from './actions';
 
 export const metadata: Metadata = { title: 'Meta setup' };
 export const dynamic = 'force-dynamic';
@@ -30,7 +30,10 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
   const { user } = await requireUser();
   if (!(await isOperator(user.id))) notFound();
   const { notice, p } = await searchParams;
-  const [origin, threads, instagram, facebook] = await Promise.all([appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook')]);
+  const [origin, threads, instagram, facebook, youtube] = await Promise.all([appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook'), platformAppId('youtube')]);
+  const yn = p === 'youtube' ? (notice === 'bad_client_id'
+    ? { kind: 'bad' as const, text: 'That does not look like a Google client ID. It ends in .apps.googleusercontent.com. Copy it again.' }
+    : noticeFor(notice, 'YouTube')) : undefined;
   const removed = (provider: MetaProvider) => `${origin}/api/connect/${provider}/removed`;
   const shown = typeof p === 'string' && p in META_PROVIDERS ? (p as MetaProvider) : null;
 
@@ -144,6 +147,45 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
           <li>Back in the dashboard, under <strong>App settings</strong>, <strong>Basic</strong>, copy the <strong>Threads app ID</strong> and the <strong>Threads app secret</strong> (not the plain App ID and secret above them) and paste them here.</li>
         </>,
         'The secret is encrypted before it is saved and is never shown again. Until Meta reviews the app, it can post only for the Threads accounts you add as testers, which is all your own accounts need.')}
+      <section className="card" id="youtube">
+        <h2>{youtube ? 'YouTube is set up' : 'Set up YouTube, once'}</h2>
+        {yn && <p className={`notice ${yn.kind}`} role="status">{yn.text}</p>}
+        <p className="muted">
+          {youtube ? `Using Google client ${youtube}. To change it, paste a new client ID and secret below.`
+            : 'Google gives Own Your Post a client ID and a secret. You make them in the Google Cloud console and paste them here. It is free.'}
+        </p>
+        <ol className="plain">
+          <li>In the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud console</a>, make a project for this site.</li>
+          <li>Under <strong>APIs and services</strong>, <strong>Library</strong>, turn on the <strong>YouTube Data API v3</strong>.</li>
+          <li>
+            Under <strong>Google Auth Platform</strong> (the OAuth consent screen), choose <strong>External</strong>, fill in the app name, support
+            email, the privacy policy ({origin}/privacy) and the terms ({origin}/terms), and add the scopes <code>youtube.upload</code> and{' '}
+            <code>youtube.readonly</code>. While it is in <strong>Testing</strong>, add each Google account that owns a channel as a test user;
+            Google ends those sign-ins after 7 days, so they need connecting again until the app is published and verified.
+          </li>
+          <li>
+            Under <strong>Clients</strong>, make an OAuth client of type <strong>Web application</strong> and add this authorized redirect URI:{' '}
+            <code>{callbackUrl(origin, 'youtube')}</code>
+          </li>
+          <li>Copy the <strong>Client ID</strong> and <strong>Client secret</strong> and paste them here.</li>
+        </ol>
+        <form action={saveYouTubeApp} className="stack">
+          <label>
+            Google client ID
+            <input name="app_id" required autoComplete="off" autoCapitalize="none" spellCheck={false} />
+          </label>
+          <label>
+            Google client secret
+            <input name="app_secret" type="password" required minLength={16} maxLength={128} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+          </label>
+          <div className="row"><button type="submit">Save YouTube</button></div>
+        </form>
+        <p className="muted">
+          The secret is encrypted before it is saved and is never shown again. Every YouTube upload waits for a person to approve it in Own
+          Your Post. Google allows 100 uploads a day for the whole site until it passes YouTube&apos;s quota audit, and asks for its app
+          verification before people outside the test list can connect.
+        </p>
+      </section>
     </main>
   );
 }

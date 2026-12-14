@@ -182,6 +182,12 @@ describe('post types', () => {
     expect(plan('x', [photo]).postTypes.get('x')).toBe('feed_image');
     expect(plan('instagram', []).problems).toEqual(['instagram h: needs a photo or a video.']);
   });
+
+  it('lets an automatic YouTube video through; its choices wait for a person’s approval', () => {
+    const clip = { id: 'v1', mime: 'video/mp4', width: 1920, height: 1080, bytes: 5_000_000, durationMs: 30_000 };
+    const r = planTargets([{ id: 'yt', platform: 'youtube', handle: 'h', postedBy: 'sentstamp' }], [clip], () => 'Kiln day', null);
+    expect(r).toEqual({ postTypes: new Map([['yt', 'video']]), problems: [] });
+  });
 });
 
 describe('media', () => {

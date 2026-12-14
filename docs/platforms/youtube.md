@@ -1,4 +1,4 @@
-Checked: 2026-10-29
+Checked: 2026-12-14 (first read 2026-10-29; the re-read for the upload connector is at the end)
 
 Doc URLs read (cited below as [n]):
 1. https://developers.google.com/youtube/v3/docs/videos/insert
@@ -88,3 +88,35 @@ API version current today: YouTube Data API v3 [1]; latest revision entry 2026-1
 - Unverified uploads locked private: current reference says they are not restricted [1][2]; change date unrecorded [4]; verify with a live test before relying on it.
 - Shorts cap: 3 minutes, square or vertical [12]; no API flag to mark a Short [1].
 - Not in brief: 7-day refresh token expiry in OAuth Testing mode [8]; 15-minute limit for unverified channels [13]; 7/30-day deletion duties [9]; new `brandPartner` part (2026-07-07) [4].
+
+## Re-read 2026-12-14, for the upload connector
+
+Pages read today (cited as [R1]-[R7]):
+- R1. https://developers.google.com/youtube/v3/docs/videos/insert
+- R2. https://developers.google.com/youtube/v3/docs/videos
+- R3. https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol
+- R4. https://developers.google.com/youtube/v3/guides/auth/server-side-web-apps and https://developers.google.com/identity/protocols/oauth2/web-server
+- R5. https://developers.google.com/youtube/v3/docs/channels/list
+- R6. https://developers.google.com/youtube/v3/determine_quota_cost
+- R7. https://developers.google.com/youtube/terms/developer-policies
+
+What the connector relies on:
+- `videos.insert` takes `youtube.upload` (also `youtube`, `youtubepartner`, `youtube.force-ssl`). 1 unit from its own upload bucket, default 100 a day and 100 a minute per project [R1][R6]. Endpoint `https://www.googleapis.com/upload/youtube/v3/videos`, up to 256 GiB, `video/*` or `application/octet-stream` [R1].
+- `status.privacyStatus` is `public`, `unlisted` or `private`; left out on insert, the video is public [R1][R2]. Own Your Post never leaves it out: the approving person picks one, none preselected.
+- `status.selfDeclaredMadeForKids` is settable on insert [R2]; the page does not say it is required or what happens when it is missing. Own Your Post always sends the person's answer.
+- `status.containsSyntheticMedia` discloses realistic altered or synthetic content; echoed in write responses, not returned by `videos.list` [R2]. Sent as false unless the owner ticks it for that post.
+- `status.publishAt` needs `privacyStatus: private` and a never-published video [R2]. Not used: Own Your Post uploads at the post's time.
+- Unverified API projects: "not restricted to private viewing mode" [R2]. Still to confirm with a real upload.
+- Title max 100 characters, description max 5,000 characters, neither may contain `<` or `>` [R2]. The October notes said 5,000 bytes for the description; the page now says characters. The connector keeps the stricter byte count.
+- `status.uploadStatus`: uploaded, processed, failed, rejected, deleted; `processingDetails.processingStatus`: processing, succeeded, failed, terminated; failure and rejection reasons listed [R2].
+- Resumable upload: POST `?uploadType=resumable&part=...` with JSON metadata, `X-Upload-Content-Length` and `X-Upload-Content-Type`; 200 with the session URI in `Location`; PUT the bytes with matching `Content-Length` and `Content-Type`; 201 with the video. After a lost answer or a 500/502/503/504, an empty PUT with `Content-Range: bytes */SIZE` returns the finished video or 308 with the bytes received. An expired session answers 404 [R3].
+- `notifySubscribers` defaults to true [R1]; left at the default.
+- OAuth web server flow: `https://accounts.google.com/o/oauth2/v2/auth` with `access_type=offline` for a refresh token, `prompt=consent`, `include_granted_scopes=true`; code exchanged at `https://oauth2.googleapis.com/token`; granular consent is on by default, so the granted `scope` list must be checked; revoke at `https://oauth2.googleapis.com/revoke` [R4]. A refresh answer carries a new access token; the sample shows no new refresh token [R4].
+- `channels.list` with `mine=true` takes `youtube.readonly` (or `youtube`, `youtubepartner`, `youtube.force-ssl`, `youtubepartner-channel-audit`), not `youtube.upload` [R5]. `videos.list` and `playlistItems.list` cost 1 unit each from the 10,000-unit pool; quotas reset at midnight Pacific [R6].
+- Policy: the user "must expressly consent" to actions before they run (III.E.3.d); no automated uploads "without the user's prior specific and express consent" (III.I.2); users keep "final control" over what is published (III.C.3); delete data within 7 days of a revocation through the app and 30 days through Google's page (III.D.2.c); refresh or delete stored data every 30 days (III.E.4.c); privacy policy must link Google's Privacy Policy and explain revoking at Google's security settings page (III.A.2) [R7].
+
+Differences from earlier notes and the brief:
+- Scopes: the connector asks for `youtube.upload` and `youtube.readonly`, not upload alone, because only the second lets Own Your Post check which channel signed in and read an upload's processing state.
+- Description limit is now stated in characters [R2] (was read as bytes).
+- Consent: every automatic YouTube post waits for a person's approval in Own Your Post, whoever wrote it (owner, staff, API key, agent). That approval, with the privacy and made-for-kids choices, is the per-upload consent. Any later change to the words, video or time takes it back.
+- Not yet checked live: whether a project still in Testing can upload public videos, whether unverified-app uploads stay public, the exact per-channel `uploadLimitExceeded` size, and whether the uploads playlist lists private videos to their owner (used to look for an upload whose answer was lost).

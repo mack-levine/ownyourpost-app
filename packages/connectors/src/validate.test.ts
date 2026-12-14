@@ -111,12 +111,14 @@ describe('validateTarget: post types, titles and media', () => {
     expect(errors(validateTarget(CAPABILITIES.instagram, target({ media: [] })))).toEqual(['media.too_few']);
   });
 
-  it('requires a YouTube title (and per-post consent)', () => {
+  it('needs per-post consent and the YouTube choices; the title may come from the caption', () => {
     const base = { postType: 'video' as const, media: [vid({ width: 1920, height: 1080 })] };
-    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { consentGiven: true } })))).toEqual(['title.missing']);
-    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { title: 'How Pine Hill packs a box' } })))).toEqual(['consent.missing']);
-    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { title: 'How Pine Hill packs a box', consentGiven: true } })))).toEqual([]);
-    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { title: 'x'.repeat(101), consentGiven: true } })))).toEqual(['title.too_long']);
+    const chosen = { consentGiven: true, privacyStatus: 'unlisted', madeForKids: false };
+    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: chosen })))).toEqual([]);
+    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { privacyStatus: 'public', madeForKids: false } })))).toEqual(['consent.missing']);
+    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { consentGiven: true } })))).toEqual(['choice.missing', 'choice.missing']);
+    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { ...chosen, title: 'How Pine Hill packs a box' } })))).toEqual([]);
+    expect(errors(validateTarget(CAPABILITIES.youtube, target({ ...base, overrides: { ...chosen, title: 'x'.repeat(101) } })))).toEqual(['title.too_long']);
   });
 
   it('checks format, shape, size and duration against the spec', () => {
