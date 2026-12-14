@@ -1,7 +1,7 @@
 // The read-only schedule feed (migration 0016, docs/feed.md): turns feed_schedule's rows into what an
 // outside helper reads, as JSON or as plain lines. Pure, so the wording and the window rules are testable.
 import { PLATFORM_LABELS, type Platform } from '@sentstamp/connectors';
-import { labelFor } from './status';
+import { targetLabel } from './status';
 
 /** One row as feed_schedule returns it. */
 export interface FeedRow {
@@ -20,6 +20,8 @@ export interface FeedRow {
   last_error_message: string | null;
   /** Set when the post was scheduled inside the platform's own app (migration 0025). */
   scheduled_in_app?: string | null;
+  /** Set when the owner chose to post it themselves (migration 0053). */
+  by_hand_at?: string | null;
 }
 
 export interface FeedPost {
@@ -75,8 +77,8 @@ export function toFeedPost(r: FeedRow): FeedPost {
     business: r.business,
     platform,
     account: r.handle ? (r.platform === 'bluesky' ? r.handle : `@${r.handle}`) : '(no handle)',
-    postedBy: r.status === 'scheduled_in_app' ? `from ${r.scheduled_in_app ?? 'its own app'}` : r.publish_mode === 'auto' ? 'SentStamp' : 'by hand',
-    status: r.status === 'scheduled_in_app' ? `Scheduled in ${r.scheduled_in_app ?? 'its own app'}` : labelFor(r.status).text,
+    postedBy: r.status === 'scheduled_in_app' ? `from ${r.scheduled_in_app ?? 'its own app'}` : r.publish_mode === 'auto' && !r.by_hand_at ? 'SentStamp' : 'by hand',
+    status: r.status === 'scheduled_in_app' ? `Scheduled in ${r.scheduled_in_app ?? 'its own app'}` : targetLabel(r).text,
     scheduledAt: r.scheduled_at,
     when: whenText(r.scheduled_at, r.scheduled_tz),
     postedAt: r.published_at,

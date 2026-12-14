@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { feedText, feedWindow, toFeedPost, type FeedRow } from './feed';
+import { targetLabel } from './status';
 
 const NOW = new Date('2026-11-12T15:00:00Z');
 const DAY = 86_400_000;
@@ -32,6 +33,15 @@ describe('toFeedPost', () => {
     });
     expect(toFeedPost(row({ platform: 'bluesky', handle: 'pinehillpottery.bsky.social', publish_mode: 'auto', status: 'awaiting_owner' })))
       .toMatchObject({ platform: 'Bluesky', account: 'pinehillpottery.bsky.social', postedBy: 'SentStamp', status: 'Your turn to post' });
+  });
+
+  it('says "You post it" for a scheduled post the owner chose to post themselves, time kept', () => {
+    const handed = row({ platform: 'bluesky', publish_mode: 'auto', by_hand_at: '2026-11-12T14:00:00Z' });
+    expect(toFeedPost(handed)).toMatchObject({ postedBy: 'by hand', status: 'You post it', when: 'Thu, Nov 12, 12:00 PM EST' });
+    expect(toFeedPost({ ...handed, status: 'awaiting_owner' }).status).toBe('Your turn to post');
+    expect(targetLabel({ status: 'scheduled', by_hand_at: '2026-11-12T14:00:00Z' })).toEqual({ text: 'You post it', tone: 'blue' });
+    expect(targetLabel({ status: 'scheduled', by_hand_at: null }).text).toBe('Scheduled');
+    expect(targetLabel({ status: 'published', by_hand_at: '2026-11-12T14:00:00Z' }).text).toBe('Posted');
   });
 
   it('says when a post has no time, and shows a problem only on a post that did not go out', () => {

@@ -71,7 +71,7 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
   const shown = view === 'month' ? monthDays(day) : view === 'week' ? weekDays(day) : [];
   const since = shown.length ? new Date(new Date(`${shown[0]}T00:00:00Z`).getTime() - 2 * DAY) : new Date(now.getTime() - PAST_DAYS * DAY);
   const until = shown.length ? new Date(new Date(`${shown.at(-1)}T00:00:00Z`).getTime() + 3 * DAY) : new Date(now.getTime() + AHEAD_DAYS * DAY);
-  const select = 'id, base_caption, status, scheduled_at, campaign, deleted_at, post_targets(id, status, scheduled_in_app, overrides, social_accounts(platform, handle)), post_media(position, media_assets(r2_key, mime))';
+  const select = 'id, base_caption, status, scheduled_at, campaign, deleted_at, post_targets(id, status, scheduled_in_app, by_hand_at, overrides, social_accounts(platform, handle)), post_media(position, media_assets(r2_key, mime))';
 
   const [{ data: dated, error }, { data: undated, error: undatedError }, { data: gone }, { data: accounts }, { data: labelRows }, { businesses }] = await Promise.all([
     supabase.from('posts').select(select).eq('workspace_id', workspaceId).is('deleted_at', null)

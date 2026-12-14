@@ -89,7 +89,7 @@ interface Series {
   frequency: RepeatRule['frequency']; every: number; until_date: string | null; max_count: number | null;
   hold: boolean; stopped_at: string | null; paused_at: string | null; paused_reason: string | null;
 }
-interface LaterPost { id: string; scheduled_at: string | null; series_index: number; post_targets: { status: string; scheduled_in_app: string | null }[] }
+interface LaterPost { id: string; scheduled_at: string | null; series_index: number; post_targets: { status: string; scheduled_in_app: string | null; by_hand_at: string | null }[] }
 
 interface Target {
   id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string } | null; permalink: string | null; confirmation: string | null;
@@ -135,7 +135,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   const [{ data: series }, { data: later }, { data: fromFeed }, { data: slideshow }, { count: before }] = await Promise.all([
     post.series_id ? supabase.from('post_series').select('frequency, every, until_date, max_count, hold, stopped_at, paused_at, paused_reason').eq('id', post.series_id).maybeSingle()
       : Promise.resolve({ data: null }),
-    post.series_id ? supabase.from('posts').select('id, scheduled_at, series_index, post_targets(status, scheduled_in_app)').eq('series_id', post.series_id).is('deleted_at', null)
+    post.series_id ? supabase.from('posts').select('id, scheduled_at, series_index, post_targets(status, scheduled_in_app, by_hand_at)').eq('series_id', post.series_id).is('deleted_at', null)
       .gt('series_index', post.series_index ?? 0).order('series_index').limit(4)
       : Promise.resolve({ data: [] }),
     supabase.from('rss_items').select('title, link, rss_feeds(title, url)').eq('post_id', postId).maybeSingle(),

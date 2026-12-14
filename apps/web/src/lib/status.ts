@@ -21,9 +21,14 @@ export const labelFor = (status: string) => TARGET_LABELS[status] ?? { text: sta
 /** An account handed to the platform's own scheduler: cancelled here (no reminder) but still planned. */
 export const isInApp = (t: { status: string; scheduled_in_app?: string | null }) => t.status === 'cancelled' && !!t.scheduled_in_app;
 
-/** Like labelFor, but an account scheduled in the platform's own app says where it will post from. */
-export const targetLabel = (t: { status: string; scheduled_in_app?: string | null }): { text: string; tone: Tone | 'inapp' } =>
-  isInApp(t) ? { text: `Scheduled in ${t.scheduled_in_app}`, tone: 'inapp' } : labelFor(t.status);
+/**
+ * Like labelFor, but an account scheduled in the platform's own app says where it will post from, and a
+ * scheduled post the owner chose to post themselves (by_hand_at, migration 0053) says so.
+ */
+export const targetLabel = (t: { status: string; scheduled_in_app?: string | null; by_hand_at?: string | null }): { text: string; tone: Tone | 'inapp' } =>
+  isInApp(t) ? { text: `Scheduled in ${t.scheduled_in_app}`, tone: 'inapp' }
+  : t.status === 'scheduled' && t.by_hand_at ? { text: 'You post it', tone: 'blue' }
+  : labelFor(t.status);
 
 /** States the owner can still cancel from the post page. */
 export const CANCELLABLE = new Set(['draft', 'pending_approval', 'approved', 'scheduled', 'awaiting_owner', 'at_risk', 'failed']);

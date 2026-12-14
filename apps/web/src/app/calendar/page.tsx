@@ -19,7 +19,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface Post {
   id: string; workspace_id: string; base_caption: string; status: string; scheduled_at: string;
-  post_targets: { id: string; status: string; scheduled_in_app: string | null; social_accounts: { platform: string } | null }[];
+  post_targets: { id: string; status: string; scheduled_in_app: string | null; by_hand_at: string | null; social_accounts: { platform: string } | null }[];
   post_media?: { position: number; media_assets: { r2_key: string; mime: string } | null }[];
 }
 const one = (v: string | string[] | undefined) => (typeof v === 'string' ? v : '');
@@ -43,7 +43,7 @@ export default async function AllCalendarsPage({ searchParams }: PageProps<'/cal
   const until = new Date(new Date(`${shown.at(-1)}T00:00:00Z`).getTime() + 3 * DAY);
   // Row-level security limits this to the businesses this person belongs to.
   const { data, error } = await supabase.from('posts')
-    .select('id, workspace_id, base_caption, status, scheduled_at, post_targets(id, status, scheduled_in_app, social_accounts(platform)), post_media(position, media_assets(r2_key, mime))')
+    .select('id, workspace_id, base_caption, status, scheduled_at, post_targets(id, status, scheduled_in_app, by_hand_at, social_accounts(platform)), post_media(position, media_assets(r2_key, mime))')
     .in('workspace_id', [...shownIds]).is('deleted_at', null).gte('scheduled_at', since.toISOString()).lte('scheduled_at', until.toISOString())
     .order('scheduled_at', { ascending: true }).limit(LIMIT);
 

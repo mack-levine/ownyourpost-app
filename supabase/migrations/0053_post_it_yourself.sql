@@ -194,3 +194,16 @@ end $$;
 
 revoke all on function resume_auto_target(uuid, uuid, uuid, int) from public, anon, authenticated;
 grant execute on function resume_auto_target(uuid, uuid, uuid, int) to service_role;
+
+-- The read-only schedule feed says "You post it" for these too (apps/web/src/lib/feed.ts). A text
+-- replacement of the stored definition, as in 0025, so the rest of the function stays as written.
+do $do$
+declare
+  d text := pg_get_functiondef('public.feed_schedule(text,timestamptz,timestamptz)'::regprocedure);
+  s_a constant text := 't.scheduled_in_app,';
+begin
+  if (length(d) - length(replace(d, s_a, ''))) / length(s_a) <> 1 then
+    raise exception 'feed_schedule is not as migration 0025 left it';
+  end if;
+  execute replace(d, s_a, 't.scheduled_in_app, t.by_hand_at,');
+end $do$;
