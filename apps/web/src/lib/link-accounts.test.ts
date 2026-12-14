@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLATFORM_LABELS } from './platforms';
-import { LINK_FAILED, PLATFORM_ORDER, POSTS_ITSELF, handleExample, linkReturn, whatLinkingDoes } from './link-accounts';
+import { handOffLink } from '@sentstamp/connectors';
+import { LINK_FAILED, OPENS_FILLED_IN, PLATFORM_ORDER, POSTS_ITSELF, handleExample, linkReturn, whatLinkingDoes } from './link-accounts';
 
 const WS = 'b65d63bf-0133-490e-bb72-7d038e29645c';
 
@@ -14,8 +15,16 @@ describe('linking accounts', () => {
     expect([...POSTS_ITSELF].sort()).toEqual(['bluesky', 'discord', 'facebook_page', 'instagram', 'mastodon', 'pinterest', 'slack', 'telegram', 'threads', 'x', 'youtube']);
     expect(whatLinkingDoes('bluesky')).toMatch(/by itself/);
     expect(whatLinkingDoes('x')).toMatch(/by itself/);
+    expect(whatLinkingDoes('pinterest')).toMatch(/by itself/);
     for (const p of ['tiktok', 'linkedin', 'google_business']) {
-      expect(whatLinkingDoes(p)).toMatch(/^You post; we remind you/);
+      expect(whatLinkingDoes(p)).toMatch(/^You post; one tap copies the words/);
+    }
+  });
+
+  it('says "filled in" exactly where the hand-off link fills the words in', () => {
+    for (const p of PLATFORM_ORDER) {
+      expect([p, handOffLink(p, { text: 'Kiln day', handle: 'pinehill@mastodon.social', photoUrl: 'https://files.example/mug.jpg' }).filled])
+        .toEqual([p, OPENS_FILLED_IN.has(p)]);
     }
   });
 

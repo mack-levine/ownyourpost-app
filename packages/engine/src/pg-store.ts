@@ -41,6 +41,7 @@ export function rowToTarget(r: Row): EngineTarget {
     lastError: (r.last_error as EngineTarget['lastError']) ?? null,
     alertedAt: num(r.alerted_at), preflightAt: num(r.preflight_at), quotaMoves: Number(r.quota_moves),
     jobSeq: Number(r.job_seq), jobDueAt: num(r.job_due_at), jobRunId: (r.job_run_id as string | null) ?? null,
+    ...(r.by_hand ? { byHand: true } : {}),
   };
 }
 

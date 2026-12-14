@@ -120,7 +120,7 @@ export class PublishEngine {
       await this.holdForAccount(t, account);
       return 'at_risk';
     }
-    if (account.publishMode === 'assisted') return this.handToOwner(t, account);
+    if (account.publishMode === 'assisted' || t.byHand) return this.handToOwner(t, account);
     const conn = this.d.connector(account.platform);
     const take = await s.takeTokens(this.cfg.limits(conn.capabilities(), account.id));
     if (!take.ok) {
@@ -285,7 +285,7 @@ export class PublishEngine {
       }
       if (t.status !== 'scheduled' && t.status !== 'at_risk') return false;
       const account = await s.getAccount(t.accountId);
-      if (account?.publishMode !== 'assisted') return false;
+      if (account?.publishMode !== 'assisted' && !t.byHand) return false;
       if (t.status === 'at_risk') {
         await s.update(t.id, expect, 'scheduled', { lastError: null, alertedAt: null }, 'the owner posted it by hand', actor);
       } else {
@@ -314,7 +314,7 @@ export class PublishEngine {
     const account = await s.getAccount(t.accountId);
     if (!account) return [];
     // Assisted accounts have no connector or login: only the platform's published limits are checked.
-    const conn = account.publishMode === 'assisted' ? null : this.d.connector(account.platform);
+    const conn = account.publishMode === 'assisted' || t.byHand ? null : this.d.connector(account.platform);
     const now = await s.now();
     const expect: Expect = { status: t.status, generation: t.generation };
 
@@ -365,7 +365,8 @@ export class PublishEngine {
     if (!q || q.limit === null || !q.resetsAt) return;
     const resetsAt = Date.parse(q.resetsAt);
     const inFlight = (await s.listTargets({ accountId: account.id, statuses: ['publishing'] })).length;
-    const cands = await s.listTargets({ accountId: account.id, statuses: ['scheduled'], dueBefore: resetsAt });
+    // Posts the owner chose to post themselves use none of the platform's allowance.
+    const cands = (await s.listTargets({ accountId: account.id, statuses: ['scheduled'], dueBefore: resetsAt })).filter((c) => !c.byHand);
     if (!cands.some((c) => c.id === t.id)) return;
     const moves = planQuotaMoves(cands, q.limit - q.used - inFlight, resetsAt);
     for (const m of moves) {

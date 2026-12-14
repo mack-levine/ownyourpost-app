@@ -194,7 +194,7 @@ describe('validateTarget: messages', () => {
 
 describe('compose links for assisted posting', () => {
   it('fills the caption into the platform share link, encoded', () => {
-    expect(composeLink('x', 'Mail day & pen pals #zip')).toBe('https://x.com/intent/post?text=Mail%20day%20%26%20pen%20pals%20%23zip');
+    expect(composeLink('x', 'Mail day & pen pals #pottery')).toBe('https://x.com/intent/tweet?text=Mail%20day%20%26%20pen%20pals%20%23pottery');
     expect(composeLink('bluesky', 'hi')).toBe('https://bsky.app/intent/compose?text=hi');
     expect(composeLink('instagram', 'hi')).toBeNull();
   });

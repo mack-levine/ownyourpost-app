@@ -1,9 +1,11 @@
 'use server';
 
+import { handOffLink, type Platform } from '@sentstamp/connectors';
 import { localToUtc } from '@sentstamp/engine';
 import { redirect } from 'next/navigation';
 import { requireWorkspaceAction } from '@/lib/auth';
 import { inputsFor } from '@/lib/calendar';
+import { signedMediaUrls } from '@/lib/media-server';
 import { readRepeat, ruleJson } from '@/lib/repeat';
 import { webEngine } from '@/lib/engine';
 import { adminClient } from '@/lib/supabase/admin';
@@ -35,6 +37,81 @@ export async function markPosted(workspaceId: string, postId: string, targetId: 
   if (link && !/^https:\/\/\S+$/.test(link)) done(workspaceId, postId, 'bad_link', form);
   const ok = await webEngine().markPosted(targetId, link || null, { kind: 'user', id: userId });
   done(workspaceId, postId, ok ? 'marked' : 'not_marked', form);
+}
+
+export interface HandOffResult {
+  ok: boolean;
+  message?: string;
+  url?: string;
+  /** True when the link fills the words in. */
+  filled?: boolean;
+  /** The words as the hand-off accepted them, to copy. */
+  text?: string;
+  files?: { url: string; name: string }[];
+  /** Photos or videos that couldn't be fetched for saving just now. */
+  missing?: number;
+}
+
+const HAND_OFF_ERRORS: [RegExp, string][] = [
+  [/needs_approval/, 'This post needs approval first. Once it is approved you can post it yourself.'],
+  [/post_in_flight|post_changed/, 'Own Your Post is sending this one right now, so nothing was opened. Refresh in a minute to see the result.'],
+  [/already_posted/, 'This one has already gone out.'],
+  [/post_cancelled/, 'This one was cancelled for this account.'],
+  [/has_blanks/, 'The words still have a “[Fill in: …]” blank. Write it first (Edit), then post it.'],
+  [/scheduled_in_app/, 'This one is scheduled inside another app. Post or change it there.'],
+];
+
+/**
+ * "Post it yourself": makes this account's post the owner's turn (which stops any automatic send, see
+ * migration 0053), then returns where to open the platform, with fresh links to save the photos.
+ */
+export async function postItYourself(workspaceId: string, postId: string, targetId: string): Promise<HandOffResult> {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const gone: HandOffResult = { ok: false, message: 'That post is no longer here. Refresh the page.' };
+  if (!UUID.test(postId) || !UUID.test(targetId)) return gone;
+  const db = adminClient();
+  const { data: own } = await db.from('post_targets').select('id, posts!inner(workspace_id)')
+    .eq('id', targetId).eq('post_id', postId).eq('posts.workspace_id', workspaceId).maybeSingle();
+  if (!own) return gone;
+  const { error } = await db.rpc('hand_off_target', { p_actor: userId, p_workspace_id: workspaceId, p_target: targetId });
+  if (error) return { ok: false, message: HAND_OFF_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'That did not work. Nothing was opened. Refresh and try again.' };
+
+  // Read after the hand-off, so the words and photos are the ones it accepted, even if the post was edited
+  // after the page loaded.
+  const { data } = await db.from('post_targets')
+    .select('overrides, social_accounts(platform, handle), posts!inner(base_caption, post_media(position, media_assets(r2_key, mime)))')
+    .eq('id', targetId).maybeSingle();
+  const t = data as unknown as {
+    overrides: { caption?: string } | null; social_accounts: { platform: Platform; handle: string | null } | null;
+    posts: { base_caption: string; post_media: { position: number; media_assets: { r2_key: string; mime: string } | null }[] };
+  } | null;
+  if (!t?.social_accounts) return gone;
+  const text = t.overrides?.caption ?? t.posts.base_caption;
+  const media = [...(t.posts.post_media ?? [])].sort((a, b) => a.position - b.position).flatMap((m) => (m.media_assets ? [m.media_assets] : []));
+  const keys = media.map((m) => m.r2_key);
+  const name = (k: string) => `${isVideoMime(media.find((m) => m.r2_key === k)!.mime) ? 'video' : 'photo'}-${keys.indexOf(k) + 1}.${k.split('.').pop()}`;
+  const firstPhoto = media.find((m) => !isVideoMime(m.mime))?.r2_key;
+  const [saves, views] = await Promise.all([signedMediaUrls(keys, name), signedMediaUrls(firstPhoto ? [firstPhoto] : [])]);
+  const link = handOffLink(t.social_accounts.platform, {
+    text, handle: t.social_accounts.handle, photoUrl: firstPhoto ? views.get(firstPhoto) : null,
+  });
+  const files = keys.flatMap((k) => (saves.get(k) ? [{ url: saves.get(k)!, name: name(k) }] : []));
+  return { ok: true, url: link.url, filled: link.filled, text, files, missing: keys.length - files.length };
+}
+
+const isVideoMime = (mime: string) => mime.startsWith('video/');
+
+const RESUME_ERRORS: [RegExp, string][] = [
+  [/not_allowed/, 'owner_only_resume'], [/post_changed/, 'changed'], [/time_in_past/, 'resume_time_passed'],
+  [/already_posted/, 'resume_posted'],
+];
+
+// "Post automatically again": undoes "Post it yourself" for one account (migration 0053). Same right as
+// scheduling without approval; `generation` is the attempt number the page showed.
+export async function postAutomaticallyAgain(workspaceId: string, postId: string, targetId: string, generation: number, form?: FormData) {
+  const { userId } = await ownTarget(workspaceId, postId, targetId, form);
+  const { error } = await adminClient().rpc('resume_auto_target', { p_actor: userId, p_workspace_id: workspaceId, p_target: targetId, p_generation: generation });
+  done(workspaceId, postId, error ? RESUME_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'failed' : 'resumed', form);
 }
 
 // Takes the "scheduled in <app>" label off an account, for a post that was cancelled or changed in that app.

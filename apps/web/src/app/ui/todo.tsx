@@ -1,8 +1,8 @@
-import { composeLink, type Platform } from '@sentstamp/connectors';
 import Link from 'next/link';
 import { ConfirmSubmit } from '@/app/confirm-submit';
 import { approvePost, cancelTarget, markPosted, retryTarget } from '@/app/w/[workspaceId]/posts/[postId]/actions';
 import { CopyButton } from '@/app/w/[workspaceId]/posts/[postId]/copy-button';
+import { PostItYourself } from '@/app/w/[workspaceId]/posts/[postId]/post-it-yourself';
 import { formatInZone } from '@/lib/status';
 import { Icon } from './icons';
 import { Pf, handleText, platformLabel } from './platform';
@@ -29,7 +29,6 @@ const ago = (iso: string, now: number) => {
  */
 export function Todo({ item, back, showBusiness, now }: { item: TodoItem; back: string; showBusiness: boolean; now: number }) {
   const href = `/w/${item.workspaceId}/posts/${item.postId}`;
-  const open = composeLink(item.platform as Platform, item.caption);
   const tone = item.status === 'failed' ? 'red' : item.status === 'pending_approval' ? 'blue' : '';
   const what = item.status === 'awaiting_owner' ? 'Your turn to post' : item.status === 'failed' ? 'Didn’t go out'
     : item.status === 'at_risk' ? 'Needs a look' : 'Waiting for your approval';
@@ -49,13 +48,13 @@ export function Todo({ item, back, showBusiness, now }: { item: TodoItem; back: 
         )}
       </div>
       <Link href={href} className="caption clamp3" style={{ color: 'inherit', textDecoration: 'none' }}>{item.caption}</Link>
-      {item.photos > 0 && <span className="muted">{item.photos === 1 ? '1 photo' : `${item.photos} photos`} to add: <Link href={href}>open the post to save {item.photos === 1 ? 'it' : 'them'}</Link></span>}
+      {item.photos > 0 && <span className="muted">{item.photos === 1 ? '1 photo' : `${item.photos} photos`} to add{item.status === 'awaiting_owner' && item.mayPost ? `: Open ${platformLabel(item.platform)} saves ${item.photos === 1 ? 'it' : 'them'}` : <>: <Link href={href}>open the post to save {item.photos === 1 ? 'it' : 'them'}</Link></>}</span>}
       {item.error && <p className="notice warn small">{item.error} <strong>{item.errorAction}</strong></p>}
 
       {item.status === 'awaiting_owner' && item.mayPost && (
         <>
           <div className="row">
-            {open && <a className="button sm" href={open} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} /> Open {platformLabel(item.platform)}</a>}
+            <PostItYourself small workspaceId={item.workspaceId} postId={item.postId} targetId={item.targetId} caption={item.caption} platform={platformLabel(item.platform)} label={`Open ${platformLabel(item.platform)}`} />
             <CopyButton text={item.caption} small />
           </div>
           <form action={markPosted.bind(null, item.workspaceId, item.postId, item.targetId)} className="inline">

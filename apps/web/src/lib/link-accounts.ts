@@ -21,13 +21,13 @@ export const PASTE_PLATFORMS = new Set<string>(['telegram', 'discord', 'slack'])
 export const META_PLATFORMS = new Set<string>(['threads', 'instagram', 'facebook_page']);
 
 /** Platforms where one tap opens the app with the words already filled in. */
-export const OPENS_FILLED_IN = new Set<string>(['x', 'bluesky', 'threads']);
+export const OPENS_FILLED_IN = new Set<string>(['x', 'bluesky', 'threads', 'mastodon', 'telegram', 'pinterest']);
 
-/** What a tile says under the platform's name. */
+/** What a tile says under the platform's name. Everywhere else one tap copies the words and opens the app. */
 export function whatLinkingDoes(platform: string): string {
   if (POSTS_ITSELF.has(platform)) return 'Can post by itself';
   if (OPENS_FILLED_IN.has(platform)) return 'You post; one tap opens it filled in';
-  return 'You post; we remind you';
+  return 'You post; one tap copies the words and opens it';
 }
 
 /** The example shown in the handle box. */
