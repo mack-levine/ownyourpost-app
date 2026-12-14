@@ -168,6 +168,9 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   const cancellable = live.filter((t) => CANCELLABLE.has(t.status));
   const hasProof = targets.some((t) => t.status === 'published');
   const inFlight = targets.some((t) => IN_FLIGHT.includes(t.status));
+  // Shown in the header when delete_post would take it; otherwise the menu says why it stays.
+  const mayDelete = !hasProof && !inFlight;
+  const mayCancelSome = cancellable.length > 0 && (hasProof || inFlight || cancellable.length < live.length);
   const mayDecide = can(role, 'post.approve') && (role === 'owner' || !holds?.require_owner_approval_for_changes);
   const mayRetry = role === 'owner' || (role === 'admin' && !holds?.require_owner_approval_for_changes);
   const sentBack = post.status === 'draft' && decisions?.[0]?.decision === 'changes_requested' ? decisions[0] : null;
@@ -197,27 +200,27 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
           <div className="row">
             {editable && <Link className="button" href={`${base}/${postId}/edit`}><Icon name="edit" /> Edit</Link>}
             <Link className="button secondary" href={`${base}/new?from=${postId}`}><Icon name="duplicate" /> Use as a new post</Link>
-            {deleted
-              ? <form action={restorePost.bind(null, workspaceId, postId)}><button type="submit" className="secondary"><Icon name="undo" /> Restore</button></form>
-              : (
-                <details className="menu plain-summary">
-                  <summary className="button secondary icon" aria-label="More actions"><Icon name="more" /></summary>
-                  <div className="pop stack" style={{ padding: 12, minWidth: 280 }}>
-                    {cancellable.length > 0 && (hasProof || inFlight || cancellable.length < live.length) && (
-                      <form action={cancelPost.bind(null, workspaceId, postId)}>
-                        <ConfirmSubmit small label="Cancel what is still waiting" confirmLabel="Yes, cancel" keepLabel="Keep"
-                          question={`Cancel it for ${cancellable.length === 1 ? 'the 1 account' : `all ${cancellable.length} accounts`} still waiting?`} />
-                      </form>
-                    )}
-                    {!hasProof && !inFlight ? (
-                      <form action={deletePost.bind(null, workspaceId, postId)}>
-                        <ConfirmSubmit small danger label="Delete this post" confirmLabel="Yes, delete it" keepLabel="Keep"
-                          question="Delete it? Anything waiting is cancelled. You can restore it from Recently deleted." />
-                      </form>
-                    ) : <span className="muted">A post that went out can’t be deleted here: it is your record that it was posted.</span>}
-                  </div>
-                </details>
-              )}
+            {deleted && <form action={restorePost.bind(null, workspaceId, postId)}><button type="submit" className="secondary"><Icon name="undo" /> Restore</button></form>}
+            {!deleted && mayDelete && (
+              <form action={deletePost.bind(null, workspaceId, postId)}>
+                <ConfirmSubmit danger label={post.scheduled_at ? 'Delete post' : 'Delete draft'} confirmLabel="Yes, delete it" keepLabel="Keep"
+                  question="Delete it? Anything waiting is cancelled. You can restore it from Recently deleted." />
+              </form>
+            )}
+            {!deleted && (mayCancelSome || !mayDelete) && (
+              <details className="menu plain-summary">
+                <summary className="button secondary icon" aria-label="More actions"><Icon name="more" /></summary>
+                <div className="pop stack" style={{ padding: 12, minWidth: 280 }}>
+                  {mayCancelSome && (
+                    <form action={cancelPost.bind(null, workspaceId, postId)}>
+                      <ConfirmSubmit small label="Cancel what is still waiting" confirmLabel="Yes, cancel" keepLabel="Keep"
+                        question={`Cancel it for ${cancellable.length === 1 ? 'the 1 account' : `all ${cancellable.length} accounts`} still waiting?`} />
+                    </form>
+                  )}
+                  {!mayDelete && <span className="muted">A post that went out can’t be deleted here: it is your record that it was posted.</span>}
+                </div>
+              </details>
+            )}
           </div>
         )}
       </div>
