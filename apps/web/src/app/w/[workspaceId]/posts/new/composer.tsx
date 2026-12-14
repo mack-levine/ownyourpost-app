@@ -55,7 +55,8 @@ function readLink(mixedAssetId: string): MusicLink | null {
 }
 
 export interface ComposerInitial {
-  caption: string; picked: string[]; overrides: Record<string, string>; photos: LibraryPhoto[]; label: string;
+  /** The post's own accounts; left out when it starts with none of its own (then "On for new posts" applies). */
+  caption: string; picked?: string[]; overrides: Record<string, string>; photos: LibraryPhoto[]; label: string;
   pins?: Record<string, PinFields>;
   /** Saved threads, by account. */
   threads?: Record<string, string[]>;
@@ -105,7 +106,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   );
   const [state, action, pending] = useActionState<ComposeState, FormData>(save, { errors: [] });
   const [caption, setCaption] = useState(initial?.caption ?? '');
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(startingAccounts(accounts, initial?.picked, !!edit)));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(startingAccounts(accounts, initial?.picked)));
   const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
   const [pins, setPins] = useState<Record<string, PinFields>>(initial?.pins ?? {});
   const pinFor = (id: string): PinFields => pins[id] ?? { boardId: '', title: '', link: '' };

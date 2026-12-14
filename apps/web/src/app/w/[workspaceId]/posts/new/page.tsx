@@ -40,7 +40,7 @@ export default async function NewPostPage({ params, searchParams }: PageProps<'/
     copy.post_targets = copy.post_targets.map((t) => ({ ...t, status: 'draft' }));
     initial = await composerInitial(copy, live);
   } else if (photo) {
-    initial = { caption: '', picked: [], overrides: {}, photos: await asLibraryPhotos([photo]), label: '' };
+    initial = { caption: '', overrides: {}, photos: await asLibraryPhotos([photo]), label: '' };
   }
   const now = new Date();
   const today = dayKey(now, workspace.timezone);
