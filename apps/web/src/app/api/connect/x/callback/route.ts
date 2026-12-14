@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
     p_token_expires_at: null,
   });
   if (error) return back(/owner_only/.test(error.message) ? 'owner_only' : /has_photo_posts/.test(error.message) ? 'has_photo_posts' : 'failed');
-  // X Premium and Premium+ take long posts; Basic and None go back to 280. An owner's own setting still wins.
+  // Every paid X plan (Basic, Premium, Premium+) takes long posts; None goes back to 280. An owner's own setting still wins.
   await db.rpc('set_account_caption_detected', { p_account_id: state.accountId, p_max: xPlanMax(subscriptionType ?? null) });
   // Marks the account healthy and puts back any posts that were held while it was disconnected.
   await webEngine().reconnected(state.accountId, { kind: 'user', id: auth.user.id });

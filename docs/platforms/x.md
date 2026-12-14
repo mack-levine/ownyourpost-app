@@ -60,7 +60,7 @@ EXACT current self-serve model (cost flag):
 
 ## Caption / title / hashtag / mention limits
 - 280 weighted characters; Latin/punctuation weight 1; emoji, CJK, other Unicode weight 2; any URL counts 23 (t.co); text normalized to NFC; hashtags count normally; auto-populated reply mentions do not count, added mentions do [8]. Use twitter-text `parseTweet().weightedLength` [8].
-- Longer posts for Premium accounts exist ("long posts" changelog entry [4]); exact API length for Premium: unverified.
+- Longer posts: X Help "About X Premium" (https://help.x.com/en/using-x/x-premium, read 2026-12-14) lists longer posts in the Basic tier and says subscribers can post up to 25,000 characters; Premium and Premium+ include all Basic features. Own Your Post gives Basic, Premium and Premium+ 25,000 and None 280. Long posts through the API on a Basic account: unverified.
 - Alt text via `POST /2/media/metadata`: `alt_text.text` max 1,000 [13].
 - Mentions/quotes posted programmatically face extra restrictions on self-serve tiers [4].
 

@@ -93,11 +93,11 @@ describe('X sign-in', () => {
     await expect(xSignIn({ app: APP, redirectUri: REDIRECT, code: 'stale', codeVerifier: 'v'.repeat(43), fetch: x.http })).rejects.toBeInstanceOf(XAuthError);
   });
 
-  it('reads the plan at sign-in: Premium and Premium+ post long, Basic and None stay at 280', async () => {
+  it('reads the plan at sign-in: Basic, Premium and Premium+ post long, None stays at 280', async () => {
     const plan = (subscription_type?: string) => fakeX({
       '/2/users/me': () => new Response(JSON.stringify({ data: { id: '1500000000000000001', username: 'PineHillPottery', ...(subscription_type ? { subscription_type } : {}) } }), { status: 200 }),
     });
-    for (const [sub, max] of [['Premium', X_PREMIUM_MAX], ['PremiumPlus', X_PREMIUM_MAX], ['Basic', null], ['None', null], [undefined, null]] as const) {
+    for (const [sub, max] of [['Premium', X_PREMIUM_MAX], ['PremiumPlus', X_PREMIUM_MAX], ['Basic', X_PREMIUM_MAX], ['None', null], [undefined, null]] as const) {
       const r = await xSignIn({ app: APP, redirectUri: REDIRECT, code: 'code-1', codeVerifier: 'v'.repeat(43), fetch: plan(sub).http, now: () => NOW });
       expect([sub, r.subscriptionType, xPlanMax(r.subscriptionType)]).toEqual([sub, sub ?? null, max]);
       expect(r.tokens).not.toHaveProperty('subscriptionType');

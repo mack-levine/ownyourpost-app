@@ -75,9 +75,9 @@ function pack(tok: TokenBody, me: { userId: string; username: string }, keepRefr
   };
 }
 
-/** The caption limit X's plan gives an account: Premium and Premium+ post long, Basic and None keep 280 (null). */
+/** The caption limit X's plan gives an account: every paid tier (Basic, Premium, Premium+) posts long; None keeps 280 (null). */
 export const xPlanMax = (subscriptionType: string | null): number | null =>
-  subscriptionType === 'Premium' || subscriptionType === 'PremiumPlus' ? X_PREMIUM_MAX : null;
+  subscriptionType === 'Basic' || subscriptionType === 'Premium' || subscriptionType === 'PremiumPlus' ? X_PREMIUM_MAX : null;
 
 /**
  * Exchanges the code X sent back (valid about 30 seconds) and asks X which account approved, and on which plan
