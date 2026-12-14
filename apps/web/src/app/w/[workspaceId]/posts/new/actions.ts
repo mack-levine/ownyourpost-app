@@ -134,6 +134,8 @@ const SAVE_ERRORS: [RegExp, string][] = [
   [/one_pin_item/, 'A Pin takes one photo or one video. Remove the others, or post them as separate Pins.'],
   [/video_length_pinterest/, 'Pinterest takes videos from 4 seconds to 15 minutes long.'],
   [/too_many_photos_bluesky/, 'Bluesky takes up to 4 photos in one post. Remove some, or post the rest separately.'],
+  [/x_photos_auto/, 'X takes up to 4 photos in one post (JPEG, PNG or WebP, up to 5 MB each), or one GIF on its own.'],
+  [/x_video_auto/, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1280 by 1024 pixels.'],
   [/too_many_photos_auto/, 'Too many photos for one of those accounts. Mastodon takes up to 4; Telegram, Discord and Slack up to 10.'],
   [/too_many_photos/, 'A post takes up to 10 photos. Remove some.'],
   [/too_big_discord/, 'Discord takes up to 25 MB of photos in one post. Remove some or make them smaller.'],

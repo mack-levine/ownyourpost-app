@@ -2,7 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
   BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, MastodonConnector, PinterestConnector, PLATFORM_LABELS, SlackConnector,
-  TelegramConnector, ThreadsConnector, TikTokConnector, YouTubeConnector, type Connector, type Platform,
+  TelegramConnector, ThreadsConnector, TikTokConnector, XConnector, YouTubeConnector, type Connector, type Platform,
 } from '@sentstamp/connectors';
 import { InlineQueue, PgStore, PublishEngine, supabaseRpc } from '@sentstamp/engine';
 import { blueskySessions, type SecretStore } from '@/lib/bluesky-sessions';
@@ -18,12 +18,14 @@ import { mediaPublicBase, publicMediaUrl } from '@/lib/public-media';
 import { threadsSessions } from '@/lib/threads-sessions';
 import { tiktokSessions } from '@/lib/tiktok-sessions';
 import { youtubeSessions } from '@/lib/youtube-sessions';
+import { xApp, xSpend } from '@/lib/x-connect';
+import { xSessions } from '@/lib/x-sessions';
 import { adminClient } from '@/lib/supabase/admin';
 import { tokenKey } from '@/lib/token-box';
 
 // The publishing engine that actually posts, for one run of /api/publish. Unlike lib/engine.ts (owner
 // actions only), this one has real connectors and a queue that holds jobs for the length of the run.
-// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack, Pinterest and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
+// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack, Pinterest, X, YouTube and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
 // verified media domain and, for public posts, an audit. Everything else is hand-posted.
 export function publisher() {
   const db = adminClient();
@@ -120,6 +122,8 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
   const slack = signingMedia(new SlackConnector({ sessions: slackSessions(secrets, tokenKey()), fetch: publicFetch, mediaFetch: fetch }), sign);
   // Every YouTube upload is one a person approved (migration 0050); the video streams from storage to Google.
   const youtube = signingMedia(new YouTubeConnector({ sessions: youtubeSessions(secrets, tokenKey(), () => platformApp('youtube'), { log }) }), sign);
+  // X charges per post: every publish is counted first, and stopped if this month's optional cap (engine_config x_monthly_post_cap) is reached.
+  const x = signingMedia(new XConnector({ sessions: xSessions(secrets, tokenKey(), xApp, { log }), spend: xSpend(db) }), sign);
 
   return (platform) => {
     if (platform === 'bluesky') return bluesky;
@@ -133,6 +137,7 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
     if (platform === 'slack') return slack;
     if (platform === 'youtube') return youtube;
     if (platform === 'pinterest') return pinterest;
+    if (platform === 'x') return x;
     return null;
   };
 }

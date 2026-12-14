@@ -15,3 +15,4 @@ export * from './discord';
 export * from './slack';
 export * from './youtube';
 export * from './pinterest';
+export * from './x';

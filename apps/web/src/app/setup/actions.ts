@@ -46,3 +46,18 @@ export async function saveYouTubeApp(form: FormData) {
   const { error } = await adminClient().rpc('set_youtube_app', { p_actor: user.id, p_client_id: clientId, p_ciphertext: sealAppSecret('youtube', secret) });
   back(error ? 'failed' : 'saved');
 }
+
+// Saves Own Your Post's X app client ID and secret, from X's developer console (OAuth 2.0, a Web App, so a
+// confidential client). Operators only; the secret is encrypted before it is stored and never shown again.
+export async function saveXApp(form: FormData) {
+  const { user } = await requireUser();
+  if (!(await isOperator(user.id))) notFound();
+  const back = (notice: string): never => redirect(`/setup?notice=${notice}&p=x#x`);
+  const clientId = String(form.get('app_id') ?? '').trim();
+  const secret = String(form.get('app_secret') ?? '').trim();
+  if (!/^[A-Za-z0-9_-]{10,100}$/.test(clientId)) back('bad_app_id');
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(secret)) back('bad_secret');
+  if (!hasTokenKey()) back('not_ready');
+  const { error } = await adminClient().rpc('set_x_app', { p_actor: user.id, p_client_id: clientId, p_ciphertext: sealAppSecret('x', secret) });
+  back(error ? 'failed' : 'saved');
+}

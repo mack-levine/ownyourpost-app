@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { requireWorkspaceAction } from '@/lib/auth';
 import { can } from '@/lib/permissions';
 import { isOperator, metaReady as readMetaReady, platformAppId } from '@/lib/platform-apps';
+import { xMonthlyCap } from '@/lib/x-connect';
 import { PLATFORM_LABELS } from '@/lib/platforms';
 import { Icon } from '@/app/ui/icons';
 import { Pf, handleText } from '@/app/ui/platform';
@@ -12,7 +13,7 @@ import { PlatformGrid } from '@/app/ui/platform-grid';
 import { accountNotice } from '@/lib/account-notices';
 import { LINK_FAILED, META_PLATFORMS, PASTE_PLATFORMS } from '@/lib/link-accounts';
 import { PASTE_WORDS, PasteFields, PasteSteps } from '@/app/ui/paste-fields';
-import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectPinterest, connectTikTok, connectYouTube, postByHand, removeAccount } from './actions';
+import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectPinterest, connectTikTok, connectX, connectYouTube, postByHand, removeAccount } from './actions';
 
 export const metadata: Metadata = { title: 'Accounts' };
 
@@ -51,6 +52,8 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
   const tiktokReady = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
   const youtubeReady = connectable && accounts?.some((a) => a.platform === 'youtube') ? !!(await platformAppId('youtube')) : false;
   const pinterestReady = connectable && accounts?.some((a) => a.platform === 'pinterest') ? !!(await platformAppId('pinterest')) : false;
+  const xReady = connectable && accounts?.some((a) => a.platform === 'x')
+    ? !!(await platformAppId('x')) && (await xMonthlyCap()) !== 0 : false;
   const confirming = removable && typeof remove === 'string' ? accounts?.find((a) => a.id === remove) : undefined;
   const cancelledCount = typeof cancelled === 'string' ? Number(cancelled) : 0;
 
@@ -233,6 +236,29 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
                       )}
                     </details>
                   )}
+                  {a.platform === 'x' && connectable && (a.publish_mode === 'assisted' || a.status !== 'active') && (
+                    <details>
+                      <summary>{a.publish_mode === 'assisted' ? 'Turn on automatic posting' : 'Connect again'}</summary>
+                      {xReady ? (
+                        <>
+                          <p className="muted">
+                            X will ask you to approve Own Your Post. Be signed in to X as @{a.handle} first. Own Your Post never sees your
+                            password, and you can remove it in X under Settings, Security and account access, Apps and sessions. Words, up to
+                            4 photos or one video go out. X charges this site for each post, so if its X credit or limit runs out,
+                            posting stops and you are told.
+                          </p>
+                          <form action={connectX.bind(null, workspaceId, a.id)}>
+                            <div className="row"><button type="submit">Connect with X</button></div>
+                          </form>
+                        </>
+                      ) : (
+                        <p className="muted">
+                          Posting to X by itself is not set up on this site yet: it needs X’s app details, and X posting must not be switched off.{' '}
+                          {operator ? <Link href="/setup#x">Set it up</Link> : 'Ask the person who runs this site.'} Until then you post it yourself, with the words filled in.
+                        </p>
+                      )}
+                    </details>
+                  )}
                   {a.publish_mode !== 'assisted' && removable && (
                     <form action={postByHand.bind(null, workspaceId, a.id)}>
                       <ConfirmSubmit label="Go back to posting by hand" confirmLabel="Yes, I'll post by hand" keepLabel="Keep automatic"
@@ -259,7 +285,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
             <Link className="small" href="/link">Link accounts for every business</Link>
           </div>
           <p className="muted">
-            Pick a platform and type its handle. On Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord and Slack Own Your Post can
+            Pick a platform and type its handle. On Bluesky, Threads, Instagram, Facebook, X, Mastodon, Telegram, Discord and Slack Own Your Post can
             post by itself once you approve it.
             On every other platform you press Post yourself, and we remind you at the time with the words and photos ready.
           </p>

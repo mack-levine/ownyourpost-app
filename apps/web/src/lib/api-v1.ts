@@ -58,6 +58,8 @@ const REFUSALS: [string, number, string][] = [
   ['no_accounts', 422, 'Pick at least one account.'],
   ['unknown_photo', 422, 'One of those media ids is not in this business.'],
   ['too_many_photos_bluesky', 422, 'Bluesky takes up to 4 photos in one post.'],
+  ['x_photos_auto', 422, 'X takes up to 4 photos in one post (JPEG, PNG or WebP, up to 5 MB each), or one GIF on its own.'],
+  ['x_video_auto', 422, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1280 by 1024 pixels.'],
   ['too_many_photos', 422, 'A post takes up to 10 photos.'],
   ['photos_hand_posted_only', 422, 'Own Your Post publishes photos by itself only to Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord and Slack so far.'],
   ['photo_jpeg_instagram', 422, 'Instagram takes JPEG photos only.'],

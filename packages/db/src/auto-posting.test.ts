@@ -32,7 +32,7 @@ beforeAll(async () => {
   other = (await svc<{ id: string }>(`select create_workspace($1, null, 'Other Co', 'Other', 'UTC', null) as id`, [STRANGER]))[0]!.id;
   await svc(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'editor')`, [ws, ADMIN, EDITOR]);
   bsky = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'bluesky', 'pinehillpottery.bsky.social') as id`, [OWNER, ws]))[0]!.id;
-  x = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'x', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
+  x = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'linkedin', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
 });
 afterAll(async () => db.close());
 

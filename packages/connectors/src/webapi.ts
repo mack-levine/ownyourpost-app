@@ -18,7 +18,7 @@ export type Kind =
   | 'too_big'     // a file was too large
   | 'unknown';
 
-export interface Who { prefix: 'mastodon' | 'telegram' | 'discord' | 'slack' | 'pinterest'; label: string }
+export interface Who { prefix: 'mastodon' | 'telegram' | 'discord' | 'slack' | 'pinterest' | 'x'; label: string }
 
 /** A refusal from a platform. `code` is the platform's own (an error name or number), kept for us to read. */
 export class ApiError extends Error {
