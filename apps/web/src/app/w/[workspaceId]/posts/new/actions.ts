@@ -50,7 +50,7 @@ function readWhen(form: FormData, tz: string, errors: string[], keep: string | n
 }
 
 /** Where Own Your Post publishes a video by itself: as a Reel on Instagram and Facebook, as a plain video elsewhere. */
-const AUTO_VIDEO = new Set(['instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube', 'pinterest', 'x']);
+const AUTO_VIDEO = new Set(['instagram', 'facebook_page', 'mastodon', 'bluesky', 'telegram', 'discord', 'slack', 'youtube', 'pinterest', 'x']);
 // Asked when a person approves the upload (YouTube, migration 0050), so not of the composer.
 const ASKED_AT_APPROVAL = new Set(['consent.missing', 'choice.missing']);
 const AUTO_REEL = new Set(['instagram', 'facebook_page']);

@@ -94,11 +94,14 @@ describe('what each may carry', () => {
     expect(await post(ids.slack!, [await asset('video/quicktime', 1920, 1080)])).toBe('video');
   });
 
-  it('the others are as 0038 left them', async () => {
+  it('Bluesky: up to 4 photos, or one MP4 of 50 MiB (0060)', async () => {
     const bluesky = await add('bluesky', 'pinehill.bsky.social');
     await svc(`select connect_account($1::uuid, $2::uuid, $3::uuid, 'v1.x')`, [OWNER, ws, bluesky]);
     expect(await post(bluesky, await photos(2))).toBe('feed_image');
-    await expect(post(bluesky, [await asset('video/mp4', 1080, 1920)])).rejects.toThrow('photo_type_auto');
+    expect(await post(bluesky, [await asset('video/mp4', 1920, 1080, 45_000_000)])).toBe('video');
+    await expect(post(bluesky, [await asset('video/quicktime', 1080, 1920)])).rejects.toThrow('video_type_auto');
+    await expect(post(bluesky, [await asset('video/mp4', 1080, 1920, 120_000_000)])).rejects.toThrow('video_too_big_auto');
+    await expect(post(bluesky, [await asset('video/mp4', 1080, 1920), await asset('image/jpeg', 1, 1)])).rejects.toThrow('one_video_alone');
   });
 });
 
