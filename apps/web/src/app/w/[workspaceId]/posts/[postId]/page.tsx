@@ -127,10 +127,11 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
     .sort((a, b) => a.position - b.position)
     .flatMap((m) => (m.media_assets ? [m.media_assets] : []));
   const keys = photos.map((p) => p.r2_key);
+  const kept = photos.every((p) => isVideo(p.mime)) ? 'video' : photos.some((p) => isVideo(p.mime)) ? 'photos and video' : 'photos';
   const ids = targets.map((t) => t.id);
   const [views, saves, { data: history }, { data: decisions }, { data: holds }, { data: snapshots }, { data: readRows }] = await Promise.all([
     signedMediaUrls(keys),
-    signedMediaUrls(keys, (k) => `photo-${keys.indexOf(k) + 1}.${k.split('.').pop()}`),
+    signedMediaUrls(keys, (k) => `${isVideo(photos[keys.indexOf(k)]?.mime ?? '') ? 'video' : 'photo'}-${keys.indexOf(k) + 1}.${k.split('.').pop()}`),
     supabase.from('state_transitions').select('id, target_id, from_status, to_status, reason, at').in('target_id', ids).order('at', { ascending: true }).limit(100),
     supabase.from('approvals').select('decision, comment, decided_at').eq('subject_type', 'post').eq('subject_id', postId)
       .order('decided_at', { ascending: false }).limit(1),
@@ -467,7 +468,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             );
             const own = !parts && caption !== post.base_caption;
             const handOff = (label?: string, secondary?: boolean) => (
-              <PostItYourself workspaceId={workspaceId} postId={postId} targetId={t.id} caption={first} platform={platformLabel(platform)} label={label} secondary={secondary} />
+              <PostItYourself workspaceId={workspaceId} postId={postId} targetId={t.id} caption={first} platform={platformLabel(platform)} label={label} secondary={secondary} hasMedia={photos.length > 0} />
             );
             const what = filled ? `Opens ${platformLabel(platform)} with the ${words} filled in` : `Copies the ${words} and opens ${platformLabel(platform)}`;
             const numbers = results.get(t.id);
@@ -630,7 +631,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                     ) : (
                       <div className="row">
                         {handOff(undefined, auto && !handed && t.status === 'scheduled')}
-                        <span className="muted">{what}{photos.length > 0 ? ' and saves the photos' : ''}.{auto && !handed ? ' Own Your Post then won’t post it.' : ''}</span>
+                        <span className="muted">{what}{photos.length > 0 ? ` and saves the ${kept}` : ''}.{auto && !handed ? ' Own Your Post then won’t post it.' : ''}</span>
                       </div>
                     )}
                     {resumeForm}
@@ -652,7 +653,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   <>
                     {auto && <p className="muted">You chose to post this one yourself, so Own Your Post won’t post it, even if you move it to a new time.</p>}
                     <ol className="plain">
-                      <li>{filled ? `Open ${platformLabel(platform)} with the ${words} filled in` : `Copy the ${words} and open ${platformLabel(platform)}`}{photos.length > 0 ? ', add the saved photos,' : ''} and press Post.</li>
+                      <li>{filled ? `Open ${platformLabel(platform)} with the ${words} filled in` : `Copy the ${words} and open ${platformLabel(platform)}`}{photos.length > 0 ? `, add the saved ${kept} (on a computer, drag ${kept === 'video' ? 'it' : 'them'} in from your downloads),` : ''} and press Post.</li>
                       {parts && <li>Reply to that post with part 2, then reply to each new part with the next one, in order, using the copy buttons above.</li>}
                       <li>Come back and mark it as posted.</li>
                     </ol>
