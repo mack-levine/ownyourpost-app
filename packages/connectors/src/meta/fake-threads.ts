@@ -12,6 +12,7 @@ export interface FakeContainer {
   mediaType: string;
   text: string;
   imageUrl?: string;
+  videoUrl?: string;
   altText?: string;
   isCarouselItem: boolean;
   children?: string[];
@@ -118,6 +119,9 @@ export class FakeThreads {
         if (!text) return graphError(100, 'Invalid parameter');
       } else if (mediaType === 'IMAGE') {
         if (!imageUrl || !imageUrl.startsWith('https://')) return graphError(100, 'Param image_url is required');
+      } else if (mediaType === 'VIDEO') {
+        const videoUrl = param('video_url') ?? '';
+        if (!videoUrl.startsWith('https://')) return graphError(100, 'Param video_url is required');
       } else if (mediaType === 'CAROUSEL') {
         children = (param('children') ?? '').split(',').filter(Boolean);
         if (children.length < 2 || children.length > 20) return graphError(100, 'A carousel needs 2 to 20 children');
@@ -131,6 +135,7 @@ export class FakeThreads {
       const id = `c${++this.seq}`;
       this.containers.set(id, {
         mediaType, text, isCarouselItem, checks: 0, published: false,
+        ...(param('video_url') ? { videoUrl: param('video_url')! } : {}),
         ...(imageUrl !== undefined ? { imageUrl } : {}), ...(altText !== undefined ? { altText } : {}), ...(children ? { children } : {}),
       });
       return json(200, { id });
@@ -140,7 +145,7 @@ export class FakeThreads {
       const c = this.containers.get(id);
       if (!c) return graphError(100, 'Unsupported get request', { error_subcode: 33 });
       const broken = c.imageUrl !== undefined && this.brokenImages.has(c.imageUrl);
-      const status = broken ? 'ERROR' : this.containerStatuses[Math.min(c.checks++, this.containerStatuses.length - 1)] ?? 'FINISHED';
+      const status = broken ? 'ERROR' : c.published ? 'PUBLISHED' : this.containerStatuses[Math.min(c.checks++, this.containerStatuses.length - 1)] ?? 'FINISHED';
       return json(200, { id, status, ...(status === 'ERROR' ? { error_message: 'UNKNOWN' } : {}) });
     }
     if (step === 'publish') {
@@ -150,7 +155,7 @@ export class FakeThreads {
       c.published = true;
       for (const child of c.children ?? []) this.containers.get(child)!.published = true;
       const id = `p${++this.seq}`;
-      this.posts.unshift({ id, ...(c.text ? { text: c.text } : {}), media_type: c.mediaType === 'IMAGE' ? 'IMAGE' : c.mediaType === 'CAROUSEL' ? 'CAROUSEL_ALBUM' : 'TEXT_POST', ...(c.children ? { children: c.children } : {}), permalink: `https://www.threads.com/@${this.username}/post/${id}`, timestamp: new Date(this.now()).toISOString().replace('.000Z', '+0000') });
+      this.posts.unshift({ id, ...(c.text ? { text: c.text } : {}), media_type: c.mediaType === 'IMAGE' || c.mediaType === 'VIDEO' ? c.mediaType : c.mediaType === 'CAROUSEL' ? 'CAROUSEL_ALBUM' : 'TEXT_POST', ...(c.children ? { children: c.children } : {}), permalink: `https://www.threads.com/@${this.username}/post/${id}`, timestamp: new Date(this.now()).toISOString().replace('.000Z', '+0000') });
       return json(200, { id });
     }
     if (step === 'insights') {

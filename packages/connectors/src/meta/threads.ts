@@ -1,4 +1,4 @@
-// Threads connector: words, one photo, or a carousel of 2 to 20 photos. Platform notes: docs/platforms/threads.md
+// Threads connector: words, one photo, one video (2026-12-15), or a carousel of 2 to 20 photos. Platform notes: docs/platforms/threads.md
 // (checked 2026-11-10; photos and carousels 2026-11-11). Posting is: make a container (for a carousel, one per
 // photo and then the carousel itself), wait until Threads has it ready, then publish it. Only the publish call
 // can put a post up, and Threads offers no idempotency key, so a lost answer there is settled by looking for
@@ -38,12 +38,21 @@ interface ThreadList { data?: unknown; paging?: { cursors?: { after?: unknown };
 const READY_WAITS_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000, 5_000, 5_000];
 /** Most waiting one post may do in total, carousel items included, so a run stays inside its time limit. */
 const READY_BUDGET_MS = 60_000;
+interface Budget { leftMs: number }
+/**
+ * A video Threads is still preparing after the run's waiting is handed back as `container:<id>`, "processing", as
+ * Instagram does: getStatus() publishes it once FINISHED, so a long video never holds a run past its time limit.
+ */
+const CONTAINER = 'container:';
 /** Carousel item counts, from capabilities (docs: at least 2 children, at most 20). */
 const CAROUSEL = THREADS_CAPS.postTypes.find((t) => t.type === 'carousel')!.media;
 /** A post with no words looks like any other bare photo, so it can never be searched for by its words. */
 const EMPTY_CAPTION = captionHash('');
 /** Pages of 100 read when looking for a post. The window is a few hours of one account's posts, so one is usual. */
 const FIND_PAGES = 10;
+
+const containerFailed = (st: { status?: string; error_message?: string }) =>
+  new GraphError(400, 100, null, 'ContainerError', st.error_message ?? `the post could not be prepared (${st.status})`, false, new Headers());
 
 export class ThreadsConnector implements Connector {
   private readonly http: Fetch;
@@ -86,11 +95,12 @@ export class ThreadsConnector implements Connector {
 
   async publish(creds: AccountCredentials, target: TargetInput): Promise<PublishResult> {
     const media = target.media;
-    if (media.some((m) => mediaKind(m.mime) !== 'image')) {
+    const videos = media.filter((m) => mediaKind(m.mime) === 'video').length;
+    if (videos && media.length > 1) {
       return { ok: false, error: {
         class: 'user_fixable', code: 'threads.no_video', mayHavePublished: false,
-        ownerMessage: 'Own Your Post publishes words and photos to Threads so far, and this post has a video.',
-        ownerAction: 'Post this one by hand, then press Mark as posted.',
+        ownerMessage: 'Own Your Post publishes one video on its own to Threads, and this post mixes a video with other files.',
+        ownerAction: 'Keep one video, or only photos, then press Retry.',
       } };
     }
     if (media.length > CAROUSEL.max) {
@@ -105,13 +115,15 @@ export class ThreadsConnector implements Connector {
       const s = await this.opts.sessions(creds.accountId);
       const text = lfOnly(target.caption) || undefined;
       const alts = altTexts(target.overrides.altText, media.length);
-      const budget = { leftMs: READY_BUDGET_MS };
+      const budget: Budget = { leftMs: READY_BUDGET_MS };
       let containerId: string;
       // A later part of a thread. Threads needs the threads_manage_replies permission for this, which Own Your Post
       // does not ask for yet, so validate() refuses threads until it does.
       const replyTo = replyRef(target.overrides.replyTo);
       if (media.length === 0) {
         containerId = await this.createContainer(s, { media_type: 'TEXT', text, reply_to_id: replyTo?.id });
+      } else if (videos) {
+        containerId = await this.createContainer(s, { media_type: 'VIDEO', video_url: media[0]!.url, text, alt_text: alts[0] });
       } else if (media.length === 1) {
         containerId = await this.createContainer(s, { media_type: 'IMAGE', image_url: media[0]!.url, text, alt_text: alts[0] });
       } else {
@@ -123,16 +135,12 @@ export class ThreadsConnector implements Connector {
         for (const id of items) await this.waitUntilReady(s, id, budget);
         containerId = await this.createContainer(s, { media_type: 'CAROUSEL', children: items.join(','), text });
       }
-      await this.waitUntilReady(s, containerId, budget);
+      if (videos && !(await this.isReady(s, containerId, budget))) return { ok: true, platformPostId: CONTAINER + containerId, state: 'processing' };
+      if (!videos) await this.waitUntilReady(s, containerId, budget);
       phase = 'publish';
       const out = await this.call<{ id: string }>(`${V}/${s.userId}/threads_publish`, s, 'POST', { creation_id: containerId });
       // The post is up from here on. A failed lookup of its address must not turn that into a failure.
-      let permalink: string | undefined;
-      try {
-        permalink = (await this.call<ThreadOut>(`${V}/${out.id}`, s, 'GET', { fields: 'id,permalink' })).permalink;
-      } catch {
-        permalink = undefined;
-      }
+      const permalink = await this.permalink(s, out.id).catch(() => undefined);
       return { ok: true, platformPostId: out.id, ...(permalink ? { permalink } : {}), state: 'published' };
     } catch (e) {
       return { ok: false, error: classifyMetaError(e, phase, WHO, this.now()) };
@@ -147,24 +155,38 @@ export class ThreadsConnector implements Connector {
    * Publishes only a container Threads reports as FINISHED. One that is still being prepared after the
    * last check is a "try again shortly": nothing was posted, and the next try makes a fresh container.
    */
-  private async waitUntilReady(s: ThreadsSession, containerId: string, budget: { leftMs: number }): Promise<void> {
-    for (let i = 0; i <= READY_WAITS_MS.length; i++) {
-      const st = await this.call<{ status?: string; error_message?: string }>(`${V}/${containerId}`, s, 'GET', { fields: 'status,error_message' });
-      if (st.status === 'FINISHED') return;
-      if (st.status === 'ERROR' || st.status === 'EXPIRED') {
-        throw new GraphError(400, 100, null, 'ContainerError', st.error_message ?? `the post could not be prepared (${st.status})`, false, new Headers());
-      }
+  private async waitUntilReady(s: ThreadsSession, containerId: string, budget: Budget): Promise<void> {
+    if (!(await this.isReady(s, containerId, budget))) {
+      throw new GraphError(503, null, null, 'ContainerNotReady', 'Threads was still preparing the post', true, new Headers());
+    }
+  }
+
+  /** True once FINISHED; false when still being prepared after the waiting this run may do. Throws if it failed. */
+  private async isReady(s: ThreadsSession, containerId: string, budget: Budget): Promise<boolean> {
+    for (let i = 0; ; i++) {
+      const st = await this.containerStatus(s, containerId);
+      if (st.status === 'FINISHED') return true;
+      if (st.status === 'ERROR' || st.status === 'EXPIRED') throw containerFailed(st);
       const wait = READY_WAITS_MS[i];
-      if (wait === undefined || wait > budget.leftMs) break;
+      if (wait === undefined || wait > budget.leftMs) return false;
       budget.leftMs -= wait;
       await this.sleep(wait);
     }
-    throw new GraphError(503, null, null, 'ContainerNotReady', 'Threads was still preparing the post', true, new Headers());
+  }
+
+  private async containerStatus(s: ThreadsSession, containerId: string): Promise<{ status?: string; error_message?: string }> {
+    return this.call<{ status?: string; error_message?: string }>(`${V}/${containerId}`, s, 'GET', { fields: 'status,error_message' });
+  }
+
+  private async permalink(s: ThreadsSession, id: string): Promise<string | undefined> {
+    const p = await this.call<ThreadOut>(`${V}/${id}`, s, 'GET', { fields: 'id,permalink' });
+    return typeof p?.permalink === 'string' && p.permalink ? p.permalink : undefined;
   }
 
   async getStatus(creds: AccountCredentials, platformPostId: string): Promise<StatusResult> {
     try {
       const s = await this.opts.sessions(creds.accountId);
+      if (platformPostId.startsWith(CONTAINER)) return await this.finish(s, platformPostId.slice(CONTAINER.length));
       const p = await this.call<ThreadOut>(`${V}/${platformPostId}`, s, 'GET', { fields: 'id,permalink' });
       return { state: 'published', ...(p.permalink ? { permalink: p.permalink } : {}) };
     } catch (e) {
@@ -173,7 +195,34 @@ export class ThreadsConnector implements Connector {
     }
   }
 
+  /** Publishes a video container once Threads has it ready; a container already published counts as up. */
+  private async finish(s: ThreadsSession, containerId: string): Promise<StatusResult> {
+    const st = await this.containerStatus(s, containerId);
+    if (st.status === 'PUBLISHED') return { state: 'published' };
+    if (st.status === 'ERROR' || st.status === 'EXPIRED') return { state: 'failed', error: classifyMetaError(containerFailed(st), 'prepare', WHO, this.now()) };
+    if (st.status !== 'FINISHED') return { state: 'processing' };
+    let id: string;
+    try {
+      id = (await this.call<{ id: string }>(`${V}/${s.userId}/threads_publish`, s, 'POST', { creation_id: containerId })).id;
+    } catch (e) {
+      const error = classifyMetaError(e, 'publish', WHO, this.now());
+      if (!error.mayHavePublished) {
+        // Another run may have published it between the two calls above.
+        if ((await this.containerStatus(s, containerId).catch(() => ({ status: '' }))).status === 'PUBLISHED') return { state: 'published' };
+        return { state: 'failed', error };
+      }
+      return { state: 'processing', error };
+    }
+    const permalink = await this.permalink(s, id).catch(() => undefined);
+    return { state: 'published', platformPostId: id, ...(permalink ? { permalink } : {}) };
+  }
+
+  /** Never publishes anything: a container only counts here once Threads says it was published. */
   async readBack(creds: AccountCredentials, platformPostId: string): Promise<{ permalink?: string } | null> {
+    if (platformPostId.startsWith(CONTAINER)) {
+      const s = await this.opts.sessions(creds.accountId);
+      return (await this.containerStatus(s, platformPostId.slice(CONTAINER.length))).status === 'PUBLISHED' ? {} : null;
+    }
     const st = await this.getStatus(creds, platformPostId);
     return st.state === 'published' ? { ...(st.permalink ? { permalink: st.permalink } : {}) } : null;
   }

@@ -202,14 +202,50 @@ describe('Threads publishing', () => {
     expect(api.calls.some((c) => c.step === 'publish')).toBe(false);
   });
 
-  it('refuses a video, alone or in a carousel, instead of posting without it', async () => {
+  const video = { ...photo(9), url: 'https://storage.example.test/signed/9.mp4?token=t9', mime: 'video/mp4', durationMs: 10_000 };
+
+  it('posts one video that Threads prepares within the run', async () => {
     const { api, conn, creds } = setup();
-    const video = { ...photo(9), mime: 'video/mp4', durationMs: 10_000 };
-    for (const media of [[video], [photo(1), video]]) {
-      const r = await conn.publish(creds, target('Hello', { postType: media.length > 1 ? 'carousel' : 'video', media }));
-      expect(r).toMatchObject({ ok: false, error: { class: 'user_fixable', code: 'threads.no_video', mayHavePublished: false } });
-      if (!r.ok) expect(r.error.ownerAction).toMatch(/by hand/);
-    }
+    api.containerStatuses = ['IN_PROGRESS', 'FINISHED'];
+    const r = await conn.publish(creds, target('Night lights', { postType: 'video', media: [video] }));
+    expect(r).toMatchObject({ ok: true, platformPostId: api.posts[0]!.id, state: 'published' });
+    expect([...api.containers.values()]).toEqual([expect.objectContaining({ mediaType: 'VIDEO', videoUrl: video.url, text: 'Night lights' })]);
+    expect(api.posts[0]).toMatchObject({ media_type: 'VIDEO' });
+  });
+
+  it('a video still being prepared is handed back as processing, then published by getStatus once ready, once', async () => {
+    const { api, conn, creds, slept } = setup();
+    api.containerStatuses = ['IN_PROGRESS'];
+    const r = await conn.publish(creds, target('Night lights', { postType: 'video', media: [video] }));
+    expect(r).toEqual({ ok: true, platformPostId: expect.stringMatching(/^container:c\d+$/), state: 'processing' });
+    expect(slept.reduce((a, b) => a + b, 0)).toBe(30_000);
+    expect(api.posts).toHaveLength(0);
+    const pid = r.ok ? r.platformPostId! : '';
+    expect(await conn.getStatus(creds, pid)).toEqual({ state: 'processing' });
+    expect(await conn.readBack(creds, pid)).toBeNull();
+    api.containerStatuses = ['FINISHED'];
+    const done = await conn.getStatus(creds, pid);
+    expect(done).toMatchObject({ state: 'published', platformPostId: api.posts[0]!.id, permalink: api.posts[0]!.permalink });
+    expect(api.posts).toHaveLength(1);
+    // Asked again, the container reports PUBLISHED: nothing is sent twice.
+    expect(await conn.getStatus(creds, pid)).toEqual({ state: 'published' });
+    expect(await conn.readBack(creds, pid)).toEqual({});
+    expect(api.posts).toHaveLength(1);
+  });
+
+  it('a video Threads could not prepare fails without posting', async () => {
+    const { api, conn, creds } = setup();
+    api.containerStatuses = ['IN_PROGRESS'];
+    const r = await conn.publish(creds, target('Night lights', { postType: 'video', media: [video] }));
+    api.containerStatuses = ['ERROR'];
+    expect(await conn.getStatus(creds, r.ok ? r.platformPostId! : '')).toMatchObject({ state: 'failed', error: { mayHavePublished: false } });
+    expect(api.posts).toHaveLength(0);
+  });
+
+  it('refuses a video mixed with photos instead of posting without it', async () => {
+    const { api, conn, creds } = setup();
+    const r = await conn.publish(creds, target('Hello', { postType: 'carousel', media: [photo(1), video] }));
+    expect(r).toMatchObject({ ok: false, error: { class: 'user_fixable', code: 'threads.no_video', mayHavePublished: false } });
     expect(api.calls).toHaveLength(0);
   });
 

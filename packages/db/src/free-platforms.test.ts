@@ -103,6 +103,15 @@ describe('what each may carry', () => {
     await expect(post(bluesky, [await asset('video/mp4', 1080, 1920, 120_000_000)])).rejects.toThrow('video_too_big_auto');
     await expect(post(bluesky, [await asset('video/mp4', 1080, 1920), await asset('image/jpeg', 1, 1)])).rejects.toThrow('one_video_alone');
   });
+
+  it('Threads: one MP4 or MOV of 50 MiB (0061)', async () => {
+    const threads = await add('threads', 'pinehillpottery');
+    await svc(`select connect_account($1::uuid, $2::uuid, $3::uuid, 'v1.x')`, [OWNER, ws, threads]);
+    expect(await post(threads, await photos(2))).toBe('carousel');
+    expect(await post(threads, [await asset('video/quicktime', 1920, 1080, 45_000_000)])).toBe('video');
+    await expect(post(threads, [await asset('video/webm', 1080, 1920)])).rejects.toThrow('video_type_auto');
+    await expect(post(threads, [await asset('video/mp4', 1080, 1920, 60_000_000)])).rejects.toThrow('video_too_big_auto');
+  });
 });
 
 describe('Mastodon server registrations', () => {
