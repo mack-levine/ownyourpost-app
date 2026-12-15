@@ -427,7 +427,8 @@ a.tile:hover { border-color: var(--field); color: var(--ink); box-shadow: var(--
 .week .cal-cell { min-height: 420px; }
 .week .cal-date { height: auto; min-height: 26px; border-radius: 10px; padding: 3px 8px; justify-content: flex-start; text-align: left; line-height: 1.25; }
 .week .cal-pill { flex-direction: column; align-items: flex-start; gap: 3px; padding: 7px 8px; white-space: normal; }
-.week .cal-pill .c { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; }
+/* A long link further down a caption set the text's width even while hidden by the clamp, so it spilled into the next day. */
+.week .cal-pill .c { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; align-self: stretch; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   .cal-cell { min-height: 64px; padding: 4px; align-items: center; }
   .cal-top { justify-content: center; }

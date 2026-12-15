@@ -183,7 +183,9 @@ interface Draft {
 
 // Reads and checks everything the composer sends. Problems are added to `errors` in the order a person fixes them.
 async function readDraft(workspaceId: string, tz: string, form: FormData, errors: string[], keepTime: string | null = null): Promise<Draft> {
-  const caption = String(form.get('caption') ?? '').trim();
+  // A text box sends line breaks as \r\n; platforms count the \r as a character and the calendar draws it too wide.
+  const text = (name: string) => String(form.get(name) ?? '').replace(/\r\n?/g, '\n').trim();
+  const caption = text('caption');
   const accountIds = [...new Set(form.getAll('account').map(String).filter((id) => UUID.test(id)))];
   const mediaIds = [...new Set(form.getAll('media').map(String).filter((id) => UUID.test(id)))];
   const label = String(form.get('label') ?? '').trim().slice(0, 40);
@@ -192,7 +194,7 @@ async function readDraft(workspaceId: string, tz: string, form: FormData, errors
   const scheduledAt = readWhen(form, tz, errors, keepTime);
 
   const ownWording = (accountId: string) => {
-    const own = String(form.get(`caption_${accountId}`) ?? '').trim();
+    const own = text(`caption_${accountId}`);
     return own && own !== caption ? own : null;
   };
 
