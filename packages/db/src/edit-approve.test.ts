@@ -92,6 +92,23 @@ describe('update_post', () => {
     expect(await openAlerts(post)).toBe(1);
   });
 
+  it('never approves: an owner editing or moving a post that waits for approval leaves it waiting (0059)', async () => {
+    const post = await createPost(EDITOR, inMinutes(90));
+    expect(await state(post)).toMatchObject({ post: 'pending_approval', target: 'pending_approval' });
+    await update(OWNER, post, 'Owner fixed the words', (await svc<{ t: string }>(`select scheduled_at as t from posts where id = $1`, [post]))[0]!.t);
+    expect(await state(post)).toMatchObject({ post: 'pending_approval', target: 'pending_approval', caption: 'Owner fixed the words' });
+    const later = inMinutes(300);
+    await update(OWNER, post, 'Owner fixed the words', later);
+    const s = await state(post);
+    expect(s).toMatchObject({ post: 'pending_approval', target: 'pending_approval' });
+    expect(new Date(s.due!).toISOString()).toBe(later);
+    expect((await svc<{ after: { status: string } }>(
+      `select after from audit_log where subject_id = $1 and action = 'post.update' order by id desc limit 1`, [post]))[0]!.after.status)
+      .toBe('pending_approval');
+    await decide(OWNER, post, true);
+    expect(await state(post)).toMatchObject({ post: 'scheduled', target: 'scheduled' });
+  });
+
   it('refuses a stranger, a past time, an empty caption, another business, and a post that already went out or was cancelled', async () => {
     const post = await createPost(OWNER, inMinutes(90));
     await expect(update(STRANGER, post, 'x', inMinutes(90))).rejects.toThrow(/not_allowed/);

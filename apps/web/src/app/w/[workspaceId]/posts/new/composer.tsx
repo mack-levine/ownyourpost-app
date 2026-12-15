@@ -280,7 +280,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   }
 
   const set = (v: { date: string; time: string }) => { setDate(v.date); setTime(v.time); };
-  const scheduleLabel = pending ? 'Saving…' : needsApproval ? 'Send for approval' : edit?.waiting ? 'Save and approve' : edit?.hasTime ? 'Save changes' : 'Schedule';
+  const scheduleLabel = pending ? 'Saving…' : needsApproval ? 'Send for approval' : edit?.hasTime ? 'Save changes' : 'Schedule';
   const autoCount = chosen.filter((a) => a.auto).length;
 
   return (
@@ -562,7 +562,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           <p className="muted">
             Times are in {timezone.replace(/_/g, ' ')}.
             {needsApproval ? ' Your posts wait for approval before they are scheduled.' : ''}
-            {!needsApproval && edit?.waiting ? ' This post is waiting for approval. Saving it with a time approves it and puts it on the schedule; “Move to drafts” keeps it off.' : ''}
+            {!needsApproval && edit?.waiting ? ' This post is waiting for approval. Saving keeps it waiting; approve it from its page when it is ready.' : ''}
           </p>
           <div className="row">
             <button type="submit" name="intent" value="schedule" disabled={pending || uploading}>{scheduleLabel}</button>
