@@ -170,6 +170,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   // A post with an account scheduled in another app is that app's copy: it is changed there, not here.
   const editable = editor && !deleted && live.length > 0 && live.every((t) => EDITABLE.has(t.status)) && !targets.some(isInApp);
   const waiting = live.some((t) => t.status === 'pending_approval');
+  const pendingCount = live.filter((t) => t.status === 'pending_approval').length;
   // An automatic YouTube account: approving is the per-upload consent YouTube asks for, with its two choices.
   const youtubeWaiting = live.some((t) => t.status === 'pending_approval' && t.social_accounts?.platform === 'youtube' && t.social_accounts.publish_mode === 'auto');
   const cancellable = live.filter((t) => CANCELLABLE.has(t.status));
@@ -626,7 +627,23 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                     {handed && stickyNote}
                     {auto && !handed && t.status === 'scheduled' && <p className="muted">Posts automatically at its time, and the live link shows here. Or post it yourself instead.</p>}
                     {auto && !handed && t.status === 'draft' && <p className="muted">To post it automatically, give it a time (Edit). Or post it yourself now.</p>}
-                    {t.status === 'pending_approval' || (t.status === 'draft' && !direct) ? (
+                    {t.status === 'pending_approval' ? (
+                      // Approval covers every account on the post, so the button here is the same one as in the
+                      // "Waiting for approval" box at the top. YouTube's choices live only up there.
+                      <div className="row">
+                        {mayDecide && !youtubeWaiting && (
+                          <form action={approvePost.bind(null, workspaceId, postId, post.content_version)}>
+                            <button type="submit" className="sm"><Icon name="check" size={15} /> {pendingCount > 1 ? `Approve for all ${pendingCount} accounts` : 'Approve and schedule'}</button>
+                          </form>
+                        )}
+                        {mayDecide && youtubeWaiting && <a className="button sm" href="#approve-title">Approve at the top</a>}
+                        <span className="muted">
+                          {auto && !handed
+                            ? (post.scheduled_at ? 'Once it is approved, it posts by itself at its time.' : 'Once it is approved and has a time, it posts by itself.')
+                            : 'Once it is approved you can post it yourself.'}
+                        </span>
+                      </div>
+                    ) : t.status === 'draft' && !direct ? (
                       <p className="muted">Once it is approved you can post it yourself.</p>
                     ) : (
                       <div className="row">
