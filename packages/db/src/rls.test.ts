@@ -18,13 +18,13 @@ function newOrg(tag: string, owner: string, extra: [string, string][] = []) {
     tag, owner, extra,
     org: randomUUID(), ws: randomUUID(), acct: randomUUID(), asset: randomUUID(), post: randomUUID(),
     target: randomUUID(), link: randomUUID(), run: randomUUID(), ep: randomUUID(),
-    show: randomUUID(), slide: randomUUID(), format: randomUUID(), cache: randomUUID(), mcp: randomUUID(),
+    show: randomUUID(), slide: randomUUID(), format: randomUUID(), cache: randomUUID(), mcp: randomUUID(), conn: randomUUID(), rc: randomUUID(),
   };
 }
 
 // One row (at least) in every public table for this org/workspace. Test values only.
 function seedSql(o: Org): string {
-  const { tag, owner, org, ws, acct, asset, post, target, link, run, ep, show, slide, format, cache, mcp } = o;
+  const { tag, owner, org, ws, acct, asset, post, target, link, run, ep, show, slide, format, cache, mcp, conn, rc } = o;
   const members = [[owner, 'owner'], ...o.extra].map(([u, r]) => `('${u}', '${ws}', '${r}')`).join(', ');
   return `
     insert into organizations (id, name) values ('${org}', 'Org ${tag}');
@@ -98,6 +98,14 @@ function seedSql(o: Org): string {
     with f as (insert into rss_feeds (workspace_id, url, account_ids, added_by)
       values ('${ws}', 'https://example.com/${tag}.xml', array['${acct}']::uuid[], '${owner}') returning id)
     insert into rss_items (feed_id, workspace_id, item_key, title) select id, '${ws}', 'item-${tag}', 'Item ${tag}' from f;
+    insert into email_connections (id, workspace_id, email_origin, key_id, email_brand_name, email_list_name, status)
+      values ('${conn}', '${ws}', 'https://mail.example.test', 'oyrk_seed${tag}xxxxxx', 'Brand ${tag}', 'List ${tag}', 'active');
+    insert into email_connection_secrets (connection_id, ciphertext) values ('${conn}', 'v1.sealed-${tag}');
+    insert into reply_campaigns (id, workspace_id, target_id, connection_id, mode, offer) values ('${rc}', '${ws}', '${target}', '${conn}', 'link', '{"title":"Menu"}');
+    with e as (insert into reply_comment_events (provider_account_id, comment_id, media_id, actor_hash)
+      values ('1${tag === 'a' ? 1 : 2}', '9${tag === 'a' ? 1 : 2}', '8${tag === 'a' ? 1 : 2}', md5('${tag}') || md5('${tag}x')) returning id)
+    insert into reply_dispatches (campaign_id, workspace_id, target_id, revision, event_id, provider_account_id, comment_id, actor_hash, comment_created_at, message_text)
+      select '${rc}', '${ws}', '${target}', 1, id, '1', '9${tag}', md5('${tag}') || md5('${tag}x'), now(), 'hi' from e;
   `;
 }
 

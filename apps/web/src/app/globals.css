@@ -875,3 +875,18 @@ body:has(.site-public) { background-image: none; }
 
 @media (prefers-reduced-motion: reduce) { button:active, .button:active { transform: none !important; } }
 @media (forced-colors: active) { .card > .card-head:first-child::before { forced-color-adjust: none; } }
+
+/* Own Your Replies (docs/replies.md) */
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.stats > div { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.stats strong { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.stats span { color: var(--muted); font-size: 12px; }
+.linkbox { font-family: var(--mono); font-size: 13px; background: var(--sunk); border-radius: var(--r); padding: 8px 10px; overflow-wrap: anywhere; }
+.try-result { font-size: 13px; font-weight: 600; }
+.try-result.yes { color: var(--ok); }
+.try-result.no { color: var(--muted); }
+@media (max-width: 520px) { .kv { grid-template-columns: 1fr; gap: 2px; } .kv dd { margin-bottom: 8px; } }
+.cal-offer { display: inline-flex; color: var(--info); flex: none; }

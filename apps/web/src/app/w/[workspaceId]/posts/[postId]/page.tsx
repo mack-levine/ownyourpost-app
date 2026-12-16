@@ -21,6 +21,7 @@ import { userClient } from '@/lib/supabase/server';
 import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
+import { RepliesCard } from './replies-card';
 
 export const metadata: Metadata = { title: 'Post' };
 
@@ -110,7 +111,7 @@ interface Target {
 // The proof page: every account's state, its link once live, its numbers, and what to do when it needs you.
 export default async function PostPage({ params, searchParams }: PageProps<'/w/[workspaceId]/posts/[postId]'>) {
   const { workspaceId, postId } = await params;
-  const { notice } = await searchParams;
+  const { notice, replies_notice, replies_problem } = await searchParams;
   const { workspace, role } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const supabase = await userClient();
   const { data: post } = await supabase.from('posts')
@@ -704,6 +705,10 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
               </section>
             );
           })}
+          {!deleted && (
+            <RepliesCard workspaceId={workspaceId} postId={postId} business={workspace.name} role={role} tz={tz}
+              notice={typeof replies_notice === 'string' ? replies_notice : undefined} problem={typeof replies_problem === 'string' ? replies_problem : undefined} />
+          )}
         </div>
       </div>
     </>

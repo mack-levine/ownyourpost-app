@@ -7,12 +7,14 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc -p tsconfig.json --noEmit",
-    "practice": "node scripts/practice.mjs"
+    "practice": "node scripts/practice.mjs",
+    "practice:reset": "node -e \"require('node:fs').rmSync('.practice/replies',{recursive:true,force:true});console.log('Practice Replies data deleted.')\""
   },
   "dependencies": {
     "@sentstamp/connectors": "*",
     "@sentstamp/engine": "*",
     "@sentstamp/media": "*",
+    "@sentstamp/replies": "*",
     "@sentstamp/slideshow": "*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",

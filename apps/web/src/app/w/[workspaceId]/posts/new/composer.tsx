@@ -10,6 +10,7 @@ import { withCredit } from '@/lib/music';
 import { countFor, findUrls, fits, measureLength, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
 import { AUTO, editPart, resolveSplit, savedSplit, setNumbered, type SplitState } from '@/lib/auto-split';
 import { startingAccounts } from '@/lib/starting-accounts';
+import { RepliesPanel, type ComposerReplies } from './replies-panel';
 import { createPostAction, revisePostAction, type ComposeState } from './actions';
 import { MusicDialog, type MusicResult, type MusicSettings } from './music-panel';
 
@@ -86,7 +87,7 @@ function clock(tz: string, plusMinutes: number): { date: string; time: string } 
 }
 const plusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey, boards = {} }: {
+export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey, boards = {}, replies }: {
   workspaceId: string; business: string; color: string; accounts: ComposerAccount[]; library: LibraryPhoto[]; labels: string[];
   boards?: PinBoards;
   today: string; timezone: string; childConsent: boolean;
@@ -99,6 +100,8 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   edit?: { postId: string; hasTime: boolean; waiting?: boolean };
   /** A new post: made once per page load, so sending the same repeating post twice opens the first one. */
   submissionKey?: string;
+  /** Own Your Replies, when it is switched on (new posts only; an offer is changed on the post's page). */
+  replies?: ComposerReplies;
 }) {
   const save = useMemo(
     () => (edit ? revisePostAction.bind(null, workspaceId, edit.postId) : createPostAction.bind(null, workspaceId)),
@@ -539,6 +542,11 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           )}
           {uploading && <p className="muted" role="status">Waiting for the upload to finish.</p>}
         </section>
+
+        {replies && !edit && chosen.some((a) => a.platform === 'instagram') && (
+          <RepliesPanel replies={replies} business={business} caption={caption}
+            onInsertCaption={(line) => setCaption((c) => (c.includes(line) ? c : `${c.trimEnd()}${c.trim() ? '\n\n' : ''}${line}`))} />
+        )}
 
         <section className="card">
           <h2>When</h2>

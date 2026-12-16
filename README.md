@@ -64,6 +64,8 @@ npm run practice -w @sentstamp/web
 
 Opens the app at http://localhost:3111 with made-up businesses, posts and numbers, and no sign-in. A banner on every app page says the data is made up, and buttons that save change nothing. It switches on only under `next dev` with `SENTSTAMP_FIXTURES=1`, so a production build can never show it.
 
+Own Your Replies is switched on in practice mode, with a made-up Jack's Cookies business. Its data is kept in a local PGlite database that does save; `npm run practice:reset -w @sentstamp/web` wipes it. See [docs/replies.md](docs/replies.md), "Try it on your computer".
+
 ## Checks
 
 ```bash

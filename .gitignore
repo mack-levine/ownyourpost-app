@@ -14,3 +14,4 @@ coverage/
 desk/graphics/out/
 # Private working notes for the maintainer's own sessions
 CLAUDE.local.md
+.practice/

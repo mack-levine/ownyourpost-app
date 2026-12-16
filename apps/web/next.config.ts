@@ -40,8 +40,8 @@ const securityHeaders = [
 ];
 
 const config: NextConfig = {
-  transpilePackages: ['@sentstamp/connectors', '@sentstamp/engine', '@sentstamp/media', '@sentstamp/db', '@sentstamp/slideshow'],
-  serverExternalPackages: ['@aws-sdk/client-s3', '@resvg/resvg-js'],
+  transpilePackages: ['@sentstamp/connectors', '@sentstamp/engine', '@sentstamp/media', '@sentstamp/db', '@sentstamp/slideshow', '@sentstamp/replies'],
+  serverExternalPackages: ['@aws-sdk/client-s3', '@resvg/resvg-js', '@electric-sql/pglite'],
   outputFileTracingIncludes: {
     '/*': ['../../packages/slideshow/fonts/**/*'],
   },

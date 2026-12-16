@@ -11,6 +11,8 @@ import { dayKey, isDayKey, nextHour } from '@/lib/calendar';
 import { SOURCE_SELECT, asLibraryPhotos, composerInitial, loadComposer } from '@/lib/composer-data';
 import { userClient } from '@/lib/supabase/server';
 import { Composer, type ComposerInitial } from './composer';
+import { nativeUnavailable, repliesOn } from '@/lib/replies/service';
+import { connectionOf } from '@/lib/replies/store';
 
 export const metadata: Metadata = { title: 'New post' };
 
@@ -52,6 +54,11 @@ export default async function NewPostPage({ params, searchParams }: PageProps<'/
   const today = dayKey(now, workspace.timezone);
   const start = isDayKey(date) && date >= today ? { date, time: date === today ? nextHour(now, workspace.timezone).time : '09:00' } : nextHour(now, workspace.timezone);
   const direct = role === 'owner' || (role === 'admin' && !c.ownerApproves);
+  const conn = repliesOn() ? await connectionOf(workspaceId) : null;
+  const replies = repliesOn() ? {
+    connected: conn?.status === 'active' ? { brand: conn.email_brand_name, list: conn.email_list_name } : null,
+    settingsHref: `/w/${workspaceId}/settings/replies`, nativeWhy: nativeUnavailable(),
+  } : undefined;
 
   return (
     <>
@@ -79,7 +86,7 @@ export default async function NewPostPage({ params, searchParams }: PageProps<'/
         <Composer
           workspaceId={workspaceId} business={workspace.name} color={(await loadBusinesses()).businesses.find((b) => b.id === workspaceId)?.color ?? businessColor(workspaceId)} accounts={c.accounts} boards={c.boards} library={c.library} labels={c.labels}
           today={today} start={start} timezone={workspace.timezone} childConsent={c.childConsent} needsApproval={!direct} initial={initial}
-          submissionKey={randomUUID()}
+          submissionKey={randomUUID()} replies={replies}
         />
       )}
     </>
