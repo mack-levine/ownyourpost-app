@@ -461,6 +461,23 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             // The owner chose "Post it yourself" on an automatic account: it stays theirs until they undo it.
             const handed = auto && !!t.by_hand_at;
             const stickyNote = <p className="muted">You chose to post this one yourself, so Own Your Post won’t post it, even if you move it to a new time. At its time you get a reminder.</p>;
+            // Approval covers every account on the post, so the button here is the same one as in the
+            // "Waiting for approval" box at the top. YouTube's choices live only up there.
+            const approveRow = (
+              <div className="row">
+                {mayDecide && !youtubeWaiting && (
+                  <form action={approvePost.bind(null, workspaceId, postId, post.content_version)}>
+                    <button type="submit" className="sm"><Icon name="check" size={15} /> {pendingCount > 1 ? `Approve for all ${pendingCount} accounts` : 'Approve and schedule'}</button>
+                  </form>
+                )}
+                {mayDecide && youtubeWaiting && <a className="button sm" href="#approve-title">Approve at the top</a>}
+                <span className="muted">
+                  {auto && !handed
+                    ? (post.scheduled_at ? 'Once it is approved, it posts by itself at its time.' : 'Once it is approved and has a time, it posts by itself.')
+                    : editor ? 'Once it is approved you can post it yourself.' : 'Once it is approved, someone on the team posts it by hand.'}
+                </span>
+              </div>
+            );
             const resumeForm = handed && direct && !deleted && (
               <form action={postAutomaticallyAgain.bind(null, workspaceId, postId, t.id, t.attempt_generation)}>
                 <ConfirmSubmit small label="Post automatically again" confirmLabel="Yes, post it automatically" keepLabel="Keep posting it myself"
@@ -622,27 +639,15 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                 )}
                 {/* Before its time (or with no time yet): post it yourself now. On an account Own Your Post posts to
                     itself, both choices show, and choosing this one stops the automatic send. */}
+                {/* Approvers can't write posts, so the block below is hidden for them; the Approve row still shows. */}
+                {!editor && !deleted && !isInApp(t) && t.status === 'pending_approval' && <div className="stack">{approveRow}</div>}
                 {editor && !deleted && !isInApp(t) && (EARLY.has(t.status) || t.status === 'at_risk') && (
                   <div className="stack">
                     {handed && stickyNote}
                     {auto && !handed && t.status === 'scheduled' && <p className="muted">Posts automatically at its time, and the live link shows here. Or post it yourself instead.</p>}
                     {auto && !handed && t.status === 'draft' && <p className="muted">To post it automatically, give it a time (Edit). Or post it yourself now.</p>}
                     {t.status === 'pending_approval' ? (
-                      // Approval covers every account on the post, so the button here is the same one as in the
-                      // "Waiting for approval" box at the top. YouTube's choices live only up there.
-                      <div className="row">
-                        {mayDecide && !youtubeWaiting && (
-                          <form action={approvePost.bind(null, workspaceId, postId, post.content_version)}>
-                            <button type="submit" className="sm"><Icon name="check" size={15} /> {pendingCount > 1 ? `Approve for all ${pendingCount} accounts` : 'Approve and schedule'}</button>
-                          </form>
-                        )}
-                        {mayDecide && youtubeWaiting && <a className="button sm" href="#approve-title">Approve at the top</a>}
-                        <span className="muted">
-                          {auto && !handed
-                            ? (post.scheduled_at ? 'Once it is approved, it posts by itself at its time.' : 'Once it is approved and has a time, it posts by itself.')
-                            : 'Once it is approved you can post it yourself.'}
-                        </span>
-                      </div>
+                      approveRow
                     ) : t.status === 'draft' && !direct ? (
                       <p className="muted">Once it is approved you can post it yourself.</p>
                     ) : (
