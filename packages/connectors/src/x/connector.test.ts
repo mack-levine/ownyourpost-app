@@ -93,6 +93,16 @@ describe('X sign-in', () => {
     await expect(xSignIn({ app: APP, redirectUri: REDIRECT, code: 'stale', codeVerifier: 'v'.repeat(43), fetch: x.http })).rejects.toBeInstanceOf(XAuthError);
   });
 
+  it('signs in when X leaves media.write out of the token reply, and refuses without tweet.write', async () => {
+    const tokenWith = (scope: string) => fakeX({
+      '/2/oauth2/token': () => new Response(JSON.stringify({ token_type: 'bearer', expires_in: 7200, access_token: 'access-2', refresh_token: 'refresh-2', scope }), { status: 200 }),
+    });
+    const ok = await xSignIn({ app: APP, redirectUri: REDIRECT, code: 'code-1', codeVerifier: 'v'.repeat(43), fetch: tokenWith('tweet.read tweet.write users.read offline.access').http, now: () => NOW });
+    expect(ok.tokens.accessToken).toBe('access-2');
+    await expect(xSignIn({ app: APP, redirectUri: REDIRECT, code: 'code-1', codeVerifier: 'v'.repeat(43), fetch: tokenWith('tweet.read users.read offline.access').http }))
+      .rejects.toMatchObject({ code: 'scope_missing' });
+  });
+
   it('reads the plan at sign-in: Basic, Premium and Premium+ post long, None stays at 280', async () => {
     const plan = (subscription_type?: string) => fakeX({
       '/2/users/me': () => new Response(JSON.stringify({ data: { id: '1500000000000000001', username: 'PineHillPottery', ...(subscription_type ? { subscription_type } : {}) } }), { status: 200 }),

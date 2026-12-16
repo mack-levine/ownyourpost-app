@@ -89,9 +89,12 @@ export async function xSignIn(o: { app: XApp; redirectUri: string; code: string;
   const tok = await tokenCall(http, o.app, {
     grant_type: 'authorization_code', code: o.code, redirect_uri: o.redirectUri, code_verifier: o.codeVerifier,
   });
+  // Only the right to post is required. X's consent screen grants media upload for apps made after
+  // 2026-12-01, but its token reply does not always list media.write, so a missing media.write must not
+  // block the sign-in; a photo or video upload that X refuses later fails on its own post with X's reason.
   const granted = new Set((tok.scope ?? '').split(/\s+/));
-  if (tok.scope && !['tweet.write', 'media.write'].every((s) => granted.has(s))) {
-    throw new XAuthError(403, 'scope_missing', 'X did not grant the right to post.');
+  if (tok.scope && !granted.has('tweet.write')) {
+    throw new XAuthError(403, 'scope_missing', `X did not grant the right to post (granted: ${tok.scope.slice(0, 200)}).`);
   }
   const res = await http(`${X_API}/2/users/me?user.fields=subscription_type`, { headers: { authorization: `Bearer ${tok.access_token}` }, signal: AbortSignal.timeout(30_000) });
   const body = await res.json().catch(() => ({})) as { data?: { id?: unknown; username?: unknown; subscription_type?: unknown } };
