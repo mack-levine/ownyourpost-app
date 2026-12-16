@@ -24,8 +24,12 @@ export interface MediaStore {
  */
 export interface ApiDeps { rpc: Rpc; store?: MediaStore; now?: () => Date; verified?: ApiKey; verifyToken?: VerifyToken; fetchImage?: FetchImage }
 export type FetchImage = (url: string) => Promise<{ bytes: Uint8Array } | null>;
-/** `app` is set when the caller is a connected app (OAuth sign-in), not a pasted key. */
-export interface ApiKey { keyId: string; workspaceId: string; scope: 'read' | 'read_write'; app?: true }
+/**
+ * `app` is set when the caller is a connected app (OAuth sign-in), not a pasted key. `keys` is every business the app
+ * was approved for (migration 0062), one key row each; keyId and workspaceId are the one the call was counted against.
+ */
+export interface ApiKey { keyId: string; workspaceId: string; scope: 'read' | 'read_write'; app?: true; keys?: Business[] }
+interface Business { keyId: string; workspaceId: string }
 export type VerifyToken = (token: string) => Promise<{ userId: string; clientId: string } | null | 'unavailable'>;
 
 export const KEY_PATTERN = /^sst_[A-Za-z0-9_-]{43}$/;
@@ -120,13 +124,48 @@ export async function authenticate(request: Request, deps: ApiDeps, write: boole
   const { data, error } = used;
   if (error) return apiError(500, 'server_error', 'The key could not be checked. Try again.');
   if (!data || typeof data !== 'object') return apiError(401, 'unknown_key', 'This key is not valid. It may have been revoked.');
-  const r = data as { error?: string; retryAfter?: number; keyId?: string; workspaceId?: string; scope?: string };
+  const r = data as { error?: string; retryAfter?: number; keyId?: string; workspaceId?: string; scope?: string; keys?: unknown };
   if (r.error === 'rate_limited') {
     return apiError(429, 'rate_limited', 'Too many calls. Each key may make 120 calls a minute, 30 of them changes.', { 'retry-after': String(r.retryAfter ?? 60) });
   }
   if (r.error === 'read_only') return readOnly(app);
   if (!r.keyId || !r.workspaceId) return apiError(401, 'unknown_key', 'This key is not valid. It may have been revoked.');
-  return { keyId: r.keyId, workspaceId: r.workspaceId, scope: r.scope === 'read_write' ? 'read_write' : 'read', ...(app ? { app: true as const } : {}) };
+  const keys = app && Array.isArray(r.keys)
+    ? (r.keys as Partial<Business>[]).flatMap((b) => (typeof b?.keyId === 'string' && typeof b.workspaceId === 'string' ? [{ keyId: b.keyId, workspaceId: b.workspaceId }] : []))
+    : [];
+  return { keyId: r.keyId, workspaceId: r.workspaceId, scope: r.scope === 'read_write' ? 'read_write' : 'read', ...(app ? { app: true as const } : {}), ...(keys.length ? { keys } : {}) };
+}
+
+/** Every business this caller may use: one for a pasted key, each business a connected app was approved for. */
+const businesses = (key: ApiKey): Business[] => key.keys ?? [{ keyId: key.keyId, workspaceId: key.workspaceId }];
+
+/** Each business's accounts, in the order of businesses(). */
+async function accountsOf(deps: ApiDeps, key: ApiKey): Promise<(Business & { accounts: AccountRow[] })[] | Response> {
+  const out: (Business & { accounts: AccountRow[] })[] = [];
+  for (const b of businesses(key)) {
+    const r = await call(deps, 'api_list_accounts', { p_key_id: b.keyId });
+    if (r instanceof Response) return r;
+    out.push({ ...b, accounts: (r.data ?? []) as AccountRow[] });
+  }
+  return out;
+}
+
+/**
+ * The key for the business that holds accountId, so a photo is stored in the business it will be posted from: a
+ * media id belongs to one business and only that business's posts can use it. With one business, accountId may be
+ * left out.
+ */
+export async function keyForAccount(deps: ApiDeps, key: ApiKey, accountId: string): Promise<ApiKey | Response> {
+  if (!accountId) {
+    if (businesses(key).length === 1) return key;
+    return apiError(422, 'pick_business', 'This app is connected to more than one business. Pass accountId, an account id from list_accounts, so the photo goes into that account\'s business.');
+  }
+  const lists = await accountsOf(deps, key);
+  if (lists instanceof Response) return lists;
+  const id = accountId.toLowerCase();
+  const hit = lists.find((l) => l.accounts.some((a) => a.id === id));
+  if (!hit) return refusal('unknown_account');
+  return { keyId: hit.keyId, workspaceId: hit.workspaceId, scope: key.scope, ...(key.app ? { app: true as const } : {}) };
 }
 
 async function call(deps: ApiDeps, fn: string, args: Record<string, unknown>): Promise<{ data: unknown } | Response> {
@@ -139,8 +178,8 @@ async function call(deps: ApiDeps, fn: string, args: Record<string, unknown>): P
 export async function listAccounts(request: Request, deps: ApiDeps): Promise<Response> {
   const key = await authenticate(request, deps, false);
   if (key instanceof Response) return key;
-  const r = await call(deps, 'api_list_accounts', { p_key_id: key.keyId });
-  return r instanceof Response ? r : apiJson({ accounts: r.data ?? [] });
+  const lists = await accountsOf(deps, key);
+  return lists instanceof Response ? lists : apiJson({ accounts: lists.flatMap((l) => l.accounts) });
 }
 
 export async function listPosts(request: Request, deps: ApiDeps): Promise<Response> {
@@ -156,23 +195,33 @@ export async function listPosts(request: Request, deps: ApiDeps): Promise<Respon
   const from = read('from', now - 7 * DAY_MS);
   const to = read('to', now + 30 * DAY_MS);
   if (from === null || to === null) return apiError(400, 'bad_range', 'from and to are ISO 8601 times with a zone, like 2026-12-02T09:00:00Z.');
-  const r = await call(deps, 'api_list_posts', { p_key_id: key.keyId, p_from: new Date(from).toISOString(), p_to: new Date(to).toISOString() });
-  if (r instanceof Response) return r;
-  const list = (r.data ?? {}) as { truncated?: boolean; posts?: unknown[] };
-  return apiJson({ from: new Date(from).toISOString(), to: new Date(to).toISOString(), truncated: list.truncated === true, posts: list.posts ?? [] });
+  const posts: unknown[] = [];
+  let truncated = false;
+  for (const b of businesses(key)) {
+    const r = await call(deps, 'api_list_posts', { p_key_id: b.keyId, p_from: new Date(from).toISOString(), p_to: new Date(to).toISOString() });
+    if (r instanceof Response) return r;
+    const list = (r.data ?? {}) as { truncated?: boolean; posts?: unknown[] };
+    truncated ||= list.truncated === true;
+    posts.push(...(list.posts ?? []));
+  }
+  return apiJson({ from: new Date(from).toISOString(), to: new Date(to).toISOString(), truncated, posts });
 }
 
 export async function getPost(request: Request, deps: ApiDeps, postId: string): Promise<Response> {
   const key = await authenticate(request, deps, false);
   if (key instanceof Response) return key;
   if (!UUID.test(postId)) return refusal('unknown_post');
-  const r = await call(deps, 'api_get_post', { p_key_id: key.keyId, p_post_id: postId.toLowerCase() });
-  return r instanceof Response ? r : apiJson({ post: r.data });
+  for (const b of businesses(key)) {
+    const r = await call(deps, 'api_get_post', { p_key_id: b.keyId, p_post_id: postId.toLowerCase() });
+    if (!(r instanceof Response)) return apiJson({ post: r.data });
+    if (r.status !== 404) return r;
+  }
+  return refusal('unknown_post');
 }
 
 // ---------- Writes ----------
 
-interface AccountRow { id: string; platform: string; handle: string | null; postedBy: string; captionMax?: number | null }
+interface AccountRow { id: string; business?: string; platform: string; handle: string | null; postedBy: string; captionMax?: number | null }
 interface MediaRow { id: string; mime: string; width: number | null; height: number | null; bytes: number | null; durationMs: number | null }
 
 // Words alone: a text post where the platform has one, else its own kind that needs no media (Google's local post).
@@ -263,12 +312,19 @@ export async function createPost(request: Request, deps: ApiDeps): Promise<Respo
   const mediaIds = (rawMedia as string[]).map((m) => m.toLowerCase());
   if (new Set(mediaIds).size !== mediaIds.length) return refusal('unknown_photo');
 
-  const accountsRes = await call(deps, 'api_list_accounts', { p_key_id: key.keyId });
-  if (accountsRes instanceof Response) return accountsRes;
-  const all = (accountsRes.data ?? []) as AccountRow[];
-  const accounts = [...own.keys()].map((id) => all.find((a) => a.id === id));
-  if (accounts.some((a) => !a)) return refusal('unknown_account');
-  const mediaRes = mediaIds.length ? await call(deps, 'api_media_info', { p_key_id: key.keyId, p_ids: mediaIds }) : { data: [] };
+  // The business is the one that holds the accounts. A post goes to one business, so accounts from two are refused.
+  const lists = await accountsOf(deps, key);
+  if (lists instanceof Response) return lists;
+  const holders = [...own.keys()].map((id) => lists.find((l) => l.accounts.some((a) => a.id === id)));
+  if (holders.some((h) => !h)) return refusal('unknown_account');
+  const used = [...new Set(holders)] as (typeof lists)[number][];
+  if (used.length > 1) {
+    const names = used.map((l) => l.accounts[0]?.business ?? 'a business').join(' and ');
+    return apiError(422, 'mixed_businesses', `Those accounts belong to different businesses (${names}). Save one post per business.`);
+  }
+  const biz = used[0]!;
+  const accounts = [...own.keys()].map((id) => biz.accounts.find((a) => a.id === id)!);
+  const mediaRes = mediaIds.length ? await call(deps, 'api_media_info', { p_key_id: biz.keyId, p_ids: mediaIds }) : { data: [] };
   if (mediaRes instanceof Response) return mediaRes;
   const byId = new Map(((mediaRes.data ?? []) as MediaRow[]).map((m) => [m.id, m]));
   if (byId.size !== mediaIds.length) return refusal('unknown_photo');
@@ -276,18 +332,18 @@ export async function createPost(request: Request, deps: ApiDeps): Promise<Respo
   const media = mediaIds.map((id) => byId.get(id)!);
 
   const captionFor = (id: string) => own.get(id) || caption;
-  const { postTypes, problems } = planTargets(accounts as AccountRow[], media, captionFor, scheduledAt);
+  const { postTypes, problems } = planTargets(accounts, media, captionFor, scheduledAt);
   if (problems.length) return Response.json({ error: { code: 'invalid_post', message: problems[0], problems } }, { status: 422, headers: HEADERS });
 
-  const targets = (accounts as AccountRow[]).map((a) => ({
+  const targets = accounts.map((a) => ({
     accountId: a.id, postType: postTypes.get(a.id), ...(own.get(a.id) && own.get(a.id) !== caption ? { caption: own.get(a.id) } : {}),
   }));
   const created = await call(deps, 'api_create_post', {
-    p_key_id: key.keyId, p_caption: caption, p_scheduled_at: scheduledAt, p_targets: targets, p_media: mediaIds,
+    p_key_id: biz.keyId, p_caption: caption, p_scheduled_at: scheduledAt, p_targets: targets, p_media: mediaIds,
   });
   if (created instanceof Response) return created;
   if (typeof created.data !== 'string') return refusal(undefined);
-  const post = await call(deps, 'api_get_post', { p_key_id: key.keyId, p_post_id: created.data });
+  const post = await call(deps, 'api_get_post', { p_key_id: biz.keyId, p_post_id: created.data });
   return post instanceof Response ? apiJson({ post: { id: created.data } }, 201) : apiJson({ post: post.data }, 201);
 }
 
@@ -296,10 +352,17 @@ export async function cancelPost(request: Request, deps: ApiDeps, postId: string
   if (key instanceof Response) return key;
   if (!UUID.test(postId)) return refusal('unknown_post');
   const id = postId.toLowerCase();
-  const r = await call(deps, 'api_cancel_post', { p_key_id: key.keyId, p_post_id: id });
-  if (r instanceof Response) return r;
-  const post = await call(deps, 'api_get_post', { p_key_id: key.keyId, p_post_id: id });
-  return apiJson({ cancelled: r.data, post: post instanceof Response ? { id: postId } : post.data });
+  // A post id is in at most one business; each other business answers that it has no such post.
+  for (const b of businesses(key)) {
+    const r = await call(deps, 'api_cancel_post', { p_key_id: b.keyId, p_post_id: id });
+    if (r instanceof Response) {
+      if (r.status === 404) continue;
+      return r;
+    }
+    const post = await call(deps, 'api_get_post', { p_key_id: b.keyId, p_post_id: id });
+    return apiJson({ cancelled: r.data, post: post instanceof Response ? { id: postId } : post.data });
+  }
+  return refusal('unknown_post');
 }
 
 /** Reads at most max bytes of the body; null when it is longer. */

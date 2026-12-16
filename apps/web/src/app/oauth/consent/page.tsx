@@ -10,13 +10,14 @@ import { approveApp, denyApp } from './actions';
 export const metadata: Metadata = { title: 'Connect an app', robots: { index: false, follow: false } };
 
 // Supabase Auth sends a person here when an app (Claude, ChatGPT and the like) asks to use Own Your Post for
-// them (migration 0046, lib/oauth-token.ts). They pick one business and what the app may do there.
+// them (migration 0046, lib/oauth-token.ts). They pick one business, or all the businesses they run (migration
+// 0062), and what the app may do there.
 
 const PROBLEMS: Record<string, string> = {
   pick: 'Pick a business.',
   role: 'Only an owner or admin of a business can connect an app to it.',
-  owner_only: 'That business asks its owner to approve posts, so only the owner can connect an app to it.',
-  too_many: 'That business has 20 keys and connected apps. Revoke one in Settings, API and webhooks first.',
+  owner_only: 'A business you picked asks its owner to approve posts, so only its owner can connect an app to it. Pick one business you own.',
+  too_many: 'A business you picked has 20 keys and connected apps. Revoke one in its Settings, API and webhooks first.',
   expired: 'This request has expired. Go back to the app and connect again.',
   failed: 'That did not work. Nothing changed. Try again.',
   failed_connect: 'That did not work, and the app was not connected.',
@@ -93,9 +94,14 @@ export default async function ConsentPage({ searchParams }: PageProps<'/oauth/co
         <form action={approveApp.bind(null, authorizationId)} className="card">
           <fieldset>
             <legend><h2>Which business?</h2></legend>
-            {businesses.map((b, i) => (
+            {businesses.length > 1 && (
+              <label className="check">
+                <input type="radio" name="business" value="all" defaultChecked required /> All my businesses ({businesses.map((b) => b.name).join(', ')})
+              </label>
+            )}
+            {businesses.map((b) => (
               <label key={b.id} className="check">
-                <input type="radio" name="business" value={b.id} defaultChecked={businesses.length === 1 || i === 0} required /> {b.name}
+                <input type="radio" name="business" value={b.id} defaultChecked={businesses.length === 1} required /> {b.name}
               </label>
             ))}
           </fieldset>
@@ -110,7 +116,7 @@ export default async function ConsentPage({ searchParams }: PageProps<'/oauth/co
           </fieldset>
           <p className="muted">
             It can never publish, approve, delete a post that went out, or disconnect an account. Each post it saves waits for a person
-            here to approve it. Turn it off any time under Settings, API and webhooks.
+            here to approve it. Businesses you join later are not added. Turn it off any time under each business&rsquo;s Settings, API and webhooks.
           </p>
           <div className="row">
             <button type="submit">Connect</button>

@@ -671,4 +671,58 @@ describe('OAuth sign-in on /mcp (migration 0046)', () => {
     // The REST API takes keys only: no token check is wired there.
     expect((await listAccounts(req('/accounts', TOKEN), deps)).status).toBe(401);
   });
+
+  it('one approval can cover all of a person\'s businesses, and each post goes to one of them (migration 0062)', async () => {
+    await svc(`delete from api_key_usage`);
+    const owl = (await svc<{ v: string }>(`select create_workspace($1, null, 'Owl Co', 'Night Owl', 'America/New_York', null) as v`, [OWNER]))[0]!.v;
+    const owlX = (await svc<{ v: string }>(`select add_assisted_account($1, $2, 'x', 'nightowl') as v`, [OWNER, owl]))[0]!.v;
+    const old = (await connect(OWNER, 'read_write'))[0]!.v;
+    const ids = (await svc<{ v: string[] }>(`select api_oauth_connect_many($1::uuid, $2::uuid[], $3, 'Claude', 'read_write') as v`, [OWNER, [zip, owl, zip], CLIENT]))[0]!.v;
+    expect(ids).toHaveLength(2);
+    expect((await svc(`select 1 from api_keys where id = $1 and revoked_at is not null`, [old])).length).toBe(1);
+
+    const listed = (await tool(TOKEN, 'list_accounts')).body.result!.structuredContent as { accounts: { id: string; business: string }[] };
+    expect(listed.accounts.map((a) => [a.business, a.id])).toEqual([['Night Owl', owlX], ['Pine Hill Pottery', x]]);
+    const mixed = await tool(TOKEN, 'create_post', { caption: 'Both', accounts: [{ id: x }, { id: owlX }] });
+    expect(mixed.body.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'mixed_businesses', message: expect.stringMatching(/Pine Hill Pottery and Night Owl|Night Owl and Pine Hill Pottery/) } } });
+    const saved = await tool(TOKEN, 'create_post', { caption: 'Late show', accounts: [{ id: owlX }], scheduledAt: inHours(30) });
+    expect(saved.body.result).toMatchObject({ isError: false, structuredContent: { post: { status: 'pending_approval' } } });
+    const postId = (saved.body.result!.structuredContent as { post: { id: string } }).post.id;
+    expect((await svc<{ workspace_id: string }>(`select workspace_id from posts where id = $1`, [postId]))[0]!.workspace_id).toBe(owl);
+    expect((await tool(TOKEN, 'get_post', { postId })).body.result).toMatchObject({ isError: false, structuredContent: { post: { id: postId } } });
+    const posts = (await tool(TOKEN, 'list_posts')).body.result!.structuredContent as { posts: { id: string }[] };
+    expect(posts.posts.map((p) => p.id)).toContain(postId);
+
+    // A photo goes into the business of the account it is for, and only that business's posts can use it.
+    const photoDeps: ApiDeps = { ...oauthDeps, fetchImage: async () => ({ bytes: png(600, 600) }) };
+    const photo = async (args: Record<string, unknown>) => (await (await mcp(TOKEN, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'add_photo_from_url', arguments: args } }, photoDeps)).json() as { result: { isError: boolean; structuredContent: Record<string, unknown> } }).result;
+    expect(await photo({ url: 'https://photos.example/a.png' })).toMatchObject({ isError: true, structuredContent: { error: { code: 'pick_business' } } });
+    expect(await photo({ url: 'https://photos.example/a.png', accountId: otherX })).toMatchObject({ isError: true, structuredContent: { error: { code: 'unknown_account' } } });
+    const added = await photo({ url: 'https://photos.example/a.png', accountId: owlX });
+    const mediaId = (added.structuredContent as { media: { id: string } }).media.id;
+    expect(stored.has(`ws/${owl}/originals/${mediaId}/api.png`)).toBe(true);
+    expect((await tool(TOKEN, 'create_post', { caption: 'Mugs', accounts: [{ id: x }], media: [mediaId] })).body.result)
+      .toMatchObject({ isError: true, structuredContent: { error: { code: 'unknown_photo' } } });
+    expect((await tool(TOKEN, 'create_post', { caption: 'Owls', accounts: [{ id: owlX }], media: [mediaId] })).body.result).toMatchObject({ isError: false });
+    expect((await tool(TOKEN, 'cancel_post', { postId })).body.result).toMatchObject({ isError: false });
+
+    // Every call above was counted once, against one of the two rows.
+    const counted = await svc<{ key_id: string; n: number }>(`select key_id, sum(requests)::int as n from api_key_usage group by key_id`);
+    expect(counted).toHaveLength(1);
+    expect(counted[0]!.n).toBe(11);
+
+    // A business joined later is not added; revoking one business's row takes only that business out.
+    const otherBiz = (await svc<{ workspace_id: string }>(`select workspace_id from social_accounts where id = $1`, [otherX]))[0]!.workspace_id;
+    await svc(`insert into memberships (user_id, workspace_id, role) values ($1, $2, 'admin')`, [OWNER, otherBiz]);
+    const owlKey = (await svc<{ id: string }>(`select id from api_keys where id = any($1::uuid[]) and workspace_id = $2`, [ids, owl]))[0]!.id;
+    await svc(`select api_key_revoke($1::uuid, $2::uuid, $3::uuid)`, [OWNER, owl, owlKey]);
+    const after = (await tool(TOKEN, 'list_accounts')).body.result!.structuredContent as { accounts: { id: string }[] };
+    expect(after.accounts.map((a) => a.id)).toEqual([x]);
+    expect((await tool(TOKEN, 'get_post', { postId })).body.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'unknown_post' } } });
+    await svc(`delete from memberships where user_id = $1 and workspace_id = $2`, [OWNER, otherBiz]);
+
+    // Nothing changes when any business fails a rule.
+    await expect(svc(`select api_oauth_connect_many($1::uuid, $2::uuid[], $3, 'Claude', 'read') as v`, [OWNER, [zip, otherBiz], CLIENT])).rejects.toThrow(/not_allowed/);
+    expect((await svc(`select 1 from api_keys where oauth_client_id = $1 and revoked_at is null`, [CLIENT])).length).toBe(1);
+  });
 });

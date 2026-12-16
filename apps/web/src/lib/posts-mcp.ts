@@ -2,7 +2,7 @@
 // accounts and posts and save posts, with the same key, limits and rules as the public API (docs/api.md).
 // Every tool is a call to the public API's own handler, so nothing here can do more than the API can:
 // a post with a time waits for a person to approve it, and a post with no time is a draft.
-import { apiError, authenticate, cancelPost, createPost, getPost, listAccounts, listPosts, readCapped, uploadMedia, type ApiDeps } from './api-v1';
+import { apiError, authenticate, cancelPost, createPost, getPost, keyForAccount, listAccounts, listPosts, readCapped, uploadMedia, type ApiDeps } from './api-v1';
 
 interface Tool {
   name: string;
@@ -21,14 +21,14 @@ export const POSTS_TOOLS: readonly Tool[] = [
   {
     name: 'list_accounts',
     title: 'List connected accounts',
-    description: 'List the social media accounts connected to this business in Own Your Post: id, the business\'s name, platform, handle, and whether Own Your Post posts to it or the owner posts it by hand. Use the ids in create_post.',
+    description: 'List the social media accounts in Own Your Post, across every business this connection covers: id, the business\'s name, platform, handle, and whether Own Your Post posts to it or the owner posts it by hand. Pick accounts by the business the person named, and use the ids in create_post.',
     inputSchema: obj({}),
     annotations: READ,
   },
   {
     name: 'list_posts',
     title: 'List posts',
-    description: 'List this business\'s posts between two times, for a calendar view or to see what went out. Defaults to the last 7 days through the next 30. Each post has its status and, once live, a link per account.',
+    description: 'List posts between two times, from every business this connection covers, for a calendar view or to see what went out. Defaults to the last 7 days through the next 30. Each post has its status and, once live, a link per account.',
     inputSchema: obj({
       from: { type: 'string', description: 'ISO 8601 time with a zone, like 2026-12-01T00:00:00-05:00.' },
       to: { type: 'string', description: 'ISO 8601 time with a zone.' },
@@ -45,7 +45,7 @@ export const POSTS_TOOLS: readonly Tool[] = [
   {
     name: 'create_post',
     title: 'Save a post for approval',
-    description: 'Save a post to one or more of this business\'s accounts. With no scheduledAt it is a draft. With a time it waits for the owner to approve it in Own Your Post. Nothing is published until a person approves it. The caption is checked against each platform\'s rules, and any problems come back listed so you can fix them.',
+    description: 'Save a post to one or more accounts of one business. Accounts from two businesses are refused: save one post per business. With no scheduledAt it is a draft. With a time it waits for the owner to approve it in Own Your Post. Nothing is published until a person approves it. The caption is checked against each platform\'s rules, and any problems come back listed so you can fix them.',
     inputSchema: obj({
       caption: { type: 'string', description: 'The words of the post, up to 10,000 characters.' },
       accounts: {
@@ -53,7 +53,7 @@ export const POSTS_TOOLS: readonly Tool[] = [
         items: obj({ id: { type: 'string' }, caption: { type: 'string', description: 'Different words for this account only. Optional.' } }, ['id']),
       },
       scheduledAt: { type: ['string', 'null'], description: 'ISO 8601 time with a zone, like 2026-12-08T09:00:00-05:00, or null for a draft.' },
-      media: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Media ids from add_photo_from_url or the API\'s POST /media. Optional.' },
+      media: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Media ids from add_photo_from_url or the API\'s POST /media, added to the same business as the accounts. Optional.' },
     }, ['caption', 'accounts']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -67,9 +67,10 @@ export const POSTS_TOOLS: readonly Tool[] = [
   {
     name: 'add_photo_from_url',
     title: 'Add a photo from a web address',
-    description: 'Copy one JPEG or PNG, up to 4 MB, from a public https address into this business\'s photo library and get back its media id for create_post. The address must open the photo itself, with no redirect, not a page that shows it.',
+    description: 'Copy one JPEG or PNG, up to 4 MB, from a public https address into a business\'s photo library and get back its media id for create_post. The photo goes into the business of accountId, and only that business\'s posts can use it. The address must open the photo itself, with no redirect, not a page that shows it.',
     inputSchema: obj({
       url: { type: 'string', description: 'A public https address of a JPEG or PNG.' },
+      accountId: { type: 'string', description: 'An account id from list_accounts that the photo will be posted to. Needed when this connection covers more than one business.' },
       altText: { type: 'string', description: 'What the photo shows, for people who cannot see it. Optional, up to 1,000 characters.' },
     }, ['url']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -120,7 +121,7 @@ function checkArgs(tool: Tool, args: Record<string, unknown>): Response | null {
   const allowed = Object.keys((tool.inputSchema.properties ?? {}) as Record<string, unknown>);
   const extra = Object.keys(args).find((k) => !allowed.includes(k));
   if (extra) return badArgs(`${tool.name} has no argument named ${extra}. It takes: ${allowed.join(', ') || 'nothing'}.`);
-  for (const field of ['from', 'to', 'postId', 'caption', 'url', 'altText'] as const) {
+  for (const field of ['from', 'to', 'postId', 'caption', 'url', 'altText', 'accountId'] as const) {
     if (args[field] !== undefined && typeof args[field] !== 'string') return badArgs(`${field} must be text.`);
   }
   if ((tool.name === 'get_post' || tool.name === 'cancel_post') && !str(args.postId)) return badArgs('postId is required.');
@@ -157,12 +158,14 @@ async function callTool(request: Request, deps: ApiDeps, name: string, args: Rec
       return cancelPost(api('/posts/x/cancel', { method: 'POST' }), deps, str(args.postId));
     case 'add_photo_from_url': {
       if (!deps.fetchImage || !deps.store) return apiError(500, 'server_error', 'Adding photos from a web address is not set up here.');
+      const into = deps.verified ? await keyForAccount(deps, deps.verified, str(args.accountId)) : null;
+      if (into instanceof Response) return into;
       const alt = str(args.altText);
       const got = await deps.fetchImage(str(args.url));
       if (!got) {
         return apiError(422, 'photo_not_fetched', 'That address did not give back a JPEG or PNG under 4 MB. Use a public https link that opens the photo itself, with no redirect.');
       }
-      return uploadMedia(new Request(new URL(`/api/v1/media${alt ? `?${new URLSearchParams({ alt })}` : ''}`, request.url), { method: 'POST', body: got.bytes as BodyInit }), deps);
+      return uploadMedia(new Request(new URL(`/api/v1/media${alt ? `?${new URLSearchParams({ alt })}` : ''}`, request.url), { method: 'POST', body: got.bytes as BodyInit }), into ? { ...deps, verified: into } : deps);
     }
     default:
       return badArgs(`There is no tool named ${name}.`);
@@ -221,7 +224,7 @@ export async function handlePostsMcp(request: Request, deps: ApiDeps): Promise<R
       protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
       capabilities: { tools: {} },
       serverInfo: { name: 'own-your-post', title: 'Own Your Post', version: '1.0.0' },
-      instructions: 'Own Your Post schedules social media posts for small businesses. Call list_accounts first. Posts you save wait for the owner to approve them; nothing is published without a person.',
+      instructions: 'Own Your Post schedules social media posts for small businesses. Call list_accounts first: one connection can cover several businesses, and each account names its business. A post goes to one business. Posts you save wait for the owner to approve them; nothing is published without a person.',
     }));
   }
   if (method === 'ping') return reply(rpcResult(id, {}));

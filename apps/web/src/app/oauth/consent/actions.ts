@@ -1,13 +1,12 @@
 'use server';
 
-import { createHash, randomBytes } from 'node:crypto';
 import { redirect } from 'next/navigation';
 import { PermissionError, requireUser, requireWorkspaceAction } from '@/lib/auth';
 import { adminClient } from '@/lib/supabase/admin';
 
 // The person's answer on /oauth/consent. Supabase Auth is told yes first and hands back the way to the app, but
-// the person is sent there only after the business and access they picked are saved as a connection (migration
-// 0046). If saving fails, the app gets nothing.
+// the person is sent there only after the businesses and access they picked are saved as a connection (migrations
+// 0046, 0062). If saving fails, the app gets nothing.
 
 const AUTHORIZATION_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,16 +16,26 @@ const again = (authorizationId: string, problem: string): never =>
 
 export async function approveApp(authorizationId: string, form: FormData) {
   if (!AUTHORIZATION_ID.test(authorizationId)) redirect('/');
-  const workspaceId = String(form.get('business') ?? '');
+  const picked = String(form.get('business') ?? '');
   const scope = form.get('access') === 'read_write' ? 'read_write' : 'read';
-  if (!UUID.test(workspaceId)) again(authorizationId, 'pick');
-  try {
-    await requireWorkspaceAction(workspaceId, 'api_keys.manage');
-  } catch (e) {
-    if (e instanceof PermissionError) again(authorizationId, 'role');
-    throw e;
-  }
+  if (picked !== 'all' && !UUID.test(picked)) again(authorizationId, 'pick');
   const { supabase, user } = await requireUser();
+  // "All my businesses" is every business the person is an owner or admin of now, read again here, never from the form.
+  let workspaceIds = [picked];
+  if (picked === 'all') {
+    const { data: rows, error } = await supabase.from('memberships').select('workspace_id').eq('user_id', user.id).in('role', ['owner', 'admin']);
+    if (error) again(authorizationId, 'failed');
+    workspaceIds = (rows ?? []).map((r) => r.workspace_id as string);
+    if (!workspaceIds.length) again(authorizationId, 'role');
+  }
+  for (const workspaceId of workspaceIds) {
+    try {
+      await requireWorkspaceAction(workspaceId, 'api_keys.manage');
+    } catch (e) {
+      if (e instanceof PermissionError) again(authorizationId, 'role');
+      throw e;
+    }
+  }
 
   // The app's id and name come from Supabase Auth again, never from the form.
   const { data: details, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
@@ -37,9 +46,8 @@ export async function approveApp(authorizationId: string, form: FormData) {
   const { data: done, error: approveError } = await supabase.auth.oauth.approveAuthorization(authorizationId, { skipBrowserRedirect: true });
   if (approveError || !done?.redirect_url) again(authorizationId, 'failed');
 
-  const { error: saveError } = await adminClient().rpc('api_oauth_connect', {
-    p_actor: user.id, p_workspace_id: workspaceId, p_client_id: asked.client.id, p_client_name: asked.client.name,
-    p_scope: scope, p_key_sha256: createHash('sha256').update(randomBytes(32)).digest('hex'),
+  const { error: saveError } = await adminClient().rpc('api_oauth_connect_many', {
+    p_actor: user.id, p_workspace_ids: workspaceIds, p_client_id: asked.client.id, p_client_name: asked.client.name, p_scope: scope,
   });
   if (saveError) {
     // The person is not sent back, so the app never receives the code. The approval Supabase Auth recorded stays:
