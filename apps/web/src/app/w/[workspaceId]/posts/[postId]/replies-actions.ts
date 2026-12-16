@@ -11,7 +11,7 @@ const back = (workspaceId: string, postId: string, q: Record<string, string>): n
   redirect(`/w/${workspaceId}/posts/${postId}?${new URLSearchParams(q).toString()}#replies`);
 
 export async function saveOffer(workspaceId: string, postId: string, targetId: string, form: FormData) {
-  if (!repliesOn()) back(workspaceId, postId, {});
+  if (!repliesOn(workspaceId)) back(workspaceId, postId, {});
   const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
   const { offer, problems } = offerFromForm(form);
   if (problems.length) back(workspaceId, postId, { replies_problem: problems.join(' ') });

@@ -54,8 +54,8 @@ export default async function NewPostPage({ params, searchParams }: PageProps<'/
   const today = dayKey(now, workspace.timezone);
   const start = isDayKey(date) && date >= today ? { date, time: date === today ? nextHour(now, workspace.timezone).time : '09:00' } : nextHour(now, workspace.timezone);
   const direct = role === 'owner' || (role === 'admin' && !c.ownerApproves);
-  const conn = repliesOn() ? await connectionOf(workspaceId) : null;
-  const replies = repliesOn() ? {
+  const conn = repliesOn(workspaceId) ? await connectionOf(workspaceId) : null;
+  const replies = repliesOn(workspaceId) ? {
     connected: conn?.status === 'active' ? { brand: conn.email_brand_name, list: conn.email_list_name } : null,
     settingsHref: `/w/${workspaceId}/settings/replies`, nativeWhy: nativeUnavailable(),
   } : undefined;

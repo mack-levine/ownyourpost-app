@@ -294,7 +294,7 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
   const rule = readRepeat(form, d.scheduledAt ? String(form.get('date') ?? '') : null, errors);
   if (rule && d.threads.size) errors.push('A repeating post can’t be split into a thread yet. Write a shorter version, or turn off the repeat.');
   // Own Your Replies: an offer for the post's Instagram destination, checked before anything is saved.
-  const ask = repliesOn() && wantsOffer(form) ? offerFromForm(form) : null;
+  const ask = repliesOn(workspaceId) && wantsOffer(form) ? offerFromForm(form) : null;
   if (ask) {
     errors.push(...ask.problems);
     if (rule) errors.push('A repeating post can’t carry an offer yet. Turn off the repeat, or add the offer on the post’s page later.');

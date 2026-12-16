@@ -12,7 +12,7 @@ import { call, campaignById, connectionOf, StoreError, type Campaign, type Conne
 
 type Env = Record<string, string | undefined>;
 
-export const repliesOn = (env: Env = process.env) => env.REPLIES_ENABLED === 'on';
+export { repliesOn } from './switch';
 
 /** Why native replies can't be picked here, in plain words; null when they can. */
 export function nativeUnavailable(env: Env = process.env): string | null {

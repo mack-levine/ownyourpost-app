@@ -20,6 +20,7 @@ and four totals.
 | Name | Default | What it does |
 | --- | --- | --- |
 | `REPLIES_ENABLED` | off | `on` shows Own Your Replies: Settings page, composer panel, post card, calendar mark |
+| `REPLIES_WORKSPACES` | none | Comma-separated workspace ids that get Replies. In a production build an empty list keeps Replies off for every business |
 | `REPLIES_EMAIL_ORIGINS` | none | Comma-separated Own Your Email origins this app may call, `https://` only. `http://localhost…` only counts under `next dev` |
 | `TOKEN_KEY` (or `UPLOAD_SIGNING_SECRET`) | existing | Seals each connection's secret (AES-256-GCM, bound to its key id), as for account tokens |
 | `REPLIES_NATIVE` | off | `on` opens the Instagram webhook and worker routes. Native stays unusable without the next one |
@@ -122,6 +123,6 @@ by `packages/replies/src/cross-app.test.ts` with `REPLIES_EMAIL_REPO` set.
 ## Self-hosting
 
 1. Run Own Your Email with a public https address.
-2. In Own Your Post set `REPLIES_ENABLED=on` and `REPLIES_EMAIL_ORIGINS=https://your-email-address`, apply migration
+2. In Own Your Post set `REPLIES_ENABLED=on`, `REPLIES_WORKSPACES=<your workspace ids>` and `REPLIES_EMAIL_ORIGINS=https://your-email-address`, apply migration
    0064, redeploy.
 3. Connect each business from Settings, Own Your Replies.

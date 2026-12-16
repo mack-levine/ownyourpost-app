@@ -87,7 +87,7 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
   ]);
   const todoList = await loadTodos(businesses, workspaceId);
   // Own Your Replies: destinations with an offer that hasn't ended get a small mark.
-  const offerTargets = new Set(repliesOn() ? (await campaignsOf(workspaceId, { limit: 200 })).filter((c) => c.status !== 'archived').map((c) => c.target_id) : []);
+  const offerTargets = new Set(repliesOn(workspaceId) ? (await campaignsOf(workspaceId, { limit: 200 })).filter((c) => c.status !== 'archived').map((c) => c.target_id) : []);
   const hasOffer = (p: Post) => p.post_targets.some((t) => offerTargets.has(t.id));
   const todos = todoList.items;
 

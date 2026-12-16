@@ -39,7 +39,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<'
           <p className="sub">Name, time zone and the rules Own Your Post enforces for this business</p>
         </div>
         <div className="row">
-          {repliesOn() && <Link className="button secondary" href={`/w/${workspaceId}/settings/replies`}><Icon name="link" /> Own Your Replies</Link>}
+          {repliesOn(workspaceId) && <Link className="button secondary" href={`/w/${workspaceId}/settings/replies`}><Icon name="link" /> Own Your Replies</Link>}
           {can(role, 'api_keys.manage') && <Link className="button secondary" href={`/w/${workspaceId}/settings/api`}>API and webhooks</Link>}
           {can(role, 'members.manage') && <Link className="button secondary" href={`/w/${workspaceId}/activity`}><Icon name="activity" /> Activity log</Link>}
         </div>

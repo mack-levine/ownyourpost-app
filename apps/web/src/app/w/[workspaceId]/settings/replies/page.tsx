@@ -22,7 +22,7 @@ export default async function RepliesSettings({ params, searchParams }: PageProp
   const { notice, problem } = await searchParams;
   const { role, workspace } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const may = can(role, 'account.connect');
-  const on = repliesOn();
+  const on = repliesOn(workspaceId);
   const [conn, offers] = on ? await Promise.all([connectionOf(workspaceId), campaignsOf(workspaceId, { limit: 10 })]) : [null, []];
   const n = typeof notice === 'string' ? NOTICES[notice] : undefined;
   const origins = allowedOrigins();

@@ -30,7 +30,7 @@ function ago(iso: string | null): string {
 export async function RepliesCard({ workspaceId, postId, business, role, tz, notice, problem }: {
   workspaceId: string; postId: string; business: string; role: Role; tz: string; notice?: string; problem?: string;
 }) {
-  if (!repliesOn()) return null;
+  if (!repliesOn(workspaceId)) return null;
   const destinations = await instagramDestinations(workspaceId, postId);
   if (!destinations.length) return null;
   const [conn, all] = await Promise.all([connectionOf(workspaceId), campaignsOf(workspaceId, { limit: 50 })]);

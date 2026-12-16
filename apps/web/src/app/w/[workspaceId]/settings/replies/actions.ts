@@ -10,7 +10,7 @@ const back = (workspaceId: string, q: Record<string, string>): never =>
   redirect(`/w/${workspaceId}/settings/replies?${new URLSearchParams(q).toString()}`);
 
 export async function startConnection(workspaceId: string, form: FormData) {
-  if (!repliesOn()) back(workspaceId, {});
+  if (!repliesOn(workspaceId)) back(workspaceId, {});
   const { userId, workspace } = await requireWorkspaceAction(workspaceId, 'account.connect');
   const origin = String(form.get('origin') ?? '').trim();
   const code = String(form.get('code') ?? '').trim();
