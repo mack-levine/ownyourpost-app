@@ -36,8 +36,10 @@ Read on developers.facebook.com on 2026-12-16. Treat as needing a re-check befor
 - Private replies: `POST /<IG_ID>/messages` with `{"recipient":{"comment_id":…},"message":{"text":…}}` and a bearer
   token (graph.facebook.com for Facebook Login, graph.instagram.com for Instagram Login). Page states one message per
   commenter, within 7 days of the comment. Last updated Jun 30 2026 per the page.
-- Permissions listed for it: `instagram_basic`, `instagram_manage_comments`, `pages_read_engagement` (and the
-  Instagram Login business equivalents). Messaging permissions may also be required; confirm in the review flow.
+- Permissions listed for it (re-read 2026-12-16): Instagram Login `instagram_business_basic` +
+  `instagram_business_manage_comments`; Facebook Login `instagram_basic`, `instagram_manage_comments`,
+  `pages_read_engagement` (plus `ads_management`, `ads_read` for a Business Manager role on the Page). No messaging
+  permission is listed. Webhooks `comments` and `live_comments` are listed as required.
 - Rate limiting: 750 calls per hour per Instagram professional account for posts and Reels; throttle codes 4, 17, 32,
   613; `X-Business-Use-Case-Usage` carries `estimated_time_to_regain_access` in minutes.
 - Webhook `comments` field value: `from {id, username, self_ig_scoped_id}`, `id`, `media {id, media_product_type,
@@ -52,7 +54,11 @@ Open questions to settle before review:
 2. "One message per commenter": per comment, or per person per post? The code allows one per comment and one per
    person per post, the stricter reading.
 3. Does each professional account need `subscribed_apps` for the `comments` field, and does that need a Page token?
-4. Can an accepted private reply land in the person's Requests folder? (The research brief says yes; unverified.)
+4. Settled 2026-12-16: the private replies page says the reply goes to the Requests folder if the person does not
+   follow the account, otherwise to their inbox.
+5. Does a business that only connects its own accounts need App Review at all? Meta's Instagram App Review page says
+   apps serving only a business the developer owns or manages don't, but the Instagram Messaging "your own business"
+   page talks about completing App Review. Settle this before planning a pilot.
 
 ## What's left before any real message
 
