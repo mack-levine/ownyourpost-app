@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { brand } from '@/lib/brand';
 import { Icon, Mark } from './ui/icons';
 import { Pf } from './ui/platform';
-import { SiteActions, SiteFooter } from './site-footer';
+import { signupsClosed } from '@/lib/signups';
+import { SiteActions, SiteFooter, StartButton } from './site-footer';
 
 const DESCRIPTION =
   'Open-source social media scheduler. Write posts yourself or let your agent draft them through MCP for you to approve. ' +
@@ -25,8 +26,9 @@ const POSTS_ITSELF = ['bluesky', 'mastodon', 'telegram', 'discord', 'slack'];
 const WAITS_ON_META = ['instagram', 'facebook_page', 'threads'];
 const REMINDS = ['x', 'tiktok', 'youtube', 'linkedin', 'pinterest', 'google_business'];
 
-export function Marketing() {
+export async function Marketing() {
   const { name, origin, sourceUrl } = brand();
+  const closed = await signupsClosed();
   const mcpUrl = `${origin}/mcp`;
   // The skill and API links are paths inside a GitHub repository (HEAD is its default branch). A copy whose code lives
   // elsewhere gets a plain "Source code" link and no deep links that might not exist there.
@@ -55,9 +57,10 @@ export function Marketing() {
               Claude or another agent draft it for you to approve.
             </p>
             <div className="row">
-              <Link className="button lg" href="/login">Start free</Link>
+              <StartButton closed={closed} large />
               <a className="button secondary lg" href="#agents">Connect an agent</a>
             </div>
+            {closed && <p className="site-fine">{name} isn’t open yet. I’m using it for my own businesses first. Join the waitlist and I’ll let you know when it opens.</p>}
             <p className="site-fine">
               No card. Open source under AGPL-3.0, so you can use this hosted version or <a href={sourceUrl}>run your own copy</a>.
               {' '}{name} never asks for your main password.
@@ -208,7 +211,7 @@ export function Marketing() {
             <p className="eyebrow">Pricing</p>
             <h2>Free while it’s new</h2>
             <p>{name} doesn’t charge today and doesn’t ask for a card. When paid plans exist, they’ll be on this page before anyone is billed.</p>
-            <Link className="button lg" href="/login">Start free</Link>
+            <StartButton closed={closed} large />
           </article>
         </section>
       </main>

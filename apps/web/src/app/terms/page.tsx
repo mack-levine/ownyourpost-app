@@ -17,6 +17,9 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+// The top bar asks the database whether sign-ups are open, so the page is rebuilt every few minutes.
+export const revalidate = 300;
+
 export default function TermsPage() {
   const { name, supportEmail } = brand();
   return (

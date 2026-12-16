@@ -89,6 +89,7 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
     <main id="main" className="shell">
       <Link href="/" className="muted back">← All businesses</Link>
       <h1>Threads, Instagram, Facebook, YouTube, Pinterest and X setup</h1>
+      <p><Link href="/setup/waitlist">Waitlist and who can sign up</Link></p>
       {section('instagram', instagram,
         'Meta gives Own Your Post an app ID, a secret and a login configuration ID. You make them in Meta’s developer dashboard and paste them here. It takes about 15 minutes and is free.',
         <>

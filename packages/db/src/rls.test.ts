@@ -74,6 +74,7 @@ function seedSql(o: Org): string {
       values ('${ws}', '${acct}', '${target}', 'target:${target}', 'red', 'fake.rejected', 'A post failed.', 'Press Retry.', now(), now());
     insert into rate_buckets (key, tokens, updated_at) values ('account:${acct}:posts', 1, now());
     insert into engine_config (key, value) values ('test_${tag}', 'x');
+    insert into waitlist (name, email) values ('Seed ${tag}', 'seed-${tag}@example.test');
     insert into account_secrets (account_id, ciphertext) values ('${acct}', 'v1.sealed-${tag}');
     insert into platform_apps (provider, app_id, secret_ciphertext) values ('seed_${tag}', '123456', 'v1.sealed-${tag}');
     insert into mastodon_apps (host, redirect_uri, client_id, secret_ciphertext) values (lower('seed-${tag}.mastodon.example'), 'https://app.example.test/cb', 'client-${tag}', 'v1.sealed-${tag}');

@@ -1,11 +1,12 @@
 'use client';
 
 import { useActionState } from 'react';
+import Link from 'next/link';
 import { sendSignInLink, type LoginState } from './actions';
 
 export const NEXT_KEY = 'sentstamp.next';
 
-export function LoginForm({ next }: { next: string | null }) {
+export function LoginForm({ next, closed = false }: { next: string | null; closed?: boolean }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(sendSignInLink, { status: 'idle' });
   return (
     <form
@@ -36,7 +37,7 @@ export function LoginForm({ next }: { next: string | null }) {
       </label>
       <button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Email me a sign-in link'}</button>
       <div id="login-status" role="status" aria-live="polite">
-        {state.status === 'sent' && <p className="notice ok">If that address can sign in, a link is on its way. It works once and expires in an hour. Check spam if you don&apos;t see it in a minute.</p>}
+        {state.status === 'sent' && <p className="notice ok">If that address can sign in, a link is on its way. It works once and expires in an hour. Check spam if you don&apos;t see it in a minute.{closed && <> No account yet? You won&apos;t get a link. <Link href="/waitlist">Join the waitlist</Link> instead.</>}</p>}
         {state.status === 'invalid' && <p className="notice bad">Enter a full email address, like name@example.com.</p>}
         {state.status === 'error' && <p className="notice bad">We could not send the link. Wait a minute and try again.</p>}
         {state.status === 'rate_limited' && (

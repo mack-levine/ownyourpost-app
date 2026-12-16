@@ -19,6 +19,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // Every statement here was checked against the code on 7 December 2026.
 // Change the page when the product changes what it keeps or who it shares with.
+// The top bar asks the database whether sign-ups are open, so the page is rebuilt every few minutes.
+export const revalidate = 300;
+
 export default function PrivacyPage() {
   const { name, supportEmail, mediaOrigin } = brand();
   return (

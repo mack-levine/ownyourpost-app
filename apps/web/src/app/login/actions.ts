@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { userClient } from '@/lib/supabase/server';
 import { serverEnv } from '@/lib/env';
+import { mayCreateAccount } from '@/lib/signups';
 
 export interface LoginState {
   status: 'idle' | 'sent' | 'invalid' | 'rate_limited' | 'error';
@@ -19,13 +20,21 @@ export async function sendSignInLink(_prev: LoginState, form: FormData): Promise
   // verifier), and people often open the email elsewhere. The session arrives in the link's fragment and
   // app/auth/confirm stores it.
   const env = serverEnv();
+  // While sign-ups are closed (migration 0063), only an existing account or an address the operator let in gets
+  // a link. The database refuses a new account anyway; asking Supabase not to make one keeps its answer clean.
+  const shouldCreateUser = await mayCreateAccount(parsed.data);
   const supabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
     auth: { flowType: 'implicit', persistSession: false, autoRefreshToken: false },
   });
   const { error } = await supabase.auth.signInWithOtp({
     email: parsed.data,
-    options: { emailRedirectTo: `${env.APP_URL}/auth/confirm`, shouldCreateUser: true },
+    options: { emailRedirectTo: `${env.APP_URL}/auth/confirm`, shouldCreateUser },
   });
+  // No account and none may be made: the same "sent" answer as everyone else, so the form never says who has an
+  // account. The page tells new people about the waitlist.
+  if (error && !shouldCreateUser && (error.code === 'otp_disabled' || error.code === 'signup_disabled' || error.status === 422)) {
+    return { status: 'sent', email: parsed.data };
+  }
   if (error) {
     console.error('sign-in link failed', error.status, error.code);
     return { status: error.code === 'over_email_send_rate_limit' ? 'rate_limited' : 'error', email: parsed.data };
