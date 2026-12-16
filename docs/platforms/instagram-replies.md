@@ -9,7 +9,7 @@ setting, permission, webhook subscription or review has been requested or change
 When someone comments exactly the approved keyword on a post with a native offer, Own Your Post sends that commenter
 one private reply with the approved words and the offer link. Nothing else: no follow-ups, no other messages.
 
-## Safety rules (enforced in `supabase/migrations/0064_replies.sql` and `packages/replies`)
+## Safety rules (enforced in `supabase/migrations/0066_replies.sql` and `packages/replies`)
 
 - A person with approval rights approves the exact reply. The approval is a hash of destination, account, keyword,
   words with the real link, expiry, cap and revision; it is checked again right before every send. Any change needs a
