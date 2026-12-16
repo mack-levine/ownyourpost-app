@@ -110,8 +110,9 @@ describe('start_upload and finish_upload', () => {
     const [row] = await svc<{ mime: string; duration_ms: number; checksum_sha256: string; alt_text: string; workspace_id: string }>(
       `select mime, duration_ms, checksum_sha256, alt_text, workspace_id from media_assets where id = $1`, [up!.mediaId]);
     expect(row).toEqual({ mime: 'video/mp4', duration_ms: 14000, checksum_sha256: createHash('sha256').update(file).digest('hex'), alt_text: 'A map filling in', workspace_id: zip });
-    // Finishing twice is harmless.
-    expect(await call(WRITE, 'finish_upload', { ticket: up!.ticket, width: 1080, height: 1920, durationMs: 14000 })).toMatchObject({ isError: false });
+    // Finishing twice is harmless, and answers with what the first call saved.
+    expect(await call(WRITE, 'finish_upload', { ticket: up!.ticket, altText: 'Other', width: 720, height: 1280, durationMs: 9000 }))
+      .toMatchObject({ isError: false, structuredContent: { media: { id: up!.mediaId, width: 1080, height: 1920, durationMs: 14000, altText: 'A map filling in' } } });
     const made = await call(WRITE, 'create_post', { caption: 'Fourteen states', accounts: [{ id: ig }, { id: x }], media: [up!.mediaId] });
     expect(made).toMatchObject({ isError: false, structuredContent: { post: { status: 'draft' } } });
   });

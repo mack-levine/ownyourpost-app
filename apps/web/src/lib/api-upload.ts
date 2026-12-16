@@ -150,10 +150,14 @@ export async function finishUpload(deps: ApiDeps, key: ApiKey, uploads: UploadDe
   const durationMs = video ? (args.durationMs as number | undefined) ?? null : null;
   const saved = await record(deps, biz.keyId, { assetId: t.assetId, key: t.key, mime: t.mime, bytes: t.bytes, width: width ?? null, height: height ?? null, durationMs, checksum: hash.digest('hex'), alt }, drop);
   if (saved) return saved;
+  // Answer with what is saved, not what this call sent: a repeated finish_upload keeps the first call's details.
+  const { data, error } = await deps.rpc('api_media_info', { p_key_id: biz.keyId, p_ids: [t.assetId] });
+  const row = !error && Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : undefined;
+  if (!row) return apiError(500, 'server_error', 'The file was saved, but its details could not be read back. Call finish_upload again.');
   return apiJson({
     media: {
-      id: t.assetId, mime: t.mime, bytes: t.bytes, width: width ?? null, height: height ?? null,
-      durationMs, altText: alt || null,
+      id: t.assetId, mime: row.mime, bytes: row.bytes, width: row.width ?? null, height: row.height ?? null,
+      durationMs: row.durationMs ?? null, altText: row.altText ?? null,
     },
   }, 201);
 }
