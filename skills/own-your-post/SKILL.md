@@ -31,7 +31,7 @@ One connection or key reaches one business. To work on another business, or to g
 
 Pass `scheduledAt` as a future ISO 8601 time with the business's zone, for example `2027-01-15T09:00:00-05:00`. The post then waits for a person to approve it, and goes out at that time only after approval. Ask the person for the time and zone if they have not said. A time that has passed is refused (`time_in_past`).
 
-## Photos
+## Photos and videos
 
 `create_post` takes media ids, not files. When the photo is at a public https address that opens the photo itself, call `add_photo_from_url` with that `url` and an `altText`; it returns `media.id`. It works over a sign-in connection or a key, as long as it can write. If it answers `photo_not_fetched`, the address redirects, is not public, or is not a JPEG or PNG under 4 MB: ask for a direct link or have the person add the photo in Own Your Post.
 
@@ -46,7 +46,15 @@ Content-Type: image/jpeg   (or image/png)
 
 The answer has `media.id`; pass it in `create_post`'s `media`. A media id from another business is refused (`unknown_photo`). Always write alt text that says what is in the photo. Do not upload a photo of a child unless the person says the family agreed; a business that asks for child consent refuses the post until someone confirms it in Own Your Post (`child_consent_needed`).
 
-Sign-in connections reach the MCP server only; the REST API takes keys. If the photo is a file and there is no key, do not upload. Tell the person to add the photo in Own Your Post, and save a text-only draft only for accounts that take a post without a photo. Instagram, TikTok and Pinterest need a photo, and YouTube needs a video, which the API cannot upload; leave those out.
+A photo or video that is a file on the person's computer can also go in over the MCP server, with a sign-in connection or a key, in three steps:
+
+1. `start_upload` with `filename` (with its extension, like `reel.mp4`), `mime` (`video/mp4`, `video/quicktime`, `image/jpeg` or `image/png`), `bytes` (the file's exact size) and `accountId`. It returns `upload.url`, `upload.ticket` and `upload.mediaId`.
+2. PUT the file's bytes to `upload.url` with its content type: `curl -sS -X PUT -H "content-type: video/mp4" --data-binary @reel.mp4 "<url>"`.
+3. `finish_upload` with the `ticket` and an `altText`. For a video, also pass `width`, `height` and `durationMs`; read them with `ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of json reel.mp4` (duration is in seconds there; multiply by 1,000). It returns `media.id` for `create_post`.
+
+A video at a public https address that opens the file itself can be copied with `add_video_from_url` (`url`, `accountId`, `altText`, and `width`, `height`, `durationMs` when known). If it answers `video_not_fetched`, use the three-step upload instead.
+
+Limits: videos are MP4 or MOV up to 50 MB; photos are JPEG or PNG up to 4,000,000 bytes. A ticket lasts one hour; after `upload_expired`, call `start_upload` again. A post takes one video on its own, or up to 10 photos.
 
 ## When a call is refused
 
