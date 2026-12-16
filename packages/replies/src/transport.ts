@@ -50,7 +50,9 @@ export class MetaReplyTransport implements ReplyTransport {
   }
 
   async send(r: ReplyRequest): Promise<SendOutcome> {
-    const token = await this.o.tokenFor(r.accountId);
+    let token: string;
+    // No token means no request left, so this is a plain refusal, not an unknown outcome.
+    try { token = await this.o.tokenFor(r.accountId); } catch { return { outcome: 'rejected', reason: 'the Instagram account needs connecting again' }; }
     let res: Response;
     try {
       res = await (this.o.fetch ?? fetch)(`https://graph.facebook.com/${this.o.graphVersion}/${r.accountId}/messages`, {
@@ -80,7 +82,8 @@ export class MetaReplyTransport implements ReplyTransport {
 
   async commentCreatedAt(accountId: string, commentId: string): Promise<string | null> {
     // UNVERIFIED (docs/platforms/instagram-replies.md, open question 2): the IG Comment node's `timestamp` field.
-    const token = await this.o.tokenFor(accountId);
+    let token: string;
+    try { token = await this.o.tokenFor(accountId); } catch { return null; }
     try {
       const res = await (this.o.fetch ?? fetch)(`https://graph.facebook.com/${this.o.graphVersion}/${commentId}?fields=timestamp`, {
         headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(10_000),

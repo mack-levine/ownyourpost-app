@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { META_VERSION } from '@sentstamp/connectors';
+import { MetaReplyTransport, runOnce, type Rpc } from '@sentstamp/replies';
+import { accountSecrets } from '@/lib/publisher';
+import { replyTokens } from '@/lib/replies/native-tokens';
+import { adminClient } from '@/lib/supabase/admin';
+import { hasTokenKey, tokenKey } from '@/lib/token-box';
 
 // The native replies worker (docs/platforms/instagram-replies.md), for a scheduler to call every minute with
-// REPLIES_WORKER_KEY as a bearer token. Off, answering 404, unless REPLIES_NATIVE=on.
-//
-// It refuses to run without a real transport: a fake one would record replies as sent when nothing was. The Meta
-// transport (packages/replies/src/transport.ts) is built and tested against recorded answers, but looking up each
-// account's Instagram token for it is not connected in this build, so this answers 501 until that is done and
-// reviewed. Nothing here sends anything today.
+// REPLIES_WORKER_KEY as a bearer token. Off, answering 404, unless REPLIES_NATIVE=on, and it sends nothing unless
+// REPLIES_NATIVE_TRANSPORT=meta as well. It only ever replies for offers an owner approved, word for word.
 export const dynamic = 'force-dynamic';
 
 const same = (a: string, b: string) => {
@@ -23,5 +25,29 @@ export async function POST(request: Request) {
   if (process.env.REPLIES_NATIVE_TRANSPORT !== 'meta') {
     return NextResponse.json({ error: 'No reply transport is switched on, so nothing was matched or sent.' }, { status: 503 });
   }
-  return NextResponse.json({ error: 'The Meta transport needs its account token lookup connected and reviewed before it can run.' }, { status: 501 });
+  if (!hasTokenKey()) return NextResponse.json({ error: 'not set up' }, { status: 503 });
+
+  const db = adminClient();
+  // Set-returning functions come back as rows; the others as one value.
+  const rpc: Rpc = async (fn, args) => {
+    const { data, error } = await db.rpc(fn, args);
+    if (error) throw new Error(`${fn}: ${error.code}`);
+    return Array.isArray(data) ? data : [data];
+  };
+  const accounts = async (instagramId: string) => {
+    const { data, error } = await db.from('social_accounts').select('id').eq('platform', 'instagram')
+      .eq('platform_account_id', instagramId).is('removed_at', null).order('id');
+    if (error) throw new Error(`social_accounts: ${error.code}`);
+    return (data ?? []).map((a) => a.id as string);
+  };
+  const transport = new MetaReplyTransport({
+    enabled: true, env: process.env, graphVersion: META_VERSION,
+    tokenFor: replyTokens(accounts, accountSecrets(db), tokenKey()),
+  });
+  try {
+    return NextResponse.json(await runOnce(rpc, transport, `worker-${randomUUID()}`));
+  } catch (e) {
+    console.error('replies worker:', e instanceof Error ? e.message : 'error');
+    return NextResponse.json({ error: 'The run stopped part way. Anything already sent is recorded.' }, { status: 500 });
+  }
 }

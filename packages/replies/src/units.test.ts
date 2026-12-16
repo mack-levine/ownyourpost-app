@@ -110,6 +110,14 @@ describe('Meta transport', () => {
     expect(() => new MetaReplyTransport({ ...o, enabled: false, env: { REPLIES_NATIVE_TRANSPORT: 'meta' } })).toThrow(/switched off/);
     expect(() => new MetaReplyTransport({ ...o, enabled: true, env: {} })).toThrow(/switched off/);
   });
+  it('a missing sign-in is a refusal with no call made, never an unknown outcome', async () => {
+    let calls = 0;
+    const m = new MetaReplyTransport({ enabled: true, env: { REPLIES_NATIVE_TRANSPORT: 'meta' }, graphVersion: 'v27.0',
+      tokenFor: async () => { throw new Error('none'); }, fetch: async () => { calls++; return new Response('{}'); } });
+    expect(await m.send({ accountId: '1', commentId: '2', text: 'x' })).toEqual({ outcome: 'rejected', reason: 'the Instagram account needs connecting again' });
+    expect(await m.commentCreatedAt('1', '2')).toBeNull();
+    expect(calls).toBe(0);
+  });
   it('maps answers: accepted, throttled (retry), refused, and unknown when the answer is lost', async () => {
     const make = (f: () => Promise<Response>) => new MetaReplyTransport({ enabled: true, env: { REPLIES_NATIVE_TRANSPORT: 'meta' }, graphVersion: 'v27.0', tokenFor: async () => 't', fetch: f });
     const req = { accountId: '1001', commentId: '11', text: 'hi' };

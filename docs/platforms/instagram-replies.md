@@ -1,7 +1,7 @@
 # Instagram native replies (Own Your Replies, native mode)
 
-Status, 2026-12-16: built and tested against a fake Meta and recorded answers. Off. Cannot send in this build: the
-worker route refuses to run until the Meta adapter's account token lookup is connected and reviewed. No Meta app
+Status, 2026-12-16: built and tested against a fake Meta and recorded answers. Off. The
+worker route sends nothing unless REPLIES_NATIVE=on and REPLIES_NATIVE_TRANSPORT=meta, and only for offers an owner approved word for word. No Meta app
 setting, permission, webhook subscription or review has been requested or changed.
 
 ## What it does
@@ -62,7 +62,8 @@ Open questions to settle before review:
 
 ## What's left before any real message
 
-1. Connect `tokenFor` in the worker to the account token store (`lib/token-sessions.ts`) and review it.
+1. Done 2026-12-16: the worker looks up the saved sign-in for the exact Instagram account (`lib/replies/native-tokens.ts`);
+   a missing sign-in is recorded as refused with no call made. Needs review before any real run.
 2. Native screens: approval screen showing the exact reply with the real link, keyword, expiry, cap; per-post pause.
    (The database functions exist; the composer only shows native as unavailable.)
 3. Meta app: add the comments webhook, permissions above, app review with a screencast, business verification.
