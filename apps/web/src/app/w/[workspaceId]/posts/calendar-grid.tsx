@@ -16,6 +16,8 @@ export interface Pill {
   thumb?: { url: string; video: boolean; more: number };
   /** On the calendar for all businesses: which business the post belongs to, and its color. */
   workspaceId?: string; color?: string; business?: string;
+  /** Has an Own Your Replies offer that hasn't ended. */
+  offer?: boolean;
 }
 export interface Cell { key: string; day: number; title: string; out: boolean; today: boolean; past: boolean; posts: Pill[]; more: number }
 
@@ -87,12 +89,13 @@ export function CalendarGrid({ workspaceId, view, cells, canEdit, weekQuery, all
               <div className="cal-pills stack" style={{ gap: 4 }}>
                 {c.posts.map((p) => (
                   <Link
-                    key={p.id} href={postHref(p)} className={`cal-pill ${p.tone}`} title={`${p.business ? `${p.business} · ` : ''}${p.time} · ${p.state} · ${p.caption}`}
+                    key={p.id} href={postHref(p)} className={`cal-pill ${p.tone}`} title={`${p.business ? `${p.business} · ` : ''}${p.time} · ${p.state}${p.offer ? ' · has an offer' : ''} · ${p.caption}`}
                     draggable={canEdit && p.movable}
                     onDragStart={canEdit && p.movable ? (e) => { e.dataTransfer.setData(TYPE, p.id); e.dataTransfer.effectAllowed = 'move'; } : undefined}
                   >
                     {p.color && <span className="dot" style={{ ['--biz' as string]: p.color, width: 8, height: 8 }} />}
                     <span className="t">{p.time}</span>
+                    {p.offer && <span className="cal-offer" title="Has a comment-to-email offer" aria-label="Has an offer"><Icon name="link" size={12} /></span>}
                     <span className="pfs">
                       {p.platforms.slice(0, view === 'week' ? 8 : 3).map((pl, i) => <Pf key={`${pl}${i}`} platform={pl} />)}
                       {view === 'month' && p.platforms.length > 3 && <span className="n">+{p.platforms.length - 3}</span>}

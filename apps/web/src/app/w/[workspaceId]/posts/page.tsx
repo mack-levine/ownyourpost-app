@@ -19,6 +19,8 @@ import { MediaView } from '@/app/ui/media-view';
 import { bulkPosts, restorePost } from './[postId]/actions';
 import { PostItYourself } from './[postId]/post-it-yourself';
 import { CalendarGrid, type Cell, type Pill } from './calendar-grid';
+import { repliesOn } from '@/lib/replies/service';
+import { campaignsOf } from '@/lib/replies/store';
 import { Filters } from './filters';
 
 export const metadata: Metadata = { title: 'Calendar' };
@@ -84,6 +86,9 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
     loadBusinesses(),
   ]);
   const todoList = await loadTodos(businesses, workspaceId);
+  // Own Your Replies: destinations with an offer that hasn't ended get a small mark.
+  const offerTargets = new Set(repliesOn(workspaceId) ? (await campaignsOf(workspaceId, { limit: 200 })).filter((c) => c.status !== 'archived').map((c) => c.target_id) : []);
+  const hasOffer = (p: Post) => p.post_targets.some((t) => offerTargets.has(t.id));
   const todos = todoList.items;
 
   const editor = can(role, 'post.draft');
@@ -105,7 +110,7 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
   };
   const filterQuery = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
 
-  const pill = (p: Post): Pill => ({ ...basePill(p), thumb: thumbs.get(p.id) });
+  const pill = (p: Post): Pill => ({ ...basePill(p), thumb: thumbs.get(p.id), offer: hasOffer(p) });
   const basePill = (p: Post): Pill => {
     const live = p.post_targets.filter((t) => t.status !== 'cancelled');
     const inApp = p.post_targets.filter(isInApp);
@@ -170,6 +175,7 @@ export default async function CalendarPage({ params, searchParams }: PageProps<'
             <span className="clip clamp" style={{ flex: '1 1 auto' }}>{p.base_caption}</span>
             <span className="chips">
               {p.campaign && <span className="chip">{p.campaign}</span>}
+              {hasOffer(p) && <span className="chip blue" title="Has a comment-to-email offer">Offer</span>}
               {photos > 0 && <span className="chip grey"><Icon name="image" size={13} />{photos}</span>}
               {states.map((s) => <span key={s.text} className={`chip ${s.tone}`}>{s.text}</span>)}
             </span>

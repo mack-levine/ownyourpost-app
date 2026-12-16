@@ -28,8 +28,10 @@ function build(): Record<string, Row[]> {
     { id: id(1, 1), org_id: ORG, name: "Pine Hill Pottery", timezone: 'America/New_York' },
     { id: id(1, 2), org_id: ORG, name: 'Night Owl', timezone: 'America/New_York' },
     { id: id(1, 3), org_id: ORG, name: 'Studio Notes', timezone: 'America/New_York' },
+    // Own Your Replies practice campaign (docs/replies.md). A made-up bakery; nothing about it is real.
+    { id: id(1, 4), org_id: ORG, name: "Jack's Cookies", timezone: 'America/New_York' },
   ];
-  const [zip, nightowl, builds] = workspaces.map((w) => w.id as string) as [string, string, string];
+  const [zip, nightowl, builds, jacks] = workspaces.map((w) => w.id as string) as [string, string, string, string];
 
   const acct = (n: number, workspace_id: string, platform: string, handle: string, publish_mode = 'assisted', status = 'active'): Row =>
     ({ id: id(2, n), workspace_id, platform, handle, publish_mode, status, removed_at: null, display_name: null });
@@ -40,6 +42,7 @@ function build(): Record<string, Row[]> {
     acct(7, zip, 'youtube', 'pinehillpottery'), acct(8, zip, 'pinterest', 'pinehillpottery'),
     acct(9, nightowl, 'x', 'nightowl_comics'), acct(10, nightowl, 'bluesky', 'nightowlcomics.bsky.social', 'auto', 'needs_reauth'),
     acct(11, builds, 'x', 'studio__notes'), acct(12, builds, 'linkedin', 'studionotes'),
+    acct(13, jacks, 'instagram', 'jackscookies.practice', 'auto'), acct(14, jacks, 'facebook_page', 'jackscookies.practice'),
   ];
   const account = (n: number) => social_accounts[n - 1]!;
 
@@ -50,8 +53,9 @@ function build(): Record<string, Row[]> {
     ['Skulls', '#3a2a6b', '#b08cff', null],
     ['Launch', '#1c1c1e', '#6b6b73', 'A laptop on a desk showing a build log'],
     ['Gift', '#b0306a', '#ff9cc4', null],
+    ['Cookies', '#7a4a1d', '#e8b86b', 'A tray of brown butter chocolate chip cookies on a cooling rack'],
   ].map(([label, a, b, alt], i) => ({
-    id: id(3, i + 1), workspace_id: i === 3 ? nightowl : i === 4 ? builds : zip, mime: 'image/jpeg', width: 1600, height: 1600,
+    id: id(3, i + 1), workspace_id: i === 3 ? nightowl : i === 4 ? builds : i === 6 ? jacks : zip, mime: 'image/jpeg', width: 1600, height: 1600,
     bytes: 240_000 + i * 61_000, alt_text: alt, r2_key: `ws/practice/originals/${i + 1}/photo-${i + 1}.jpg`,
     created_at: at(-(i + 1) * DAY), preview: picture(label as string, a as string, b as string), post_media: [] as Row[],
   }));
@@ -185,6 +189,15 @@ function build(): Record<string, Row[]> {
   post(nightowl, day(3, 12), 'Pull list holders: your box is ready at the counter.', [{ account: 9, status: 'scheduled' }]);
   post(nightowl, null, 'Every series we stock, on one shelf map.', [{ account: 9, status: 'draft' }]);
 
+  // Jack's Cookies: the Own Your Replies practice campaign. One post went out last week, the menu post is next.
+  post(jacks, day(-6, 9), 'Last week: the oatmeal raisin sold out by ten. Comment MENU for the full list.', [
+    { account: 13, status: 'published', permalink: 'https://www.instagram.com/p/practicejacks1/', delayMin: 2 },
+  ], { media: [7], label: 'Weekly menu' });
+  post(jacks, day(2, 8), "This week's cookie menu is here. Brown butter chocolate chip is back. Comment MENU and we'll send you the full list.", [
+    { account: 13, status: 'scheduled' }, { account: 14, status: 'scheduled' },
+  ], { media: [7], label: 'Weekly menu' });
+  post(jacks, null, 'Saturday pickup window moves to 9 to noon starting next week.', [{ account: 13, status: 'draft' }]);
+
   // Studio Notes: mostly drafts.
   post(builds, day(-5, 9), 'the scheduling tool posted on its own this week... then nothing went out... turns out i never connected an account to it', [
     { account: 11, status: 'published', permalink: 'https://x.com/studio__notes/status/practice6', delayMin: 30 },
@@ -199,6 +212,7 @@ function build(): Record<string, Row[]> {
     { workspace_id: zip, blocked_platforms: ['linkedin'], require_child_consent: true, require_owner_approval_for_changes: false, lock_account_names: false },
     { workspace_id: nightowl, blocked_platforms: [], require_child_consent: false, require_owner_approval_for_changes: false, lock_account_names: false },
     { workspace_id: builds, blocked_platforms: [], require_child_consent: false, require_owner_approval_for_changes: false, lock_account_names: false },
+    { workspace_id: jacks, blocked_platforms: [], require_child_consent: false, require_owner_approval_for_changes: false, lock_account_names: false },
   ];
   const audit_log: Row[] = [
     ['post.create', -2 * HOUR], ['target.published', -5 * HOUR], ['post.revise', -9 * HOUR], ['media.delete', -26 * HOUR],
@@ -256,7 +270,7 @@ export function fixtureTables(): Record<string, Row[]> {
 }
 
 /** Stand-ins for the database functions the app calls. Writes succeed and change nothing. */
-export function fixtureRpc(name: string, _args: Record<string, unknown>): unknown {
+export function fixtureRpc(name: string, args: Record<string, unknown>): unknown {
   const t = fixtureTables();
   switch (name) {
     case 'list_members':
@@ -266,7 +280,7 @@ export function fixtureRpc(name: string, _args: Record<string, unknown>): unknow
         { user_id: id(9, 3), email: 'approver@example.test', role: 'approver' },
       ];
     case 'create_post':
-    case 'create_post_with_threads': return t.posts!.find((p) => p.status === 'scheduled')!.id;
+    case 'create_post_with_threads': return (t.posts!.find((p) => p.status === 'scheduled' && p.workspace_id === args.p_workspace_id) ?? t.posts!.find((p) => p.status === 'scheduled'))!.id;
     case 'create_workspace': return t.workspaces![0]!.id;
     case 'add_assisted_account': return t.social_accounts![0]!.id;
     case 'is_operator': return true;

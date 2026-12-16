@@ -10,6 +10,9 @@ import { readRepeat, ruleJson } from '@/lib/repeat';
 import { PLATFORM_LABELS } from '@/lib/platforms';
 import { adminClient } from '@/lib/supabase/admin';
 import { AUTO_THREADS, COMPOSER_ACCOUNT_COLUMNS } from '@/lib/composer-accounts';
+import { offerFromForm, wantsOffer } from '@/lib/replies/offer-form';
+import { explain, repliesOn, saveLinkOffer } from '@/lib/replies/service';
+import { instagramDestinations } from '@/lib/replies/store';
 
 export interface ComposeState { errors: string[] }
 
@@ -290,6 +293,13 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
   const d = await readDraft(workspaceId, workspace.timezone, form, errors);
   const rule = readRepeat(form, d.scheduledAt ? String(form.get('date') ?? '') : null, errors);
   if (rule && d.threads.size) errors.push('A repeating post can’t be split into a thread yet. Write a shorter version, or turn off the repeat.');
+  // Own Your Replies: an offer for the post's Instagram destination, checked before anything is saved.
+  const ask = repliesOn(workspaceId) && wantsOffer(form) ? offerFromForm(form) : null;
+  if (ask) {
+    errors.push(...ask.problems);
+    if (rule) errors.push('A repeating post can’t carry an offer yet. Turn off the repeat, or add the offer on the post’s page later.');
+    if (!d.accounts.some((a) => a.platform === 'instagram')) errors.push('An offer needs an Instagram account under Where it goes.');
+  }
   if (errors.length) return { errors };
 
   const db = adminClient();
@@ -316,7 +326,21 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
   });
   if (error || typeof postId !== 'string') return saveError(error?.message);
   if (d.label) await db.rpc('set_post_label', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_label: d.label });
-  redirect(`/w/${workspaceId}/posts/${postId}?notice=${d.scheduledAt ? 'created' : 'draft'}`);
+  const replies = ask ? await attachOffer(userId, workspaceId, postId, ask.offer) : '';
+  redirect(`/w/${workspaceId}/posts/${postId}?notice=${d.scheduledAt ? 'created' : 'draft'}${replies}`);
+}
+
+// The post is saved whatever happens here; the post's Replies card says what still needs doing.
+async function attachOffer(userId: string, workspaceId: string, postId: string, offer: Parameters<typeof saveLinkOffer>[3]): Promise<string> {
+  try {
+    for (const dest of await instagramDestinations(workspaceId, postId)) {
+      const r = await saveLinkOffer(userId, workspaceId, dest.target_id, offer);
+      if (!r.linked) return `&replies_problem=${encodeURIComponent(`The offer is saved, but its link isn’t ready: ${r.error}`)}#replies`;
+    }
+    return '&replies_notice=linked#replies';
+  } catch (e) {
+    return `&replies_problem=${encodeURIComponent(`The post is saved, but the offer isn’t: ${explain(e)}`)}#replies`;
+  }
 }
 
 // Changes a post that has not gone out: its words, each account's own wording, its accounts, photos, label and time.
