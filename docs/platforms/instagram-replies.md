@@ -69,7 +69,7 @@ Open questions to settle before review:
 - [ ] Permissions requested: `instagram_manage_comments` (+ messaging permission if required), with use-case text.
 - [ ] Screencast: owner connects account, creates offer, approves exact reply, test user comments keyword, reply arrives, owner pauses.
 - [ ] Privacy policy covers comment ids, hashed commenter ids, retention (30/90 days), deletion.
-- [ ] Extend the existing data deletion callback (`/api/connect/instagram/removed`) to delete that account's reply rows (not done yet).
+- [x] The data deletion callback (`/api/connect/instagram/removed`) deletes that account's comment and reply records and pauses its automatic replies (`replies_forget_account`).
 - [ ] Webhook verify token and signature check confirmed against Meta's test button.
 
 ## Test-account walkthrough (for later; not done)

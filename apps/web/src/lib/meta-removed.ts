@@ -52,7 +52,12 @@ export async function metaRemoved(request: Request, provider: MetaProvider) {
     forget: async (accountId, ciphertext) => {
       const { data, error } = await db.rpc('forget_account_secret', { p_account_id: accountId, p_ciphertext: ciphertext });
       if (error) throw new Error(`forget_account_secret: ${error.code}`);
-      return data === true;
+      if (data !== true) return false;
+      // Own Your Replies keeps comment and private-reply records per Instagram account (migration 0064). They go
+      // with the sign-in. PGRST202: that migration isn't applied here, so there is nothing to delete.
+      const r = await db.rpc('replies_forget_account', { p_account_id: accountId });
+      if (r.error && r.error.code !== 'PGRST202') throw new Error(`replies_forget_account: ${r.error.code}`);
+      return true;
     },
   };
   const forgotten = await forgetMetaUser(store, tokenKey(), metaUserId);

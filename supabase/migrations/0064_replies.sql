@@ -539,6 +539,23 @@ language sql security definer set search_path = public as $$
   delete from reply_comment_events where id in (select event_id from old);
 $$;
 
+-- Meta's uninstall and data deletion callbacks (lib/meta-removed.ts): once an Instagram account's saved sign-in is
+-- deleted, its comment records and private-reply records go too, and its automatic replies stop.
+create function replies_forget_account(p_account_id uuid) returns integer
+language plpgsql security definer set search_path = public as $$
+declare v_ig text; v_n integer := 0; v_m integer;
+begin
+  select platform_account_id into v_ig from social_accounts where id = p_account_id and platform = 'instagram';
+  if v_ig is null then return 0; end if;
+  with gone as (delete from reply_dispatches where provider_account_id = v_ig returning event_id)
+  select count(*) into v_n from gone;
+  delete from reply_comment_events where provider_account_id = v_ig;
+  get diagnostics v_m = row_count;
+  update reply_campaigns c set status = 'paused', updated_at = engine_now()
+    from post_targets t where t.id = c.target_id and t.account_id = p_account_id and c.mode = 'native' and c.status = 'active';
+  return v_n + v_m;
+end $$;
+
 do $$
 declare fn text;
 begin
@@ -551,7 +568,7 @@ begin
     'replies_comment_receive(text,text,text,text,text,text,boolean,timestamptz)', 'replies_comment_time(bigint,timestamptz)', 'replies_untimed(integer)',
     'replies_native_digest(reply_campaigns)', 'replies_native_digest_of(uuid,uuid,uuid)', 'replies_match(integer,interval,interval,interval)',
     'replies_claim(text,interval,integer,integer,interval,interval)', 'replies_finish(bigint,text,text,text,text,interval)',
-    'replies_expire_leases()', 'replies_health(uuid,uuid)', 'replies_prune()'
+    'replies_expire_leases()', 'replies_health(uuid,uuid)', 'replies_prune()', 'replies_forget_account(uuid)'
   ] loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);
     execute format('grant execute on function %s to service_role', fn);

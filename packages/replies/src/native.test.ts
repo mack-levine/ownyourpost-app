@@ -292,6 +292,27 @@ describe('Own Your Replies database and native worker', () => {
     expect((await t.sql<{ status: string }>('select status::text from post_targets where id = $1', [pine.target]))[0]!.status).toBe('published');
   });
 
+  it('Meta data deletion: one account\'s comment and reply records go, its automatic reply pauses, others stay', async () => {
+    const c = await saveNative(jack);
+    await provisionAndApprove(jack, c);
+    const p = await saveNative(pine);
+    await provisionAndApprove(pine, p);
+    await receive(t.rpc, [comment(jack, '800001', 'menu'), comment(pine, '800002', 'menu')]);
+    const f = transport();
+    await run(f);
+    expect(f.calls).toHaveLength(2);
+    const [r] = await t.rpc('replies_forget_account', { p_account_id: jack.acct }) as { replies_forget_account: number }[];
+    expect(r!.replies_forget_account).toBe(2);
+    expect((await events()).map((e) => e.comment_id)).toEqual(['800002']);
+    expect((await dispatches()).map((d) => d.comment_id)).toEqual(['800002']);
+    const status = async (id: string) => (await t.sql<{ status: string }>('select status from reply_campaigns where id = $1', [id]))[0]!.status;
+    expect(await status(c.id)).toBe('paused');
+    expect(await status(p.id)).toBe('active');
+    // Not an Instagram account, or unknown: nothing to delete.
+    const [z] = await t.rpc('replies_forget_account', { p_account_id: randomUUID() }) as { replies_forget_account: number }[];
+    expect(z!.replies_forget_account).toBe(0);
+  });
+
   it('the health view shows counts and reasons, never content', async () => {
     const c = await saveNative(jack);
     await provisionAndApprove(jack, c);
