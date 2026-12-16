@@ -56,8 +56,9 @@ export async function GET(request: NextRequest) {
     return back(e instanceof LinkedInAuthError ? 'linkedin_refused' : 'linkedin_down');
   }
 
-  // The member's id is kept on the account, and the database refuses a second account in this business signed
-  // in as the same member, which would post everything twice.
+  // The member's id is kept on the account. The database refuses another member on an automatic account (its
+  // waiting posts would go out as someone else), and a second account in this business signed in as the same
+  // member (which would post everything twice).
   const { error } = await db.rpc('connect_linkedin_account', {
     p_actor: auth.user.id, p_workspace_id: state.workspaceId, p_account_id: state.accountId,
     p_ciphertext: seal(tokenKey(), JSON.stringify(tokens), state.accountId),
@@ -65,6 +66,7 @@ export async function GET(request: NextRequest) {
     p_token_expires_at: new Date(tokens.expiresAt).toISOString(),
     p_member_id: tokens.personId,
   });
+  if (error && /other_member/.test(error.message)) return back('wrong_linkedin_account');
   if (error && /member_taken/.test(error.message)) return back('linkedin_member_taken');
   if (error) return back(/owner_only/.test(error.message) ? 'owner_only' : /has_photo_posts/.test(error.message) ? 'has_photo_posts' : 'failed');
   // Marks the account healthy and puts back any posts that were held while it was disconnected.

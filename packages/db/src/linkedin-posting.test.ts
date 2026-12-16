@@ -85,6 +85,13 @@ describe('one LinkedIn member per business', () => {
     // Connecting the same account again, and the same member in another business, are fine.
     await connect(ws2!.id, first, 'memberA');
     await connect(ws, liId, 'memberA');
+    // An automatic account is never moved to another member; once posted by hand, it may be.
+    await expect(connect(ws2!.id, first, 'memberB')).rejects.toThrow('other_member');
+    expect((await svc<{ m: string }>(`select platform_member_id as m from social_accounts where id = $1::uuid`, [first]))[0]!.m).toBe('memberA');
+    await svc(`update social_accounts set publish_mode = 'assisted' where id = $1::uuid`, [first]);
+    await connect(ws2!.id, first, 'memberB');
+    expect((await svc<{ m: string; p: string }>(`select platform_member_id as m, publish_mode as p from social_accounts where id = $1::uuid`, [first]))[0])
+      .toEqual({ m: 'memberB', p: 'auto' });
     // Once the first is removed, the second may take that member.
     await svc(`update social_accounts set removed_at = now() where id = $1::uuid`, [first]);
     await connect(ws2!.id, second, 'memberA');

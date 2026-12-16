@@ -94,6 +94,12 @@ begin
   select * into a from social_accounts where id = p_account_id and workspace_id = p_workspace_id and removed_at is null for update;
   if not found then raise exception 'unknown_account'; end if;
   if a.platform::text <> 'linkedin' then raise exception 'platform_not_supported'; end if;
+  -- An automatic account is never moved to another member: its waiting posts would go out on someone else's
+  -- profile. One posted by hand (never connected, sent back to posting by hand, or removed and added again)
+  -- has nothing that posts by itself, so it may be connected as whoever approves.
+  if a.publish_mode <> 'assisted' and a.platform_member_id is not null and a.platform_member_id <> p_member_id then
+    raise exception 'other_member';
+  end if;
   if exists (select 1 from social_accounts s where s.workspace_id = p_workspace_id and s.platform = a.platform
              and s.removed_at is null and s.id <> p_account_id and s.platform_member_id = p_member_id) then
     raise exception 'member_taken';
