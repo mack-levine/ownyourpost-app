@@ -37,6 +37,7 @@ const owner = (keyId: string) => `api:${keyId}`;
 const DUPLICATE_MEDIA = /duplicate key value violates unique constraint "media_assets_pkey"/;
 // What api_add_upload raises, word for word. Only these mean its transaction rolled back.
 const ADD_UPLOAD_REFUSALS = new Set(['unknown_key', 'read_only', 'upload_type', 'upload_too_big', 'photo_too_big', 'photo_shape', 'bad_duration', 'alt_too_long', 'bad_checksum', 'bad_storage_key']);
+const KEY_REFUSALS = new Set(['unknown_key', 'read_only']);
 const REFUSED_BY_DATABASE = /^(?:(?:22|23|42|P0)[0-9A-Z]{3}|40001|40P01)$/;
 
 // C0 and C1 control characters and DEL, apart from tab, line feed and carriage return.
@@ -99,6 +100,10 @@ export async function finishUpload(deps: ApiDeps, key: ApiKey, uploads: UploadDe
   const alt = args.altText.trim();
   if (CONTROL.test(alt)) return refusal('alt_bad_characters');   // Postgres cannot store a NUL
 
+  // Already saved by an earlier call for this ticket: answer with it and leave the file alone.
+  const earlier = await savedMedia(deps, biz.keyId, t.assetId);
+  if (earlier) return asMedia(t.assetId, earlier);
+
   let head: { size: number } | null;
   try {
     head = await uploads.head(t.key);
@@ -151,16 +156,22 @@ export async function finishUpload(deps: ApiDeps, key: ApiKey, uploads: UploadDe
   const saved = await record(deps, biz.keyId, { assetId: t.assetId, key: t.key, mime: t.mime, bytes: t.bytes, width: width ?? null, height: height ?? null, durationMs, checksum: hash.digest('hex'), alt }, drop);
   if (saved) return saved;
   // Answer with what is saved, not what this call sent: a repeated finish_upload keeps the first call's details.
-  const { data, error } = await deps.rpc('api_media_info', { p_key_id: biz.keyId, p_ids: [t.assetId] });
-  const row = !error && Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : undefined;
-  if (!row) return apiError(500, 'server_error', 'The file was saved, but its details could not be read back. Call finish_upload again.');
-  return apiJson({
-    media: {
-      id: t.assetId, mime: row.mime, bytes: row.bytes, width: row.width ?? null, height: row.height ?? null,
-      durationMs: row.durationMs ?? null, altText: row.altText ?? null,
-    },
-  }, 201);
+  const row = await savedMedia(deps, biz.keyId, t.assetId);
+  return row ? asMedia(t.assetId, row) : apiError(500, 'server_error', 'The file was saved, but its details could not be read back. Call finish_upload again.');
 }
+
+/** The saved row for a media id, or null when there is none or it could not be read. */
+async function savedMedia(deps: ApiDeps, keyId: string, assetId: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await deps.rpc('api_media_info', { p_key_id: keyId, p_ids: [assetId] });
+  return !error && Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) ?? null : null;
+}
+
+const asMedia = (id: string, row: Record<string, unknown>) => apiJson({
+  media: {
+    id, mime: row.mime, bytes: row.bytes, width: row.width ?? null, height: row.height ?? null,
+    durationMs: row.durationMs ?? null, altText: row.altText ?? null,
+  },
+}, 201);
 
 interface Row { assetId: string; key: string; mime: string; bytes: number; width: number | null; height: number | null; durationMs: number | null; checksum: string; alt: string }
 
@@ -180,8 +191,9 @@ async function record(deps: ApiDeps, keyId: string, r: Row, drop: () => Promise<
     if (error && DUPLICATE_MEDIA.test(error.message)) error = null;
   }
   if (!error) return null;
-  // Only a refusal proves nothing was saved; after any other failure the file stays.
-  if (refusedFirst) await drop();
+  // Only a refusal of the file itself proves this file has no row; after any other failure the file stays. A refused
+  // key (revoked between calls) says nothing about an earlier call's row, so the file stays then too.
+  if (refusedFirst && !KEY_REFUSALS.has(error.message)) await drop();
   return refusal(error.message);
 }
 

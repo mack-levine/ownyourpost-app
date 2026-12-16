@@ -71,11 +71,12 @@ const png = (w: number, h: number) => {
   return b;
 };
 
-const call = async (key: string, name: string, args: Record<string, unknown> = {}) => {
+const call = async (key: string, name: string, args: Record<string, unknown> = {}, using: ApiDeps = deps) => {
   const res = await handlePostsMcp(new Request('https://app.example.test/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } }),
-  }), deps, uploads);
+  }), using, uploads);
+  if (res.status !== 200) return { isError: true, structuredContent: { status: res.status } as Record<string, unknown> };
   return (await res.json() as { result: { isError: boolean; structuredContent: Record<string, unknown> } }).result;
 };
 const code = (r: { structuredContent: Record<string, unknown> }) => (r.structuredContent as { error?: { code: string } }).error?.code;
@@ -163,6 +164,25 @@ describe('start_upload and finish_upload', () => {
     }
     expect(code(await call(WRITE, 'finish_upload', { ticket: up!.ticket, durationMs: 0 }))).toBe('bad_duration');
     expect(code(await call(WRITE, 'finish_upload', { ticket: up!.ticket, altText: 'a\u0000b' }))).toBe('alt_bad_characters');
+  });
+});
+
+describe('never removes a saved file', () => {
+  it('a repeat after the file changed answers with the saved row and leaves storage alone; a revoked key keeps the file', async () => {
+    const file = mp4(400);
+    const { up } = await start({ filename: 'd.mp4', mime: 'video/mp4', bytes: file.length });
+    put(up!.url, file);
+    expect(await call(WRITE, 'finish_upload', { ticket: up!.ticket })).toMatchObject({ isError: false, structuredContent: { media: { bytes: 400 } } });
+    const changed = mp4(900);
+    put(up!.url, changed);
+    expect(await call(WRITE, 'finish_upload', { ticket: up!.ticket })).toMatchObject({ isError: false, structuredContent: { media: { id: up!.mediaId, bytes: 400 } } });
+    expect([...stored.entries()].find(([k]) => k.includes(up!.mediaId))?.[1]).toBe(changed);
+
+    const revoked: ApiDeps = { ...deps, rpc: async (fn, args) => (fn === 'api_add_upload' ? { data: null, error: { message: 'unknown_key', code: 'P0001' } } : rpc(fn, args)) };
+    const next = await start({ filename: 'e.mp4', mime: 'video/mp4', bytes: 300 });
+    put(next.up!.url, mp4(300));
+    expect(await call(WRITE, 'finish_upload', { ticket: next.up!.ticket }, revoked)).toMatchObject({ structuredContent: { status: 401 } });
+    expect([...stored.keys()].some((k) => k.includes(next.up!.mediaId))).toBe(true);
   });
 });
 
