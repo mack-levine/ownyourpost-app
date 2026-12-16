@@ -85,10 +85,18 @@ describe('one LinkedIn member per business', () => {
     // Connecting the same account again, and the same member in another business, are fine.
     await connect(ws2!.id, first, 'memberA');
     await connect(ws, liId, 'memberA');
-    // An automatic account is never moved to another member; once posted by hand, it may be.
+    // An automatic account is never moved to another member. Posted by hand, it may be, but only once none of
+    // its posts is waiting: going back to posting by hand keeps them, and they would go out as the new member.
     await expect(connect(ws2!.id, first, 'memberB')).rejects.toThrow('other_member');
     expect((await svc<{ m: string }>(`select platform_member_id as m from social_accounts where id = $1::uuid`, [first]))[0]!.m).toBe('memberA');
-    await svc(`update social_accounts set publish_mode = 'assisted' where id = $1::uuid`, [first]);
+    const post = (await svc<{ id: string }>(
+      `select create_post($1::uuid, $2::uuid, 'Kiln day', now() + interval '1 day', 'America/New_York', $3::jsonb, '{}'::uuid[], true) as id`,
+      [OWNER, ws2!.id, JSON.stringify([{ accountId: first, postType: 'text' }])]))[0]!.id;
+    await svc(`select account_post_by_hand($1::uuid, $2::uuid, $3::uuid)`, [OWNER, ws2!.id, first]);
+    await expect(connect(ws2!.id, first, 'memberB')).rejects.toThrow('other_member_posts_waiting');
+    await connect(ws2!.id, first, 'memberA'); // the same member is fine
+    await svc(`select account_post_by_hand($1::uuid, $2::uuid, $3::uuid)`, [OWNER, ws2!.id, first]);
+    await svc(`update post_targets set status = 'cancelled' where post_id = $1::uuid`, [post]);
     await connect(ws2!.id, first, 'memberB');
     expect((await svc<{ m: string; p: string }>(`select platform_member_id as m, publish_mode as p from social_accounts where id = $1::uuid`, [first]))[0])
       .toEqual({ m: 'memberB', p: 'auto' });
