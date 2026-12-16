@@ -3,12 +3,14 @@
 import { useActionState } from 'react';
 import Link from 'next/link';
 import { sendSignInLink, type LoginState } from './actions';
+import { CodeForm } from './code-form';
 
 export const NEXT_KEY = 'sentstamp.next';
 
 export function LoginForm({ next, closed = false }: { next: string | null; closed?: boolean }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(sendSignInLink, { status: 'idle' });
   return (
+    <>
     <form
       action={action} className="card" noValidate
       onSubmit={() => {
@@ -45,5 +47,7 @@ export function LoginForm({ next, closed = false }: { next: string | null; close
         )}
       </div>
     </form>
+    {state.status === 'sent' && state.email && <CodeForm email={state.email} next={next} />}
+    </>
   );
 }
