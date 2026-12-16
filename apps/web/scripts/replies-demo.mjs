@@ -13,7 +13,7 @@ const EMAIL_REPO = process.env.EMAIL_REPO ?? '../ownyouremail';
 const POST = 'http://localhost:3111', EMAIL = 'http://localhost:4455';
 const W = '00000000-0000-4000-8000-000100000004';
 const step = process.argv[2] ?? 'all';
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: (process.env.CHROME_ARGS ?? '').split(' ').filter(Boolean) });
 const desk = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const shot = async (page, name, full = true) => { await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full }); console.log('saved', name); };
@@ -148,6 +148,39 @@ await pph.getByLabel('Title').fill("This week's cookie menu");
 await pph.getByLabel(/Try a comment/).fill('MENU 🍪');
 await pph.locator('#replies-panel-title').scrollIntoViewIfNeeded(); await shot(pph, '21-composer-offer-phone', false);
 if (step === 'report') { await browser.close(); process.exit(0); }
+
+// ---- 7b. A second offer with different results, and what stays untouched ----
+const lastWeek = `${POST}/w/${W}/posts/00000000-0000-4000-8000-000400000023`;
+await pp.goto(lastWeek + '#replies'); await pp.waitForTimeout(800);
+await pp.locator('#replies summary', { hasText: 'Add an offer' }).click();
+await pp.getByLabel('Title').fill('Catering guide');
+await pp.getByLabel(/What the page says/).fill('Boxes of 24, 48 or 96. Order two days ahead.');
+await pp.getByLabel('What people agree to').fill("Email me Jack's Cookies catering news.");
+await pp.getByRole('button', { name: 'Save and get the link' }).click(); await pp.waitForURL(/replies_/);
+const secondUrl = (await pp.locator('[aria-label="Offer link"]').textContent()).trim();
+if (secondUrl === offerUrl) throw new Error('second offer reused the first link');
+await ph.goto(secondUrl);
+await ph.locator('input[type=email]').fill('dana.waits@example.com');
+await ph.locator('input[type=checkbox]').first().check();
+await ph.locator('form button').last().click(); await ph.waitForLoadState('load');
+await pp.goto(lastWeek); await pp.getByRole('button', { name: 'Refresh' }).click(); await pp.waitForURL(/replies_/);
+await pp.locator('#replies').screenshot({ path: `${OUT}/23-second-offer-card.png` }); log('saved 23-second-offer-card');
+const second = await pp.locator('#replies .stats strong').allTextContents();
+log('second offer totals (new, already, waiting, still):', second.join(', '));
+if (second.join(',') !== '0,0,1,0') throw new Error('second offer should show 0 new, 0 already, 1 waiting');
+await pp.goto(postUrl); await pp.locator('#replies summary', { hasText: 'Recent offers' }).click();
+await pp.locator('#replies').screenshot({ path: `${OUT}/24-recent-offers-compared.png` }); log('saved 24-recent-offers-compared');
+const first = await pp.locator('#replies .stats strong').allTextContents();
+if (first.join(',') !== '1,1,0,1') throw new Error(`first offer changed: ${first.join(',')}`);
+// An ordinary post with no Instagram destination: no Replies card at all.
+await pp.goto(`${POST}/w/00000000-0000-4000-8000-000100000002/posts/00000000-0000-4000-8000-000400000019`);
+if (await pp.locator('#replies').count()) throw new Error('a post with no Instagram destination shows Replies');
+// Another business (Pine Hill Pottery) is not connected: its Instagram post only offers to connect, and has no offer.
+await pp.goto(`${POST}/w/00000000-0000-4000-8000-000100000001/posts/00000000-0000-4000-8000-000400000006#replies`);
+const pine = await pp.locator('#replies').innerText();
+if (!/Connect Own Your Email/.test(pine) || /Offer link|New confirmed/.test(pine)) throw new Error('Pine Hill Pottery shows Jack\'s offer data');
+await pp.locator('#replies').screenshot({ path: `${OUT}/25-other-business-untouched.png` }); log('saved 25-other-business-untouched');
+log('checks: ordinary post has no Replies card; Pine Hill Pottery untouched; first offer still 1 new, 1 already');
 
 // ---- 8. Failure: Own Your Email is down ----
 const { execSync } = await import('node:child_process');
