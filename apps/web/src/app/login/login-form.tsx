@@ -22,6 +22,7 @@ export function LoginForm({ next, closed = false }: { next: string | null; close
         } catch { /* private browsing: they land on the home page */ }
       }}
     >
+      <input type="hidden" name="next" value={next ?? ''} />
       <label>
         Email
         <input

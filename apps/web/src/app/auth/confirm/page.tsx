@@ -13,6 +13,7 @@ export default function ConfirmPage() {
 
   useEffect(() => {
     const hash = new URLSearchParams(window.location.hash.slice(1));
+    const linkNext = safeNext(new URLSearchParams(window.location.search).get('next'));
     const access_token = hash.get('access_token');
     const refresh_token = hash.get('refresh_token');
     history.replaceState(null, '', window.location.pathname); // drop the tokens from the address bar
@@ -22,12 +23,13 @@ export default function ConfirmPage() {
     }
     browserClient().auth.setSession({ access_token, refresh_token }).then(({ error }) => {
       if (error) return setFailed(true);
-      // Back to the page they were headed to when asked to sign in, if this is the browser that asked.
-      let next: string | null = null;
+      // Back to the page they were headed to when asked to sign in: from the link itself, so any browser works,
+      // or from this browser's storage for links sent before the link carried it.
+      let next = linkNext;
       try {
-        next = safeNext(localStorage.getItem(NEXT_KEY));
+        next ??= safeNext(localStorage.getItem(NEXT_KEY));
         localStorage.removeItem(NEXT_KEY);
-      } catch { /* no storage: home page */ }
+      } catch { /* no storage */ }
       window.location.replace(next ?? '/');
     });
   }, []);

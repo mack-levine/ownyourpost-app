@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { userClient } from '@/lib/supabase/server';
 import { serverEnv } from '@/lib/env';
 import { mayCreateAccount } from '@/lib/signups';
+import { safeNext } from '@/lib/next-path';
 
 export interface LoginState {
   status: 'idle' | 'sent' | 'invalid' | 'rate_limited' | 'error';
@@ -20,6 +21,10 @@ export async function sendSignInLink(_prev: LoginState, form: FormData): Promise
   // verifier), and people often open the email elsewhere. The session arrives in the link's fragment and
   // app/auth/confirm stores it.
   const env = serverEnv();
+  // The page they were headed to (an app's connect screen, say) rides in the link too, so it survives the email
+  // opening in another browser. Supabase accepts any return address on the Site URL's host.
+  const next = safeNext(String(form.get('next') ?? ''));
+  const redirectTo = `${env.APP_URL}/auth/confirm${next ? `?next=${encodeURIComponent(next)}` : ''}`;
   // While sign-ups are closed (migration 0063), only an existing account or an address the operator let in gets
   // a link. The database refuses a new account anyway; asking Supabase not to make one keeps its answer clean.
   const shouldCreateUser = await mayCreateAccount(parsed.data);
@@ -28,7 +33,7 @@ export async function sendSignInLink(_prev: LoginState, form: FormData): Promise
   });
   const { error } = await supabase.auth.signInWithOtp({
     email: parsed.data,
-    options: { emailRedirectTo: `${env.APP_URL}/auth/confirm`, shouldCreateUser },
+    options: { emailRedirectTo: redirectTo, shouldCreateUser },
   });
   // No account and none may be made: the same "sent" answer as everyone else, so the form never says who has an
   // account. The page tells new people about the waitlist.
