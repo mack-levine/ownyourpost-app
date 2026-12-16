@@ -101,8 +101,12 @@ export async function finishUpload(deps: ApiDeps, key: ApiKey, uploads: UploadDe
   if (CONTROL.test(alt)) return refusal('alt_bad_characters');   // Postgres cannot store a NUL
 
   // Already saved by an earlier call for this ticket: answer with it and leave the file alone.
+  // A failed lookup stops here, before anything below can remove a file an earlier call saved.
   const earlier = await savedMedia(deps, biz.keyId, t.assetId);
-  if (earlier) return asMedia(t.assetId, earlier);
+  if ('error' in earlier) {
+    return KEY_REFUSALS.has(earlier.error) ? refusal(earlier.error) : apiError(500, 'server_error', 'Could not check this upload. Try finish_upload again.');
+  }
+  if (earlier.row) return asMedia(t.assetId, earlier.row);
 
   let head: { size: number } | null;
   try {
@@ -156,14 +160,16 @@ export async function finishUpload(deps: ApiDeps, key: ApiKey, uploads: UploadDe
   const saved = await record(deps, biz.keyId, { assetId: t.assetId, key: t.key, mime: t.mime, bytes: t.bytes, width: width ?? null, height: height ?? null, durationMs, checksum: hash.digest('hex'), alt }, drop);
   if (saved) return saved;
   // Answer with what is saved, not what this call sent: a repeated finish_upload keeps the first call's details.
-  const row = await savedMedia(deps, biz.keyId, t.assetId);
-  return row ? asMedia(t.assetId, row) : apiError(500, 'server_error', 'The file was saved, but its details could not be read back. Call finish_upload again.');
+  const after = await savedMedia(deps, biz.keyId, t.assetId);
+  return 'row' in after && after.row ? asMedia(t.assetId, after.row) : apiError(500, 'server_error', 'The file was saved, but its details could not be read back. Call finish_upload again.');
 }
 
-/** The saved row for a media id, or null when there is none or it could not be read. */
-async function savedMedia(deps: ApiDeps, keyId: string, assetId: string): Promise<Record<string, unknown> | null> {
+/** The saved row for a media id, { row: null } when there is none, or { error } when it could not be looked up. */
+async function savedMedia(deps: ApiDeps, keyId: string, assetId: string): Promise<{ row: Record<string, unknown> | null } | { error: string }> {
   const { data, error } = await deps.rpc('api_media_info', { p_key_id: keyId, p_ids: [assetId] });
-  return !error && Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) ?? null : null;
+  if (error) return { error: error.message };
+  if (data !== null && !Array.isArray(data)) return { error: 'bad_answer' };
+  return { row: (data?.[0] as Record<string, unknown> | undefined) ?? null };
 }
 
 const asMedia = (id: string, row: Record<string, unknown>) => apiJson({

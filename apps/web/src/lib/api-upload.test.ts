@@ -186,6 +186,21 @@ describe('never removes a saved file', () => {
   });
 });
 
+describe('a failed lookup removes nothing', () => {
+  it('returns the lookup error before checking or removing a file an earlier call saved', async () => {
+    const { up } = await start({ filename: 'f.mp4', mime: 'video/mp4', bytes: 500 });
+    put(up!.url, mp4(500));
+    expect(await call(WRITE, 'finish_upload', { ticket: up!.ticket })).toMatchObject({ isError: false });
+    const changed = mp4(800);
+    put(up!.url, changed);
+    const failing = (message: string): ApiDeps => ({ ...deps, rpc: async (fn, args) => (fn === 'api_media_info' ? { data: null, error: { message, code: '08006' } } : rpc(fn, args)) });
+    expect(await call(WRITE, 'finish_upload', { ticket: up!.ticket }, failing('connection lost'))).toMatchObject({ structuredContent: { status: 500 } });
+    expect(await call(WRITE, 'finish_upload', { ticket: up!.ticket }, failing('unknown_key'))).toMatchObject({ structuredContent: { status: 401 } });
+    expect([...stored.entries()].find(([k]) => k.includes(up!.mediaId))?.[1]).toBe(changed);
+    expect((await svc('select 1 from media_assets where id = $1', [up!.mediaId])).length).toBe(1);
+  });
+});
+
 describe('add_video_from_url', () => {
   it('copies a video for a writer, and refuses photos, missing files, plain http and read keys', async () => {
     videoAt = { 'https://cdn.example.test/reel.mp4': mp4(3000), 'https://cdn.example.test/photo.png': png(10, 10), 'https://cdn.example.test/none.mp4': null };
