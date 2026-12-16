@@ -8,7 +8,7 @@ import { openState, STATE_COOKIE } from '@/lib/oauth-state';
 import { appOrigin, callbackUrl } from '@/lib/platform-apps';
 import { adminClient } from '@/lib/supabase/admin';
 import { userClient } from '@/lib/supabase/server';
-import { hasTokenKey, open, seal, tokenKey } from '@/lib/token-box';
+import { hasTokenKey, seal, tokenKey } from '@/lib/token-box';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
 // page. As with the other sign-ins, the signed state names the account, the cookie ties it to this browser, and
 // the person must still be signed in as the one who started it, with the right to connect accounts.
 // LinkedIn shares no profile address with a self-serve app, so the member who approved cannot be matched to the
-// handle typed here; the account is saved with that member's id, and the owner sees the member's name.
+// handle typed here; the account is saved with that member's id instead (migration 0064).
 export async function GET(request: NextRequest) {
   const origin = await appOrigin();
   const q = request.nextUrl.searchParams;
@@ -56,21 +56,16 @@ export async function GET(request: NextRequest) {
     return back(e instanceof LinkedInAuthError ? 'linkedin_refused' : 'linkedin_down');
   }
 
-  // The account saved before with a different LinkedIn member is not silently swapped to another person.
-  const { data: prior } = await db.from('account_secrets').select('ciphertext').eq('account_id', state.accountId).maybeSingle();
-  if (prior?.ciphertext) {
-    try {
-      const was = JSON.parse(open(tokenKey(), prior.ciphertext, state.accountId)) as { personId?: unknown };
-      if (typeof was.personId === 'string' && was.personId !== tokens.personId) return back('wrong_linkedin_account');
-    } catch { /* unreadable: replaced below */ }
-  }
-
-  const { error } = await db.rpc('connect_account', {
+  // The member's id is kept on the account, and the database refuses a second account in this business signed
+  // in as the same member, which would post everything twice.
+  const { error } = await db.rpc('connect_linkedin_account', {
     p_actor: auth.user.id, p_workspace_id: state.workspaceId, p_account_id: state.accountId,
     p_ciphertext: seal(tokenKey(), JSON.stringify(tokens), state.accountId),
     // No refresh token: the 60-day end date drives the "connection expiring" alert a week before.
     p_token_expires_at: new Date(tokens.expiresAt).toISOString(),
+    p_member_id: tokens.personId,
   });
+  if (error && /member_taken/.test(error.message)) return back('linkedin_member_taken');
   if (error) return back(/owner_only/.test(error.message) ? 'owner_only' : /has_photo_posts/.test(error.message) ? 'has_photo_posts' : 'failed');
   // Marks the account healthy and puts back any posts that were held while it was disconnected.
   await webEngine().reconnected(state.accountId, { kind: 'user', id: auth.user.id });

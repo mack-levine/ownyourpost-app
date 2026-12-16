@@ -68,3 +68,26 @@ describe("LinkedIn's client ID", () => {
     await expect(svc(`insert into platform_apps (provider, app_id, secret_ciphertext) values ('threads', 'abcdefghijk', 'v1.s')`)).rejects.toThrow(/check constraint/);
   });
 });
+
+describe('one LinkedIn member per business', () => {
+  it('keeps the member on the account and refuses a second account in the business signed in as the same member', async () => {
+    const [ws2] = (await svc<{ id: string }>(`select create_workspace($1, null, 'Founder Co', 'Second Shop', 'America/New_York', null) as id`, [OWNER]));
+    const add = async (w: string, handle: string) => (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'linkedin'::platform, $3) as id`, [OWNER, w, handle]))[0]!.id;
+    const connect = (w: string, id: string, member: string) =>
+      svc(`select connect_linkedin_account($1::uuid, $2::uuid, $3::uuid, 'v1.sealed', '2027-02-14T15:00:00Z', $4)`, [OWNER, w, id, member]);
+    const first = await add(ws2!.id, 'pat-one');
+    const second = await add(ws2!.id, 'pat-two');
+    await connect(ws2!.id, first, 'memberA');
+    expect((await svc<{ m: string; p: string }>(`select platform_member_id as m, publish_mode as p from social_accounts where id = $1::uuid`, [first]))[0])
+      .toEqual({ m: 'memberA', p: 'auto' });
+    await expect(connect(ws2!.id, second, 'memberA')).rejects.toThrow('member_taken');
+    expect((await svc<{ p: string }>(`select publish_mode as p from social_accounts where id = $1::uuid`, [second]))[0]!.p).toBe('assisted');
+    // Connecting the same account again, and the same member in another business, are fine.
+    await connect(ws2!.id, first, 'memberA');
+    await connect(ws, liId, 'memberA');
+    // Once the first is removed, the second may take that member.
+    await svc(`update social_accounts set removed_at = now() where id = $1::uuid`, [first]);
+    await connect(ws2!.id, second, 'memberA');
+    await expect(connect(ws2!.id, second, '../x')).rejects.toThrow('bad_member');
+  });
+});

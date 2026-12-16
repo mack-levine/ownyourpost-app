@@ -73,3 +73,34 @@ begin
   end if;
 $x$ || media_marker);
 end $do$;
+
+-- ---------- One LinkedIn member, one account per business ----------
+-- LinkedIn shares no profile address with a self-serve app, so the handle typed when linking cannot be checked
+-- against the member who approves. Without this, two LinkedIn accounts in one business could both sign in as
+-- the same member and one post would go out twice. The member's id (from /v2/userinfo) is kept on the account,
+-- and a second live account in the same business with the same member is refused. The same member may still be
+-- linked in several businesses: a post goes to one business only.
+alter table social_accounts add column if not exists platform_member_id text;
+create unique index if not exists social_accounts_one_member_per_business
+  on social_accounts (workspace_id, platform, platform_member_id)
+  where removed_at is null and platform_member_id is not null;
+
+create function connect_linkedin_account(p_actor uuid, p_workspace_id uuid, p_account_id uuid, p_ciphertext text,
+                                         p_token_expires_at timestamptz, p_member_id text) returns void
+language plpgsql security definer set search_path = public as $$
+declare a social_accounts;
+begin
+  if coalesce(p_member_id, '') !~ '^[A-Za-z0-9_-]{1,100}$' then raise exception 'bad_member'; end if;
+  select * into a from social_accounts where id = p_account_id and workspace_id = p_workspace_id and removed_at is null for update;
+  if not found then raise exception 'unknown_account'; end if;
+  if a.platform::text <> 'linkedin' then raise exception 'platform_not_supported'; end if;
+  if exists (select 1 from social_accounts s where s.workspace_id = p_workspace_id and s.platform = a.platform
+             and s.removed_at is null and s.id <> p_account_id and s.platform_member_id = p_member_id) then
+    raise exception 'member_taken';
+  end if;
+  -- Checks who may connect, and whether hand-posted photo posts are waiting, then saves the sign-in.
+  perform connect_account(p_actor, p_workspace_id, p_account_id, p_ciphertext, p_token_expires_at);
+  update social_accounts set platform_member_id = p_member_id where id = p_account_id;
+end $$;
+revoke all on function connect_linkedin_account(uuid, uuid, uuid, text, timestamptz, text) from public, anon, authenticated;
+grant execute on function connect_linkedin_account(uuid, uuid, uuid, text, timestamptz, text) to service_role;
