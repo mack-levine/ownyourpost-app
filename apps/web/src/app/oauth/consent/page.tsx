@@ -108,10 +108,10 @@ export default async function ConsentPage({ searchParams }: PageProps<'/oauth/co
           <fieldset>
             <legend><h2>What may it do?</h2></legend>
             <label className="check">
-              <input type="radio" name="access" value="read" defaultChecked /> Read accounts and posts
+              <input type="radio" name="access" value="read" /> Read accounts and posts
             </label>
             <label className="check">
-              <input type="radio" name="access" value="read_write" /> Read, save posts that wait for approval, and cancel posts that have not gone out
+              <input type="radio" name="access" value="read_write" defaultChecked /> Read, save posts that wait for approval, and cancel posts that have not gone out
             </label>
           </fieldset>
           <p className="muted">
