@@ -683,11 +683,17 @@ describe('OAuth sign-in on /mcp (migration 0046)', () => {
 
     const listed = (await tool(TOKEN, 'list_accounts')).body.result!.structuredContent as { accounts: { id: string; business: string }[] };
     expect(listed.accounts.map((a) => [a.business, a.id])).toEqual([['Night Owl', owlX], ['Pine Hill Pottery', x]]);
+    // Seeing every business never fans a post out: "On for new posts" accounts, here or in the other business, are not added.
+    const owlThreads = (await svc<{ v: string }>(`select add_assisted_account($1, $2, 'threads', 'nightowl') as v`, [OWNER, owl]))[0]!.v;
+    await svc(`update social_accounts set crosspost_default = true where id = any($1::uuid[])`, [[x, owlThreads]]);
+    const postsBefore = (await svc<{ n: number }>(`select count(*)::int as n from posts`))[0]!.n;
     const mixed = await tool(TOKEN, 'create_post', { caption: 'Both', accounts: [{ id: x }, { id: owlX }] });
     expect(mixed.body.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'mixed_businesses', message: expect.stringMatching(/Pine Hill Pottery and Night Owl|Night Owl and Pine Hill Pottery/) } } });
     const saved = await tool(TOKEN, 'create_post', { caption: 'Late show', accounts: [{ id: owlX }], scheduledAt: inHours(30) });
     expect(saved.body.result).toMatchObject({ isError: false, structuredContent: { post: { status: 'pending_approval' } } });
     const postId = (saved.body.result!.structuredContent as { post: { id: string } }).post.id;
+    expect((await svc<{ n: number }>(`select count(*)::int as n from posts`))[0]!.n).toBe(postsBefore + 1); // the refused mixed post saved nothing
+    expect((await svc<{ account_id: string }>(`select account_id from post_targets where post_id = $1`, [postId])).map((t) => t.account_id)).toEqual([owlX]);
     expect((await svc<{ workspace_id: string }>(`select workspace_id from posts where id = $1`, [postId]))[0]!.workspace_id).toBe(owl);
     expect((await tool(TOKEN, 'get_post', { postId })).body.result).toMatchObject({ isError: false, structuredContent: { post: { id: postId } } });
     const posts = (await tool(TOKEN, 'list_posts')).body.result!.structuredContent as { posts: { id: string }[] };
