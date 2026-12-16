@@ -5,7 +5,7 @@ import type { Platform } from './types';
 
 /** Platforms whose delete call works with the scopes sign-in asks for today. */
 export const DELETE_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>([
-  'bluesky', 'mastodon', 'x', 'facebook_page', 'pinterest', 'telegram', 'discord', 'slack',
+  'bluesky', 'mastodon', 'x', 'facebook_page', 'pinterest', 'telegram', 'discord', 'slack', 'linkedin',
 ]);
 
 /**
@@ -16,6 +16,7 @@ export function canDeleteOnPlatform(platform: Platform, platformPostId: string |
   if (!platformPostId || !DELETE_PLATFORMS.has(platform)) return false;
   if (platform === 'facebook_page') return /^\d+_\d+$/.test(platformPostId);
   if (platform === 'slack') return !platformPostId.startsWith('file:');
+  if (platform === 'linkedin') return /^urn:li:(share|ugcPost):[0-9]+$/.test(platformPostId);
   if (platform === 'telegram') return mediaCount <= 1;
   return true;
 }

@@ -16,6 +16,7 @@ export const metadata: Metadata = { title: 'Results' };
 const COLORS: Record<string, string> = {
   x: '#3b3b44', threads: '#6b6b76', tiktok: '#fe2c55', bluesky: '#1185fe', facebook_page: '#0b4fb3', linkedin: '#0a66c2',
   instagram: '#dc2743', youtube: '#e62117', pinterest: '#c8232c', google_business: '#34a853',
+  substack: '#ff6719', reddit: '#ff4500',
 };
 /** Posts Own Your Post sent itself: the Bluesky button leaves them to the automatic reads (results/actions.ts). */
 const READ_ITSELF = new Set(['read_back', 'accepted_only']);

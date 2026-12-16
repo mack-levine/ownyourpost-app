@@ -45,3 +45,10 @@ describe('handOffLink', () => {
     for (const [p] of pages) expect(handOffLink(p, { text: WORDS }).url).not.toContain('Kiln');
   });
 });
+
+describe('Substack and Reddit hand-off', () => {
+  it('copies the words and opens Substack Notes or Reddit’s submit page, since neither fills words in', () => {
+    expect(handOffLink('substack', { text: 'Kiln day' })).toEqual({ url: 'https://substack.com/notes', filled: false });
+    expect(handOffLink('reddit', { text: 'Kiln day' })).toEqual({ url: 'https://www.reddit.com/submit', filled: false });
+  });
+});

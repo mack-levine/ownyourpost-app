@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
-  BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, MastodonConnector, PinterestConnector, PLATFORM_LABELS, SlackConnector,
+  BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, LinkedInConnector, MastodonConnector, PinterestConnector, PLATFORM_LABELS, SlackConnector,
   TelegramConnector, ThreadsConnector, TikTokConnector, XConnector, YouTubeConnector, type Connector, type Platform,
 } from '@sentstamp/connectors';
 import { InlineQueue, PgStore, PublishEngine, supabaseRpc } from '@sentstamp/engine';
@@ -10,6 +10,7 @@ import { facebookSessions } from '@/lib/facebook-sessions';
 import { discordSessions, mastodonSessions, slackSessions, telegramSessions } from '@/lib/free-sessions';
 import { signingMedia, type SignMedia } from '@/lib/fresh-media';
 import { instagramSessions } from '@/lib/instagram-sessions';
+import { linkedinSessions } from '@/lib/linkedin-sessions';
 import { pinterestSessions } from '@/lib/pinterest-sessions';
 import { platformApp } from '@/lib/platform-apps';
 import { MEDIA_BUCKET, uploadSecret } from '@/lib/media-server';
@@ -25,7 +26,7 @@ import { tokenKey } from '@/lib/token-box';
 
 // The publishing engine that actually posts, for one run of /api/publish. Unlike lib/engine.ts (owner
 // actions only), this one has real connectors and a queue that holds jobs for the length of the run.
-// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack, Pinterest, X, YouTube and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
+// Bluesky, Threads, Instagram, Facebook Pages, Mastodon, Telegram, Discord, Slack, Pinterest, X, LinkedIn, YouTube and TikTok photo posts are what Own Your Post sends itself. TikTok still needs a
 // verified media domain and, for public posts, an audit. Everything else is hand-posted.
 export function publisher() {
   const db = adminClient();
@@ -124,6 +125,8 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
   const youtube = signingMedia(new YouTubeConnector({ sessions: youtubeSessions(secrets, tokenKey(), () => platformApp('youtube'), { log }) }), sign);
   // X charges per post: every publish is counted first, and stopped if this month's optional cap (engine_config x_monthly_post_cap) is reached.
   const x = signingMedia(new XConnector({ sessions: xSessions(secrets, tokenKey(), xApp, { log }), spend: xSpend(db) }), sign);
+  // A member's own LinkedIn profile. The 60-day sign-in is not renewable; an expired one asks the owner to connect again.
+  const linkedin = signingMedia(new LinkedInConnector({ sessions: linkedinSessions(secrets, tokenKey(), { log }) }), sign);
 
   return (platform) => {
     if (platform === 'bluesky') return bluesky;
@@ -138,6 +141,7 @@ export function liveConnectors(db: ReturnType<typeof adminClient>): (platform: P
     if (platform === 'youtube') return youtube;
     if (platform === 'pinterest') return pinterest;
     if (platform === 'x') return x;
+    if (platform === 'linkedin') return linkedin;
     return null;
   };
 }

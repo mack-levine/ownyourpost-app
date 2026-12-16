@@ -61,3 +61,18 @@ export async function saveXApp(form: FormData) {
   const { error } = await adminClient().rpc('set_x_app', { p_actor: user.id, p_client_id: clientId, p_ciphertext: sealAppSecret('x', secret) });
   back(error ? 'failed' : 'saved');
 }
+
+// Saves Own Your Post's LinkedIn app client ID and secret, from LinkedIn's Developer Portal (Auth tab).
+// Operators only; the secret is encrypted before it is stored and never shown again.
+export async function saveLinkedInApp(form: FormData) {
+  const { user } = await requireUser();
+  if (!(await isOperator(user.id))) notFound();
+  const back = (notice: string): never => redirect(`/setup?notice=${notice}&p=linkedin#linkedin`);
+  const clientId = String(form.get('app_id') ?? '').trim();
+  const secret = String(form.get('app_secret') ?? '').trim();
+  if (!/^[A-Za-z0-9]{8,40}$/.test(clientId)) back('bad_app_id');
+  if (!/^[A-Za-z0-9_.=-]{8,128}$/.test(secret)) back('bad_secret');
+  if (!hasTokenKey()) back('not_ready');
+  const { error } = await adminClient().rpc('set_linkedin_app', { p_actor: user.id, p_client_id: clientId, p_ciphertext: sealAppSecret('linkedin', secret) });
+  back(error ? 'failed' : 'saved');
+}

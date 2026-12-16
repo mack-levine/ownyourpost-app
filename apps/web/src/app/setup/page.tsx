@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { requireUser } from '@/lib/auth';
 import { appOrigin, callbackUrl, isOperator, META_PROVIDERS, platformAppId, type MetaProvider } from '@/lib/platform-apps';
 import { xMonthlyCap } from '@/lib/x-connect';
-import { saveMetaApp, saveXApp, saveYouTubeApp } from './actions';
+import { saveLinkedInApp, saveMetaApp, saveXApp, saveYouTubeApp } from './actions';
 
 export const metadata: Metadata = { title: 'Sign-in setup' };
 export const dynamic = 'force-dynamic';
@@ -34,9 +34,9 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
   const { user } = await requireUser();
   if (!(await isOperator(user.id))) notFound();
   const { notice, p } = await searchParams;
-  const [origin, threads, instagram, facebook, pinterest, youtube, xId, xCap] = await Promise.all([
+  const [origin, threads, instagram, facebook, pinterest, youtube, xId, xCap, linkedinId] = await Promise.all([
     appOrigin(), platformAppId('threads'), platformAppId('instagram'), platformAppId('facebook'), platformAppId('pinterest'), platformAppId('youtube'),
-    platformAppId('x'), xMonthlyCap(),
+    platformAppId('x'), xMonthlyCap(), platformAppId('linkedin'),
   ]);
   const yn = p === 'youtube' ? (notice === 'bad_client_id'
     ? { kind: 'bad' as const, text: 'That does not look like a Google client ID. It ends in .apps.googleusercontent.com. Copy it again.' }
@@ -46,6 +46,12 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
       : notice === 'bad_secret' ? { kind: 'bad', text: 'That does not look like the X client secret. Copy the OAuth 2.0 Client Secret again. Nothing changed.' }
       : notice === 'saved' ? { kind: 'ok', text: 'Saved. Now open a business, go to Accounts, and press Connect with X on its X account.' }
       : noticeFor(notice, 'X')
+    : undefined;
+  const liNotice = p === 'linkedin'
+    ? notice === 'bad_app_id' ? { kind: 'bad', text: 'That does not look like a LinkedIn client ID. Copy it again from the Auth tab. Nothing changed.' }
+      : notice === 'bad_secret' ? { kind: 'bad', text: 'That does not look like the LinkedIn primary client secret. Copy it again. Nothing changed.' }
+      : notice === 'saved' ? { kind: 'ok', text: 'Saved. Now open a business, go to Accounts, and press Connect with LinkedIn on its LinkedIn account.' }
+      : noticeFor(notice, 'LinkedIn')
     : undefined;
   const removed = (provider: MetaProvider) => `${origin}/api/connect/${provider}/removed`;
   const shown = typeof p === 'string' && p in APPS ? (p as SetupProvider) : null;
@@ -244,6 +250,32 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
           <div className="row"><button type="submit">Save X</button></div>
         </form>
         <p className="muted">The secret is encrypted before it is saved and is never shown again.</p>
+      </section>
+      <section className="card" id="linkedin">
+        <h2>{linkedinId ? 'LinkedIn is set up' : 'Set up LinkedIn, once'}</h2>
+        {liNotice && <p className={`notice ${liNotice.kind}`} role="status">{liNotice.text}</p>}
+        <p className="muted">
+          {linkedinId ? `Using LinkedIn app ${linkedinId}. To change it, paste a new client ID and secret below.` : 'LinkedIn gives Own Your Post a client ID and a client secret. Posting to your own profile is free and needs no review.'}
+          {' '}LinkedIn’s sign-in lasts 60 days and cannot be renewed by itself, so each profile is connected again every 60 days; an alert comes a week before.
+        </p>
+        <ol className="plain">
+          <li>Open <a href="https://www.linkedin.com/developers/apps/new" target="_blank" rel="noopener noreferrer">LinkedIn’s Developer Portal</a> and create an app. LinkedIn asks for a Company Page to attach it to.</li>
+          <li>On the app’s <strong>Products</strong> tab, add <strong>Share on LinkedIn</strong> and <strong>Sign In with LinkedIn using OpenID Connect</strong>.</li>
+          <li>On the <strong>Auth</strong> tab, add this under Authorized redirect URLs: <code>{callbackUrl(origin, 'linkedin')}</code></li>
+          <li>Copy the <strong>Client ID</strong> and <strong>Primary Client Secret</strong> from the Auth tab and paste them here.</li>
+        </ol>
+        <form action={saveLinkedInApp} className="stack">
+          <label>
+            LinkedIn client ID
+            <input name="app_id" required minLength={8} maxLength={40} pattern="[A-Za-z0-9]{8,40}" autoComplete="off" spellCheck={false} />
+          </label>
+          <label>
+            LinkedIn client secret
+            <input name="app_secret" type="password" required minLength={8} maxLength={128} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+          </label>
+          <div className="row"><button type="submit">Save LinkedIn</button></div>
+        </form>
+        <p className="muted">The secret is encrypted before it is saved and is never shown again. Company Pages need LinkedIn’s separate, reviewed Community Management API and are not posted to.</p>
       </section>
     </main>
   );

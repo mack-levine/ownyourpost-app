@@ -113,3 +113,11 @@ API version current today: Marketing API version header `Linkedin-Version: 20261
 - Brief: "personal posting with member scope is straightforward." Mostly true for posting: `w_member_social` is self-serve [13]. Caveats: no refresh token for non-partner apps (60-day re-consent) [15]; no read-back of own posts (`r_member_social` closed) [11]; no personal post analytics without CMA [10].
 - Brief: "company pages need Community Management API with application and approval." Confirmed, and stricter: legal-entity-only, business email, page super-admin verification, CMA must sit alone on a new app, Development tier 500 calls/app/day with webhooks off, Standard needs screencast [10][11][12].
 - Posts vs UGC: Posts API (`/rest/posts`, versioned) replaces ugcPosts for Marketing-permission partners [1][8]; the self-serve Share on LinkedIn guide still shows `/v2/ugcPosts` [13]. Build on `/rest/posts` and keep the version header current (monthly releases, 1-year support) [9].
+
+## How Own Your Post posts (2026-12-16)
+- Personal profile only, through the self-serve products "Share on LinkedIn" (w_member_social) and "Sign In with LinkedIn using OpenID Connect" (openid, profile; GET /v2/userinfo gives `sub`, used as urn:li:person:{sub}).
+- Follows the self-serve guide (https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin): POST /v2/assets?action=registerUpload, send the file to uploadUrl (PUT, as the guide's `curl --upload-file`), wait for GET /v2/assets/{id} to show AVAILABLE, then POST /v2/ugcPosts with header X-Restli-Protocol-Version: 2.0.0. Post id from the X-RestLi-Id header. Delete: DELETE /v2/ugcPosts/{url-encoded urn}.
+- UGC text is plain (the `little` escaping applies to /rest/posts commentary only). 3,000 characters.
+- One photo (JPEG, PNG, GIF) or one MP4 video per post; several photos are not sent, as the self-serve guide shows one media item.
+- No refresh token: the 60-day end date is saved as token_expires_at, so the existing "expiring" alert fires a week before. An expired token asks the owner to connect again.
+- Unverified until the first live test: that `sub` works as the person id for posting, and that PUT (not POST) is accepted by uploadUrl.

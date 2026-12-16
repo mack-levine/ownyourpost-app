@@ -13,4 +13,6 @@ export const PLATFORM_LABELS = {
   telegram: 'Telegram',
   discord: 'Discord',
   slack: 'Slack',
+  substack: 'Substack',
+  reddit: 'Reddit',
 } as const;

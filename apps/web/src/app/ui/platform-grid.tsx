@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectPinterest, connectX, linkAccount } from '@/app/w/[workspaceId]/accounts/actions';
+import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectLinkedIn, connectPinterest, connectX, linkAccount } from '@/app/w/[workspaceId]/accounts/actions';
 import { META_PLATFORMS, PASTE_PLATFORMS, PLATFORM_ORDER, POSTS_ITSELF, handleExample, whatLinkingDoes } from '@/lib/link-accounts';
 import { Icon } from './icons';
 import { PasteFields, PasteSteps } from './paste-fields';
@@ -84,8 +84,8 @@ export function PlatformGrid({ workspaceId, business, accounts, blocked, mayLink
                       <button type="submit" className="sm secondary">{byHand ? 'Turn on automatic posting' : 'Connect again'}</button>
                     </form>
                   )}
-                  {connectHere && mayLink && (platform === 'mastodon' || platform === 'x') && (byHand || broken) && (
-                    <form action={(platform === 'x' ? connectX : connectMastodon).bind(null, workspaceId, a.id)}>
+                  {connectHere && mayLink && (platform === 'mastodon' || platform === 'x' || platform === 'linkedin') && (byHand || broken) && (
+                    <form action={(platform === 'x' ? connectX : platform === 'linkedin' ? connectLinkedIn : connectMastodon).bind(null, workspaceId, a.id)}>
                       <input type="hidden" name="back" value={back} />
                       <button type="submit" className="sm secondary">{byHand ? 'Turn on automatic posting' : 'Connect again'}</button>
                     </form>
@@ -140,6 +140,15 @@ export function PlatformGrid({ workspaceId, business, accounts, blocked, mayLink
                   )}
                   {platform === 'x' && (
                     <span className="hint">After linking, press “Turn on automatic posting” on it to approve Own Your Post on X. Until then you post it yourself, with the words filled in.</span>
+                  )}
+                  {platform === 'reddit' && (
+                    <span className="hint">Your Reddit username. Reddit lets no new app post for you, so you pick the subreddit and press Post yourself. Read each subreddit’s rules on self-promotion first.</span>
+                  )}
+                  {platform === 'substack' && (
+                    <span className="hint">Your Substack handle. Substack has no way for apps to post, so one tap copies the words and opens Substack Notes for you to post.</span>
+                  )}
+                  {platform === 'linkedin' && (
+                    <span className="hint">Your own profile’s name from its address (linkedin.com/in/your-name). After linking, press “Turn on automatic posting” on it to approve Own Your Post on LinkedIn.</span>
                   )}
                   {platform === 'mastodon' && (
                     <span className="hint">Use the whole address. After linking, press “Turn on automatic posting” on it to approve Own Your Post on your server.</span>

@@ -54,6 +54,7 @@ export const ACCOUNT_NOTICES: Record<string, AccountNotice> = {
   ...metaNotices('x', 'X', 'Check the X app’s client ID, secret and callback address on this site’s setup page, then try again.'),
   x_off: { kind: 'bad', text: 'Posting to X is switched off on this site (its monthly X post limit is 0). Nothing changed. Ask the person who runs this site to turn it back on.' },
   x_cap_used: { kind: 'bad', text: 'This site’s monthly X limit is used up, and connecting counts toward it because X charges for it. Nothing changed. Try again next month, or ask the person who runs this site to raise the limit.' },
+  ...metaNotices('linkedin', 'LinkedIn', 'Check the LinkedIn app’s client ID, secret and redirect address on this site’s setup page, and that it has the “Share on LinkedIn” and “Sign In with LinkedIn using OpenID Connect” products, then try again.'),
   not_ready: { kind: 'bad', text: 'Automatic posting is not switched on for this site yet. Nothing changed.' },
   tiktok_not_set_up: { kind: 'bad', text: 'TikTok posting has not been set up on this site yet. Nothing changed. The Slideshow Studio readme lists the steps.' },
   tiktok_cancelled: { kind: 'bad', text: 'You cancelled on TikTok, so nothing changed.' },

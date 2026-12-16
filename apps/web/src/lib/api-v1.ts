@@ -63,6 +63,9 @@ const REFUSALS: [string, number, string][] = [
   ['unknown_photo', 422, 'One of those media ids is not in this business.'],
   ['too_many_photos_bluesky', 422, 'Bluesky takes up to 4 photos in one post.'],
   ['x_photos_auto', 422, 'X takes up to 4 photos in one post (JPEG, PNG or WebP, up to 5 MB each), or one GIF on its own.'],
+  ['linkedin_one_item', 422, 'Own Your Post posts one photo or one video to LinkedIn.'],
+  ['linkedin_photo_auto', 422, 'LinkedIn takes a JPEG, PNG or GIF photo, up to 10 MB.'],
+  ['linkedin_video_auto', 422, 'LinkedIn takes one MP4 video, 3 seconds to 30 minutes, up to 50 MB.'],
   ['x_video_auto', 422, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1280 by 1024 pixels.'],
   ['too_many_photos', 422, 'A post takes up to 10 photos.'],
   ['photos_hand_posted_only', 422, 'Own Your Post publishes photos by itself only to Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord and Slack so far.'],
@@ -253,7 +256,7 @@ export function planTargets(accounts: AccountRow[], media: MediaRow[], captionFo
     let postType: PostType | null;
     if (video) {
       postType = auto
-        ? (a.platform === 'instagram' || a.platform === 'facebook_page' ? 'reel_short' : a.platform === 'youtube' || a.platform === 'x' ? 'video' : a.platform === 'pinterest' ? 'pin' : null)
+        ? (a.platform === 'instagram' || a.platform === 'facebook_page' ? 'reel_short' : a.platform === 'youtube' || a.platform === 'x' || a.platform === 'linkedin' ? 'video' : a.platform === 'pinterest' ? 'pin' : null)
         : videoPostType(caps, (media[0]?.height ?? 0) > (media[0]?.width ?? 0));
     } else {
       postType = photoPostType(caps, media.length);

@@ -49,7 +49,7 @@ export default async function LinkAccountsPage({ searchParams }: PageProps<'/lin
       {(error || holdsError || failed) && <p className="notice bad" role="alert">We could not load every account just now, so a platform may look unlinked when it is not. Refresh to try again.</p>}
 
       <p className="notice info">
-        <strong>What linking does.</strong> On Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord and Slack, Own Your Post publishes by itself once you approve it. On every other platform
+        <strong>What linking does.</strong> On Bluesky, Threads, Instagram, Facebook, X, LinkedIn, Mastodon, Telegram, Discord and Slack, Own Your Post publishes by itself once you approve it. On every other platform
         you press Post yourself: we remind you at the time with the words and photos ready, and keeps the record.
       </p>
 

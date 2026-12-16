@@ -277,6 +277,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .pf-instagram { background: linear-gradient(45deg, #f9a03f, #dc2743 55%, #7b2fd0); } .pf-youtube { background: #e62117; }
 .pf-pinterest { background: #c8232c; } .pf-google_business { background: #34a853; }
 .pf-mastodon { background: #6364ff; } .pf-telegram { background: #229ed9; } .pf-discord { background: #5865f2; } .pf-slack { background: #4a154b; }
+.pf-substack { background: #ff6719; } .pf-reddit { background: #ff4500; }
 @media (prefers-color-scheme: dark) { .pf-x, .pf-threads, .pf-tiktok { background: #000; outline: 1px solid #55555f; } }
 .pfs { display: inline-flex; gap: 3px; flex-wrap: wrap; }
 

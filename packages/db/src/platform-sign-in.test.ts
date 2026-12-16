@@ -27,7 +27,8 @@ beforeAll(async () => {
   ws = (await svc<{ id: string }>(`select create_workspace($1, null, 'Founder Co', 'Pine Hill Pottery', 'America/New_York', null) as id`, [OWNER]))[0]!.id;
   threads = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'threads', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
   instagram = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'instagram', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
-  linkedin = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'linkedin', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
+  // Google Business Profile: still a platform Own Your Post does not post to by itself.
+  linkedin = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'google_business', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
   facebook = (await svc<{ id: string }>(`select add_assisted_account($1, $2, 'facebook_page', 'pinehillpottery') as id`, [OWNER, ws]))[0]!.id;
 });
 afterAll(async () => db.close());

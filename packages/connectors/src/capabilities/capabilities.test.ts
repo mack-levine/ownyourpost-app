@@ -5,8 +5,8 @@ import { CAPABILITIES, getCapabilities, PLATFORMS, postTypeCapability } from './
 const DOC_FILE: Record<string, string> = { facebook_page: 'facebook-pages', google_business: 'google-business-profile' };
 
 describe('capabilities', () => {
-  it('covers all 14 platforms, each keyed by its own name and dated from its doc', () => {
-    expect(PLATFORMS).toHaveLength(14);
+  it('covers all 16 platforms, each keyed by its own name and dated from its doc', () => {
+    expect(PLATFORMS).toHaveLength(16);
     for (const p of PLATFORMS) {
       const c = getCapabilities(p);
       expect(c.platform).toBe(p);
@@ -15,8 +15,8 @@ describe('capabilities', () => {
       expect(c.checkedAt).toBe(/^Checked: (\d{4}-\d{2}-\d{2})/m.exec(doc)?.[1]);
       expect(c.docUrl).toMatch(/^https:\/\//);
       expect(c.postTypes.length).toBeGreaterThan(0);
-      // Discord says its limits must not be hard-coded; its answers say when to wait.
-      if (p !== 'discord') expect(c.quota.length).toBeGreaterThan(0);
+      // Discord says its limits must not be hard-coded; its answers say when to wait. Substack and Reddit are posted by hand, through no API.
+      if (!['discord', 'substack', 'reddit'].includes(p)) expect(c.quota.length).toBeGreaterThan(0);
     }
   });
 

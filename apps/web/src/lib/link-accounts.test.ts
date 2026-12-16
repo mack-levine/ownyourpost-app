@@ -12,11 +12,12 @@ describe('linking accounts', () => {
   });
 
   it('says a platform posts by itself only where Own Your Post can do that today', () => {
-    expect([...POSTS_ITSELF].sort()).toEqual(['bluesky', 'discord', 'facebook_page', 'instagram', 'mastodon', 'pinterest', 'slack', 'telegram', 'threads', 'x', 'youtube']);
+    expect([...POSTS_ITSELF].sort()).toEqual(['bluesky', 'discord', 'facebook_page', 'instagram', 'linkedin', 'mastodon', 'pinterest', 'slack', 'telegram', 'threads', 'x', 'youtube']);
     expect(whatLinkingDoes('bluesky')).toMatch(/by itself/);
     expect(whatLinkingDoes('x')).toMatch(/by itself/);
     expect(whatLinkingDoes('pinterest')).toMatch(/by itself/);
-    for (const p of ['tiktok', 'linkedin', 'google_business']) {
+    expect(whatLinkingDoes('linkedin')).toMatch(/by itself/);
+    for (const p of ['tiktok', 'google_business', 'substack', 'reddit']) {
       expect(whatLinkingDoes(p)).toMatch(/^You post; one tap copies the words/);
     }
   });

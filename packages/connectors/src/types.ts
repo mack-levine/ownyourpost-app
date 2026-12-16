@@ -5,7 +5,7 @@
 export type Platform =
   | 'instagram' | 'facebook_page' | 'threads' | 'tiktok' | 'youtube'
   | 'pinterest' | 'linkedin' | 'x' | 'bluesky' | 'google_business'
-  | 'mastodon' | 'telegram' | 'discord' | 'slack';
+  | 'mastodon' | 'telegram' | 'discord' | 'slack' | 'substack' | 'reddit';
 
 export type PostType =
   | 'feed_image' | 'carousel' | 'reel_short' | 'story' | 'text' | 'thread'

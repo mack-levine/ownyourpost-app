@@ -8,11 +8,11 @@ export type PlatformKey = keyof typeof PLATFORM_LABELS;
 /** The order the platform tiles are shown in. Every platform in PLATFORM_LABELS appears once. */
 export const PLATFORM_ORDER: PlatformKey[] = [
   'instagram', 'facebook_page', 'threads', 'tiktok', 'youtube', 'x', 'bluesky', 'linkedin', 'pinterest', 'google_business',
-  'mastodon', 'telegram', 'discord', 'slack',
+  'mastodon', 'telegram', 'discord', 'slack', 'substack', 'reddit',
 ];
 
 /** Platforms Own Your Post can post to by itself today. On every other one the owner posts and is reminded. */
-export const POSTS_ITSELF = new Set<string>(['bluesky', 'threads', 'instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube', 'pinterest', 'x']);
+export const POSTS_ITSELF = new Set<string>(['bluesky', 'threads', 'instagram', 'facebook_page', 'mastodon', 'telegram', 'discord', 'slack', 'youtube', 'pinterest', 'x', 'linkedin']);
 
 /** Platforms connected by pasting what the owner made there: a bot token, a webhook address, an app token. */
 export const PASTE_PLATFORMS = new Set<string>(['telegram', 'discord', 'slack']);
@@ -35,12 +35,14 @@ export function handleExample(platform: string): string {
   switch (platform) {
     case 'bluesky': return 'name.bsky.social';
     case 'facebook_page': return 'yourpage';
-    case 'linkedin': return 'your-company';
+    case 'linkedin': return 'your-name';
     case 'google_business': return 'your-business';
     case 'mastodon': return 'name@mastodon.social';
     case 'telegram': return '@yourchannel';
     case 'discord': return 'channel-name';
     case 'slack': return 'channel-name';
+    case 'substack': return '@yourname';
+    case 'reddit': return 'your_username';
     default: return '@yourhandle';
   }
 }

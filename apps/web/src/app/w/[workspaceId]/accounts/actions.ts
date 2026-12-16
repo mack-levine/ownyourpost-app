@@ -1,12 +1,13 @@
 'use server';
 
 import {
-  facebookAuthorizeUrl, instagramAuthorizeUrl, loginWithAppPassword, mastodonAuthorizeUrl, parseMastodonHandle, pinterestAuthorizeUrl, threadsAuthorizeUrl, tiktokAuthorizeUrl,
+  facebookAuthorizeUrl, instagramAuthorizeUrl, linkedinAuthorizeUrl, loginWithAppPassword, mastodonAuthorizeUrl, parseMastodonHandle, pinterestAuthorizeUrl, threadsAuthorizeUrl, tiktokAuthorizeUrl,
   X_PREMIUM_MAX, xAuthorizeUrl, XrpcError, youtubeAuthorizeUrl, type AppPasswordTokens,
 } from '@sentstamp/connectors';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { newNonce, pkceVerifier, sealState, STATE_COOKIE, STATE_TTL_MS } from '@/lib/oauth-state';
+import { linkedinApp } from '@/lib/linkedin-connect';
 import { xApp, xMonthlyCap } from '@/lib/x-connect';
 import { appOrigin, callbackUrl, metaProviderFor, platformApp, type MetaProvider } from '@/lib/platform-apps';
 import { hasTokenKey, seal, tokenKey } from '@/lib/token-box';
@@ -282,6 +283,32 @@ export async function connectX(workspaceId: string, accountId: string, form?: Fo
     ...(form?.get('back') === 'link' ? { back: 'link' as const } : {}),
   });
   redirect(xAuthorizeUrl(app!.clientId, callbackUrl(origin, 'x'), state, pkceVerifier(tokenKey(), nonce)));
+}
+
+/** Starts LinkedIn sign-in for a member's own profile. The owner approves on LinkedIn. The callback stores the token. */
+export async function connectLinkedIn(workspaceId: string, accountId: string, form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'account.connect');
+  const back = (notice: string): never => redirect(linkReturn(form?.get('back'), workspaceId, notice));
+  const { data: account } = await adminClient().from('social_accounts').select('id, platform')
+    .eq('id', accountId).eq('workspace_id', workspaceId).is('removed_at', null).maybeSingle();
+  if (!account || account.platform !== 'linkedin') back('failed');
+  if (!hasTokenKey()) back('not_ready');
+  const app = await linkedinApp();
+  if (!app) back('linkedin_not_set_up');
+
+  const origin = await appOrigin();
+  const host = (await headers()).get('host');
+  if (host && host !== new URL(origin).host) redirect(`${origin}/w/${workspaceId}/accounts?notice=linkedin_use_main_address`);
+
+  const nonce = newNonce();
+  (await cookies()).set(STATE_COOKIE, nonce, {
+    httpOnly: true, secure: true, sameSite: 'lax', path: '/api/connect', maxAge: STATE_TTL_MS / 1000,
+  });
+  const state = sealState(tokenKey(), {
+    provider: 'linkedin', workspaceId, accountId, userId, nonce, expiresAt: Date.now() + STATE_TTL_MS,
+    ...(form?.get('back') === 'link' ? { back: 'link' as const } : {}),
+  });
+  redirect(linkedinAuthorizeUrl(app!.clientId, callbackUrl(origin, 'linkedin'), state));
 }
 
 export async function postByHand(workspaceId: string, accountId: string) {

@@ -7,18 +7,20 @@ import { instagram } from './instagram';
 import { linkedin } from './linkedin';
 import { mastodon } from './mastodon';
 import { pinterest } from './pinterest';
+import { reddit } from './reddit';
 import { slack } from './slack';
+import { substack } from './substack';
 import { telegram } from './telegram';
 import { threads } from './threads';
 import { tiktok } from './tiktok';
 import { x } from './x';
 import { youtube } from './youtube';
 
-export { bluesky, discord, facebook_page, google_business, instagram, linkedin, mastodon, pinterest, slack, telegram, threads, tiktok, x, youtube };
+export { bluesky, discord, facebook_page, google_business, instagram, linkedin, mastodon, pinterest, reddit, slack, substack, telegram, threads, tiktok, x, youtube };
 
 export const CAPABILITIES: Readonly<Record<Platform, PlatformCapabilities>> = {
   instagram, facebook_page, threads, tiktok, youtube, pinterest, linkedin, x, bluesky, google_business,
-  mastodon, telegram, discord, slack,
+  mastodon, telegram, discord, slack, substack, reddit,
 };
 
 export const PLATFORMS = Object.keys(CAPABILITIES) as Platform[];
@@ -38,6 +40,8 @@ export const PLATFORM_LABELS: Readonly<Record<Platform, string>> = {
   telegram: 'Telegram',
   discord: 'Discord',
   slack: 'Slack',
+  substack: 'Substack',
+  reddit: 'Reddit',
 };
 
 export function getCapabilities(platform: Platform): PlatformCapabilities {

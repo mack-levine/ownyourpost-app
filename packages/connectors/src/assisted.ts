@@ -63,6 +63,9 @@ const CREATE_PAGE: Record<Platform, string> = {
   telegram: 'https://web.telegram.org/',
   discord: 'https://discord.com/app',
   slack: 'https://app.slack.com/client',
+  // No way to fill the words in: Substack has no share-to-Notes link; Reddit's submit page is where a post starts.
+  substack: 'https://substack.com/notes',
+  reddit: 'https://www.reddit.com/submit',
 };
 
 /** Where "Post it yourself" takes the owner on this platform. */

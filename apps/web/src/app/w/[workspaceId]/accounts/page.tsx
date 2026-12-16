@@ -13,7 +13,7 @@ import { PlatformGrid } from '@/app/ui/platform-grid';
 import { accountNotice } from '@/lib/account-notices';
 import { LINK_FAILED, META_PLATFORMS, PASTE_PLATFORMS } from '@/lib/link-accounts';
 import { PASTE_WORDS, PasteFields, PasteSteps } from '@/app/ui/paste-fields';
-import { connectBluesky, connectMastodon, connectMeta, connectPasted, connectPinterest, connectTikTok, connectX, connectYouTube, postByHand, removeAccount, setCrosspostDefault, setXPremium } from './actions';
+import { connectBluesky, connectLinkedIn, connectMastodon, connectMeta, connectPasted, connectPinterest, connectTikTok, connectX, connectYouTube, postByHand, removeAccount, setCrosspostDefault, setXPremium } from './actions';
 import { X_PREMIUM_MAX } from '@sentstamp/connectors';
 
 export const metadata: Metadata = { title: 'Accounts' };
@@ -41,7 +41,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
   const { workspace, role, userId } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const supabase = await userClient();
   const [{ data: accounts, error }, { data: holds }] = await Promise.all([
-    supabase.from('social_accounts').select('id, platform, handle, status, publish_mode, caption_max, crosspost_default')
+    supabase.from('social_accounts').select('id, platform, handle, status, publish_mode, caption_max, crosspost_default, token_expires_at')
       .eq('workspace_id', workspaceId).is('removed_at', null).order('platform').order('handle'),
     supabase.from('workspace_holds').select('blocked_platforms').eq('workspace_id', workspaceId).maybeSingle(),
   ]);
@@ -53,6 +53,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
   const tiktokReady = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
   const youtubeReady = connectable && accounts?.some((a) => a.platform === 'youtube') ? !!(await platformAppId('youtube')) : false;
   const pinterestReady = connectable && accounts?.some((a) => a.platform === 'pinterest') ? !!(await platformAppId('pinterest')) : false;
+  const linkedinReady = connectable && accounts?.some((a) => a.platform === 'linkedin') ? !!(await platformAppId('linkedin')) : false;
   const xReady = connectable && accounts?.some((a) => a.platform === 'x')
     ? !!(await platformAppId('x')) && (await xMonthlyCap()) !== 0 : false;
   const confirming = removable && typeof remove === 'string' ? accounts?.find((a) => a.id === remove) : undefined;
@@ -260,6 +261,35 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
                       )}
                     </details>
                   )}
+                  {a.platform === 'linkedin' && connectable && (
+                    <details>
+                      <summary>{a.publish_mode === 'assisted' ? 'Turn on automatic posting' : 'Connect again'}</summary>
+                      {a.publish_mode === 'auto' && a.token_expires_at && (
+                        <p className="muted">
+                          LinkedIn’s sign-in lasts 60 days and cannot be renewed by itself. This one ends{' '}
+                          {new Date(a.token_expires_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: workspace.timezone ?? 'UTC' })}.
+                          Connect again before then to keep posting by itself. You also get an alert a week before.
+                        </p>
+                      )}
+                      {linkedinReady ? (
+                        <>
+                          <p className="muted">
+                            LinkedIn will ask you to approve Own Your Post. Be signed in to LinkedIn as the person whose profile this is
+                            first. Own Your Post never sees your password, and you can remove it on LinkedIn under Settings, Data privacy,
+                            Permitted services. Words, one photo or one video go out, as public posts on your own profile.
+                          </p>
+                          <form action={connectLinkedIn.bind(null, workspaceId, a.id)}>
+                            <div className="row"><button type="submit">Connect with LinkedIn</button></div>
+                          </form>
+                        </>
+                      ) : (
+                        <p className="muted">
+                          Own Your Post&apos;s connection to LinkedIn has not been set up on this site yet.{' '}
+                          {operator ? <Link href="/setup#linkedin">Set it up</Link> : 'Ask the person who runs this site.'} Until then you post it yourself.
+                        </p>
+                      )}
+                    </details>
+                  )}
                   {a.platform === 'x' && connectable && (
                     <form action={setXPremium.bind(null, workspaceId, a.id)} className="row" style={{ gap: 8 }}>
                       <label className="check">
@@ -307,7 +337,7 @@ export default async function AccountsPage({ params, searchParams }: PageProps<'
             <Link className="small" href="/link">Link accounts for every business</Link>
           </div>
           <p className="muted">
-            Pick a platform and type its handle. On Bluesky, Threads, Instagram, Facebook, X, Mastodon, Telegram, Discord and Slack Own Your Post can
+            Pick a platform and type its handle. On Bluesky, Threads, Instagram, Facebook, X, LinkedIn, Mastodon, Telegram, Discord and Slack Own Your Post can
             post by itself once you approve it.
             On every other platform you press Post yourself, and we remind you at the time with the words and photos ready.
           </p>

@@ -66,7 +66,7 @@ export default function PrivacyPage() {
           We do not read your private messages, and from your connected accounts we read only how many comments a post has, never the comments themselves.
         </p>
         <p>
-          Networks that {name} can post to today: Bluesky, Facebook Pages, Instagram, Threads, TikTok, Mastodon, Telegram, Discord and Slack.
+          Networks that {name} can post to today: Bluesky, Facebook Pages, Instagram, Threads, TikTok, YouTube, Pinterest, X, LinkedIn (your own profile), Mastodon, Telegram, Discord and Slack. From LinkedIn we read only your name and LinkedIn member id, to post as you.
           For the others, {name} holds the caption and media and reminds you, and you post them yourself. Nothing is sent to those networks.
         </p>
 
