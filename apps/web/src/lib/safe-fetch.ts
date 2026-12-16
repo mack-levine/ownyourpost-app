@@ -158,3 +158,17 @@ export async function safeImage(raw: string, opts: { maxBytes: number; totalMs: 
     return null;
   }
 }
+
+/** Downloads one video: no redirects, at most maxBytes. The caller checks its type from its first bytes. */
+export async function safeVideo(raw: string, opts: { maxBytes: number; totalMs: number }): Promise<{ bytes: Uint8Array } | null> {
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== 'https:') return null;
+  try {
+    const res = await safeGet(url, { maxBytes: opts.maxBytes, deadline: Date.now() + opts.totalMs, accept: 'video/*' });
+    if (res.status < 200 || res.status >= 300 || res.body.length < 64) return null;
+    return { bytes: new Uint8Array(res.body) };
+  } catch {
+    return null;
+  }
+}
