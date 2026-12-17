@@ -46,8 +46,9 @@ export interface Cell {
  * The reaction counts each platform's reader gives (the connectors' fetchPostMetrics). A total is used only when
  * all of them are saved: a missing one would count as 0 and make a post look worse than it did.
  * Instagram gives likes, comments, shares and saves from its insights, or only likes and comments when insights
- * are refused; the saved field names say which. Facebook gives shares on posts but not on videos. Numbers typed in
- * by hand (no platform field) need likes and comments.
+ * are refused; the field the likes count was saved from says which. Facebook gives shares on posts but not on
+ * anything with a video (videos, reels, video stories). Numbers typed in by hand (no platform field) need likes and
+ * comments.
  */
 const NEEDED: Record<string, readonly ResultMetric[]> = {
   x: ['likes', 'comments', 'shares', 'saves'], bluesky: ['likes', 'comments', 'shares', 'saves'],
@@ -56,19 +57,24 @@ const NEEDED: Record<string, readonly ResultMetric[]> = {
 };
 const BASIC: readonly ResultMetric[] = ['likes', 'comments'];
 const ALL: readonly ResultMetric[] = ['likes', 'comments', 'shares', 'saves'];
-const IG_INSIGHTS = new Set(['Instagram: likes', 'Instagram: comments', 'Instagram: shares+reposts', 'Instagram: saved', 'Instagram: views', 'Instagram: reach']);
 
-export function neededFor(platform: string, postType: string | null, r: Pick<Latest, 'fields'>): readonly ResultMetric[] {
-  const fields = Object.values(r.fields);
-  if (!fields.length) return BASIC; // typed in by hand
-  if (platform === 'instagram') return fields.some((f) => f && IG_INSIGHTS.has(f)) ? ALL : BASIC;
-  if (platform === 'facebook_page') return kindOf(postType) === 'Video' ? BASIC : ['likes', 'comments', 'shares'];
-  return NEEDED[platform] ?? BASIC;
+type Post = Pick<WorkingRow, 'platform' | 'postType' | 'media'>;
+
+export function neededFor(s: Post, r: Pick<Latest, 'fields'>): readonly ResultMetric[] {
+  // Which way the reactions were read, from where the likes count came from (not views or reach, kept from older reads).
+  const likesFrom = r.fields.likes;
+  if (!likesFrom) return BASIC; // typed in by hand
+  if (s.platform === 'instagram') return likesFrom === 'Instagram: likes' ? ALL : BASIC;
+  if (s.platform === 'facebook_page') {
+    const video = s.media === 'video' || s.postType === 'video' || s.postType === 'reel_short';
+    return video ? BASIC : ['likes', 'comments', 'shares'];
+  }
+  return NEEDED[s.platform] ?? BASIC;
 }
-export const complete = (s: Pick<WorkingRow, 'platform' | 'postType'>, r: Pick<Latest, 'values' | 'fields'>) =>
-  neededFor(s.platform, s.postType, r).every((m) => r.values[m] !== undefined);
+export const complete = (s: Post, r: Pick<Latest, 'values' | 'fields'>) =>
+  neededFor(s, r).every((m) => r.values[m] !== undefined);
 /** A post's reactions (likes, comments, shares and saves together), or null unless every count its platform gives is in. */
-export const reactionsOf = (s: Pick<WorkingRow, 'platform' | 'postType'>, r: Latest | undefined): number | null =>
+export const reactionsOf = (s: Post, r: Latest | undefined): number | null =>
   r && complete(s, r) ? engagement(r.values) : null;
 
 /** `best` is the target (one account's copy of the post) with the most reactions, so two accounts on one platform are never mixed up. */
