@@ -93,4 +93,16 @@ describe('splitting a thread', () => {
     expect(parts.every((p) => [...p].length <= 300)).toBe(true);
     expect(parts.join(' ')).not.toContain('\uE000');
   });
+
+  it('never cuts a tag when it has to cut inside a long run of characters', () => {
+    const rule = { max: 300, unit: 'graphemes' as const };
+    for (const text of [`${'a'.repeat(295)}@[Jane Doe] more words`, `${'a'.repeat(298)} @[Jane Doe] more`, `@[Jane Doe]${'a'.repeat(400)}`]) {
+      const parts = splitThread(text, rule);
+      expect(parts.length).toBeGreaterThan(1);
+      const tagged = parts.filter((p) => p.includes('@['));
+      expect(tagged).toHaveLength(1);
+      expect(tagged[0]).toContain('@[Jane Doe]');
+      expect(parts.some((p) => /^[^@]*Doe\]/.test(p) || /@\[[^\]]*$/.test(p))).toBe(false);
+    }
+  });
 });

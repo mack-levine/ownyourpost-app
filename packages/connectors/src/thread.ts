@@ -82,12 +82,23 @@ function cutPoint(s: string, ok: (t: string) => boolean): number {
   return at > 0 ? at : ends[0]!; // even one letter is over: give it its own part rather than loop
 }
 
+/** A cut that would land inside a tagged person, @[Jane Doe], moves to just before the tag (or after it, if the tag opens the text). */
+function outsideTag(text: string, at: number): number {
+  if (!text.includes('@[')) return at;
+  for (const m of text.matchAll(TAG_RE)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    if (start < at && at < end) return start > 0 ? start : end;
+  }
+  return at;
+}
+
 function splitPlain(text: string, ok: (t: string) => boolean): string[] {
   const parts: string[] = [];
   let rest = text.trim();
   while (rest && parts.length < 1000) {
     if (ok(rest)) { parts.push(rest); break; }
-    const at = cutPoint(rest, ok);
+    const at = outsideTag(rest, cutPoint(rest, ok));
     parts.push(rest.slice(0, at).trim());
     rest = rest.slice(at).trim();
   }
