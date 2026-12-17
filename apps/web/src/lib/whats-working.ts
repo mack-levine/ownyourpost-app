@@ -1,0 +1,106 @@
+// "What's working" on the Results page: the same post side by side on each platform, average numbers per post
+// (never totals, so a platform with more posts does not look better just for that), and the posts that did
+// worst. Pure, so the arithmetic is testable without a database. Only saved numbers are used; nothing is guessed.
+import { READ_PLATFORMS, engagement, hasReactions, type Latest, type SentTarget } from './results';
+
+export interface WorkingRow extends SentTarget { postId: string; caption: string; postType: string | null; trial?: boolean }
+
+/** A group needs this many posts with numbers before its average is shown as a finding. */
+export const MIN_TO_COMPARE = 3;
+/** Numbers keep climbing for about a day, so "didn't land" only looks at posts at least this old. */
+export const SETTLE_HOURS = 24;
+
+/** A web address in the words: "https://…", "www.…" or a bare "name.io". */
+const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|io|co|app|net|org|dev|ai|me|so|xyz|ly)\b/i;
+export const hasLink = (caption: string) => LINK.test(caption);
+
+/** "Video", "Photo" or "Words only", from the post type it went out as. */
+export function kindOf(postType: string | null): 'Video' | 'Photo' | 'Words only' {
+  if (postType === 'video' || postType === 'reel_short' || postType === 'story') return 'Video';
+  if (postType === 'feed_image' || postType === 'carousel' || postType === 'pin') return 'Photo';
+  return 'Words only';
+}
+
+/** `read`: numbers are saved. `readable`: Own Your Post reads this post's numbers by itself, so they are on the way. */
+export interface Cell { targetId: string; platform: string; views: number | null; reactions: number | null; read: boolean; readable: boolean }
+
+/** Same rule as results_due (migration 0069): a post Own Your Post sent itself, on a platform it reads. */
+export const readsItself = (s: SentTarget) =>
+  READ_PLATFORMS.has(s.platform) && (s.confirmation === 'read_back' || s.confirmation === 'accepted_only') && (s.platform === 'bluesky' || !s.hand);
+export interface CrossPost { postId: string; caption: string; publishedAt: string; cells: Cell[]; best: string | null }
+
+const cellOf = (s: WorkingRow, results: Map<string, Latest>): Cell => {
+  const r = results.get(s.id);
+  return {
+    targetId: s.id, platform: s.platform, read: !!r, readable: readsItself(s),
+    views: r?.values.views ?? null, reactions: r && hasReactions(r.values) ? engagement(r.values) : null,
+  };
+};
+
+/**
+ * Posts that went to two or more platforms, newest first, with each platform's numbers. `best` is the platform
+ * with the most reactions (views break a tie), or null while no platform has a reaction yet.
+ */
+export function crossPosts(rows: WorkingRow[], results: Map<string, Latest>): CrossPost[] {
+  const byPost = new Map<string, WorkingRow[]>();
+  for (const s of rows) byPost.set(s.postId, [...(byPost.get(s.postId) ?? []), s]);
+  const out: CrossPost[] = [];
+  for (const [postId, list] of byPost) {
+    if (new Set(list.map((s) => s.platform)).size < 2) continue;
+    const cells = list.map((s) => cellOf(s, results)).sort((a, b) => a.platform.localeCompare(b.platform));
+    let best: Cell | null = null;
+    for (const c of cells) {
+      if (!c.reactions) continue;
+      if (!best || c.reactions > best.reactions! || (c.reactions === best.reactions && (c.views ?? 0) > (best.views ?? 0))) best = c;
+    }
+    const first = list.reduce((a, b) => (a.published_at <= b.published_at ? a : b));
+    out.push({ postId, caption: first.caption, publishedAt: first.published_at, cells, best: best?.platform ?? null });
+  }
+  return out.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
+export interface Average {
+  key: string; posts: number;
+  /** Posts with a reaction count, and their average reactions. */
+  withReactions: number; reactions: number | null;
+  /** Posts with a view count, and their average views. */
+  withViews: number; views: number | null;
+  /** True once enough posts have numbers for the average to mean something. */
+  enough: boolean;
+}
+
+/** Average reactions and views per post for each group, most posts first. */
+export function averages(rows: WorkingRow[], results: Map<string, Latest>, key: (s: WorkingRow) => string): Average[] {
+  const groups = new Map<string, { posts: number; r: number[]; v: number[] }>();
+  for (const s of rows) {
+    const g = groups.get(key(s)) ?? { posts: 0, r: [], v: [] };
+    g.posts++;
+    const c = cellOf(s, results);
+    if (c.reactions !== null) g.r.push(c.reactions);
+    if (c.views !== null) g.v.push(c.views);
+    groups.set(key(s), g);
+  }
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  return [...groups.entries()].map(([k, g]) => ({
+    key: k, posts: g.posts, withReactions: g.r.length, reactions: avg(g.r), withViews: g.v.length, views: avg(g.v),
+    enough: Math.max(g.r.length, g.v.length) >= MIN_TO_COMPARE,
+  })).sort((a, b) => b.posts - a.posts || a.key.localeCompare(b.key));
+}
+
+export interface Flop { row: WorkingRow; reactions: number; views: number | null }
+
+/**
+ * The posts that did worst: at least a day old, with reaction counts, fewest reactions first (fewer views first on
+ * a tie). Posts in `skip` (the best posts already shown) are left out.
+ */
+export function didntLand(rows: WorkingRow[], results: Map<string, Latest>, now: number, skip: ReadonlySet<string> = new Set(), limit = 5): Flop[] {
+  const cutoff = now - SETTLE_HOURS * 3_600_000;
+  return rows.flatMap((s) => {
+    if (skip.has(s.id) || new Date(s.published_at).getTime() > cutoff) return [];
+    const c = cellOf(s, results);
+    return c.reactions === null ? [] : [{ row: s, reactions: c.reactions, views: c.views }];
+  }).sort((a, b) => a.reactions - b.reactions || (a.views ?? 0) - (b.views ?? 0)).slice(0, limit);
+}
+
+/** 1283.4 -> "1,283", 2.25 -> "2.3". */
+export const avgText = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 1 : 0 });

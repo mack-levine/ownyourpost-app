@@ -122,10 +122,10 @@ export function csvCell(value: string | number | null | undefined): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-/** Platforms Own Your Post reads post numbers from by itself, for posts it sent (migrations 0039 and 0058). */
-export const READ_PLATFORMS: ReadonlySet<string> = new Set(['instagram', 'facebook_page', 'threads', 'bluesky', 'mastodon', 'youtube', 'pinterest']);
+/** Platforms Own Your Post reads post numbers from by itself, for posts it sent (migrations 0039, 0058 and 0069). */
+export const READ_PLATFORMS: ReadonlySet<string> = new Set(['instagram', 'facebook_page', 'threads', 'bluesky', 'mastodon', 'youtube', 'pinterest', 'x']);
 const READ_LABELS: Record<string, string> = {
-  instagram: 'Instagram', facebook_page: 'Facebook', threads: 'Threads', bluesky: 'Bluesky', mastodon: 'Mastodon', youtube: 'YouTube', pinterest: 'Pinterest',
+  instagram: 'Instagram', facebook_page: 'Facebook', threads: 'Threads', bluesky: 'Bluesky', mastodon: 'Mastodon', youtube: 'YouTube', pinterest: 'Pinterest', x: 'X',
 };
 const MEASURES: Record<string, string> = {
   instagram: 'views, reach (Instagram’s own estimate), likes, comments, shares and saves',
@@ -135,6 +135,7 @@ const MEASURES: Record<string, string> = {
   mastodon: 'favourites, replies and boosts',
   youtube: 'views, likes and comments',
   pinterest: 'impressions, saves, comments and reactions',
+  x: 'views, likes, replies, reposts and bookmarks',
 };
 
 export interface ResultRead { outcome: 'read' | 'nothing' | 'failed'; error_code: string | null; read_at: string | null; retry_at: string | null }
@@ -151,7 +152,10 @@ export function autoReadNote(platform: string, sentBySentStamp: boolean, read: R
     return `${p} did not let Own Your Post read this post's numbers. Connect the account again on the Accounts page and allow reading post numbers.`;
   }
   if (/\.(token_expired)$/.test(code)) return `${p} disconnected this account, so its numbers could not be read. Connect it again on the Accounts page.`;
+  if (/^x\.(out_of_credit|usage_cap)$/.test(code)) return `X said this site's X credit or spending limit is used up, so this post's numbers could not be read. Add credit in the X developer console.`;
   if (read?.retry_at) return `${p} asked Own Your Post to wait before reading more numbers. It will try again by itself.`;
   if (code) return `The last try to read this post's numbers from ${p} did not work. Own Your Post will try again at the next reading.`;
+  // X charges for each read, so X posts are read only twice (migration 0069).
+  if (platform === 'x') return `Own Your Post reads ${MEASURES[platform]} from X by itself, twice: 1 day and 7 days after the post went out. X charges half a cent for each read, from your X credit.`;
   return `Own Your Post reads ${MEASURES[platform]} from ${p} by itself: 1 hour, 6 hours, 1 day, 3 days, 7 days and 30 days after the post went out, then weekly until 90 days.`;
 }

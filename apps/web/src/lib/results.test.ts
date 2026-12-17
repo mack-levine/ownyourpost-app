@@ -115,6 +115,11 @@ describe('autoReadNote', () => {
     expect(autoReadNote('instagram', false, undefined)).toBeNull();
     expect(autoReadNote('tiktok', true, undefined)).toBeNull();
   });
+  it('says X is read twice, what it costs, and when the credit ran out', () => {
+    expect(autoReadNote('x', true, undefined)).toBe('Own Your Post reads views, likes, replies, reposts and bookmarks from X by itself, twice: 1 day and 7 days after the post went out. X charges half a cent for each read, from your X credit.');
+    expect(autoReadNote('x', false, undefined)).toBeNull();
+    expect(autoReadNote('x', true, read({ outcome: 'failed', error_code: 'x.out_of_credit' }))).toMatch(/credit or spending limit is used up/);
+  });
   it('says plainly when the account must be connected again', () => {
     expect(autoReadNote('threads', true, read({ outcome: 'failed', error_code: 'threads.permission_missing' }))).toMatch(/Connect the account again/);
     expect(autoReadNote('facebook_page', true, read({ outcome: 'failed', error_code: 'facebook_page.token_expired' }))).toMatch(/^Facebook disconnected/);

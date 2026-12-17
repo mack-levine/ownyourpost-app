@@ -49,6 +49,7 @@ EXACT current self-serve model (cost flag):
 - Monthly price: none (prepaid credits). Free credits: $20 after first credit purchase (card-add alone no longer qualifies since 2026-10-13) plus a match of first auto-recharge up to $50; expire 3 months after grant [3][4].
 - Write prices per request: Post create $0.015; Post create with URL $0.200; summoned reply $0.010; Media Metadata $0.005; Interaction delete $0.010; Content manage $0.005 [1][4].
 - Read prices per resource: Post $0.005; User $0.010; Owned Reads $0.001 (from 2026-04-20) [1][4]. Same resource deduplicated within a 24-hour UTC window [1].
+- Post numbers in Own Your Post (2026-12-17, migration 0069): `GET /2/tweets?ids=…&tweet.fields=public_metrics` (up to 100 ids a call), read only at 1 day and 7 days after a post went out, so about $0.01 a post. Mapped: impression_count = views, like_count = likes, reply_count = comments, retweet_count+quote_count = shares, bookmark_count = saves [14]. Not used: Owned Reads ($0.001) apply only to `/2/users/{id}/…` endpoints and only when the signed-in user owns the developer app [1].
 - Read cap: 3,000,000 Post reads per monthly billing cycle on pay-per-use; Enterprise beyond that [1][2].
 - Write cap: no monthly post-write cap documented [1][2]; writes are bounded by rate limits (below) and credit balance; out of credits = requests fail [2].
 - Enterprise: custom pricing via interest form; custom rate limits [1][9].
