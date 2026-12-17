@@ -43,32 +43,48 @@ export interface Cell {
 }
 
 /**
- * The reaction counts each platform's reader always gives (the connectors' fetchPostMetrics). A total is used only
- * when all of them are saved: a missing one would count as 0 and make a post look worse than it did. Instagram and
- * Facebook give shares and saves only on some posts, and hand-typed numbers can be anything, so for those likes
- * and comments are enough.
+ * The reaction counts each platform's reader gives (the connectors' fetchPostMetrics). A total is used only when
+ * all of them are saved: a missing one would count as 0 and make a post look worse than it did.
+ * Instagram gives likes, comments, shares and saves from its insights, or only likes and comments when insights
+ * are refused; the saved field names say which. Facebook gives shares on posts but not on videos. Numbers typed in
+ * by hand (no platform field) need likes and comments.
  */
 const NEEDED: Record<string, readonly ResultMetric[]> = {
   x: ['likes', 'comments', 'shares', 'saves'], bluesky: ['likes', 'comments', 'shares', 'saves'],
   threads: ['likes', 'comments', 'shares'], mastodon: ['likes', 'comments', 'shares'],
   youtube: ['likes', 'comments'], pinterest: ['likes', 'comments', 'saves'],
 };
-export const complete = (platform: string, v: Latest['values']) =>
-  (NEEDED[platform] ?? (['likes', 'comments'] as const)).every((m) => v[m] !== undefined);
+const BASIC: readonly ResultMetric[] = ['likes', 'comments'];
+const ALL: readonly ResultMetric[] = ['likes', 'comments', 'shares', 'saves'];
+const IG_INSIGHTS = new Set(['Instagram: likes', 'Instagram: comments', 'Instagram: shares+reposts', 'Instagram: saved', 'Instagram: views', 'Instagram: reach']);
+
+export function neededFor(platform: string, postType: string | null, r: Pick<Latest, 'fields'>): readonly ResultMetric[] {
+  const fields = Object.values(r.fields);
+  if (!fields.length) return BASIC; // typed in by hand
+  if (platform === 'instagram') return fields.some((f) => f && IG_INSIGHTS.has(f)) ? ALL : BASIC;
+  if (platform === 'facebook_page') return kindOf(postType) === 'Video' ? BASIC : ['likes', 'comments', 'shares'];
+  return NEEDED[platform] ?? BASIC;
+}
+export const complete = (s: Pick<WorkingRow, 'platform' | 'postType'>, r: Pick<Latest, 'values' | 'fields'>) =>
+  neededFor(s.platform, s.postType, r).every((m) => r.values[m] !== undefined);
+/** A post's reactions (likes, comments, shares and saves together), or null unless every count its platform gives is in. */
+export const reactionsOf = (s: Pick<WorkingRow, 'platform' | 'postType'>, r: Latest | undefined): number | null =>
+  r && complete(s, r) ? engagement(r.values) : null;
+
+/** `best` is the target (one account's copy of the post) with the most reactions, so two accounts on one platform are never mixed up. */
+export interface CrossPost { postId: string; caption: string; publishedAt: string; cells: Cell[]; best: string | null }
 
 /** Same rule as results_due (migration 0069): a post Own Your Post sent itself, on a platform it reads. */
 export const readsItself = (s: SentTarget) =>
   READ_PLATFORMS.has(s.platform) && (s.confirmation === 'read_back' || s.confirmation === 'accepted_only') && (s.platform === 'bluesky' || !s.hand);
-/** `best` is the target (one account's copy of the post) with the most reactions, so two accounts on one platform are never mixed up. */
-export interface CrossPost { postId: string; caption: string; publishedAt: string; cells: Cell[]; best: string | null }
 
 const cellOf = (s: WorkingRow, results: Map<string, Latest>): Cell => {
   const r = results.get(s.id);
-  const full = !!r && complete(s.platform, r.values);
-  const any = !!r && (['likes', 'comments', 'shares', 'saves'] as const).some((m) => r.values[m] !== undefined);
+  const reactions = reactionsOf(s, r);
+  const any = !!r && ALL.some((m) => r.values[m] !== undefined);
   return {
     targetId: s.id, platform: s.platform, handle: s.handle ?? null, read: !!r, readable: readsItself(s),
-    views: r?.values.views ?? null, reactions: full ? engagement(r!.values) : null, partial: any && !full,
+    views: r?.values.views ?? null, reactions, partial: any && reactions === null,
   };
 };
 

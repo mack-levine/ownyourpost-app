@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Latest } from './results';
-import { averages, complete, crossPosts, didntLand, hasLink, kindOf, linked, MIN_TO_COMPARE, readsItself, settled, type WorkingRow } from './whats-working';
+import { averages, complete, crossPosts, reactionsOf, didntLand, hasLink, kindOf, linked, MIN_TO_COMPARE, readsItself, settled, type WorkingRow } from './whats-working';
 
 const row = (id: string, over: Partial<WorkingRow> = {}): WorkingRow => ({
   id, postId: 'p1', caption: 'Words', postType: 'text', platform: 'instagram', published_at: '2026-12-15T15:00:00Z', scheduled_at: null,
@@ -53,9 +53,28 @@ describe('crossPosts', () => {
     const out = crossPosts(rows, results)[0]!;
     expect(out.cells.find((c) => c.platform === 'x')).toMatchObject({ reactions: null, partial: true });
     expect(out.best).toBe('ig');
-    expect(complete('x', { likes: 1, comments: 0, shares: 0, saves: 0 })).toBe(true);
-    expect(complete('youtube', { likes: 1, comments: 0 })).toBe(true);
-    expect(complete('instagram', { saves: 0 })).toBe(false);
+    const x = { platform: 'x', postType: 'text' };
+    expect(complete(x, { values: { likes: 1, comments: 0, shares: 0, saves: 0 }, fields: { likes: 'X: like_count' } })).toBe(true);
+    expect(complete(x, { values: { likes: 50 }, fields: { likes: 'X: like_count' } })).toBe(false);
+    expect(complete({ platform: 'youtube', postType: 'video' }, { values: { likes: 1, comments: 0 }, fields: { likes: 'YouTube: likeCount' } })).toBe(true);
+  });
+});
+
+describe('complete', () => {
+  const ig = { platform: 'instagram', postType: 'reel_short' };
+  it('asks Instagram for all four counts when they came from its insights, and two when insights were refused', () => {
+    const insights = { likes: 'Instagram: likes', comments: 'Instagram: comments', saves: 'Instagram: saved' };
+    expect(complete(ig, { values: { likes: 10, comments: 2, saves: 4 }, fields: insights })).toBe(false); // shares missing
+    expect(reactionsOf(ig, { values: { likes: 10, comments: 2, saves: 4 }, fields: insights, at: '', source: '', times: {} })).toBeNull();
+    expect(complete(ig, { values: { likes: 10, comments: 2, shares: 1, saves: 4 }, fields: { ...insights, shares: 'Instagram: shares+reposts' } })).toBe(true);
+    expect(complete(ig, { values: { likes: 10, comments: 2 }, fields: { likes: 'Instagram: like_count', comments: 'Instagram: comments_count' } })).toBe(true);
+  });
+  it('asks Facebook for shares on posts but not on videos, and hand-typed numbers for likes and comments', () => {
+    const f = { likes: 'Facebook: reactions.summary.total_count', comments: 'Facebook: comments.summary.total_count' };
+    expect(complete({ platform: 'facebook_page', postType: 'feed_image' }, { values: { likes: 1, comments: 0 }, fields: f })).toBe(false);
+    expect(complete({ platform: 'facebook_page', postType: 'video' }, { values: { likes: 1, comments: 0 }, fields: f })).toBe(true);
+    expect(complete({ platform: 'x', postType: 'text' }, { values: { likes: 3, comments: 1 }, fields: {} })).toBe(true);
+    expect(complete({ platform: 'x', postType: 'text' }, { values: { likes: 3 }, fields: {} })).toBe(false);
   });
 });
 
