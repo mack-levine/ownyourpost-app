@@ -7,7 +7,7 @@ import { signupsClosed } from '@/lib/signups';
 import './marketing.css';
 
 const DESCRIPTION =
-  'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick, and everywhere else is one tap. ' +
+  'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
   'Open source, with an MCP server so your agent can draft posts for you to approve.';
 
 export function marketingMetadata(name: string): Metadata {
@@ -54,7 +54,7 @@ export async function Marketing() {
         <section className="oy-wrap oy-hero">
           <p className="oy-eyebrow">Open source · Free while it’s new</p>
           <h1>Write it once.<br /> <span className="oy-hl">Post it everywhere.</span></h1>
-          <p className="oy-lede">Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else is one tap.</p>
+          <p className="oy-lede">Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else, we remind you and copy the words.</p>
           <div className="oy-actions">{start}</div>
           <p className="oy-trust">
             {closed ? 'Not open yet. I’m using it for my own businesses first.' : 'No card needed.'}
@@ -71,7 +71,7 @@ export async function Marketing() {
               <li><Pf platform="instagram" /> Instagram <span className="oy-status">✓ Posted 9:00</span></li>
               <li><Pf platform="threads" /> Threads <span className="oy-status">✓ Posted 9:00</span></li>
               <li><Pf platform="x" /> X <span className="oy-status">✓ Posted 9:00</span></li>
-              <li><Pf platform="tiktok" /> TikTok <span className="oy-status oy-tap">Ready, one tap</span></li>
+              <li><Pf platform="tiktok" /> TikTok <span className="oy-status oy-tap">Reminder set</span></li>
             </ul>
           </div>
           <p className="oy-caption">A made-up sample business.</p>
