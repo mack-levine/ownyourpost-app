@@ -21,8 +21,10 @@ export const PRACTICE_DIR = path.join(process.cwd(), '.practice', 'replies');
 const g = globalThis as unknown as { __repliesPractice?: Promise<Pg> };
 
 async function open(): Promise<Pg> {
-  // A runtime import, so the production build never bundles PGlite (a development dependency).
-  const { PGlite } = (await import(/* webpackIgnore: true */ '@electric-sql/pglite')) as { PGlite: new (dir?: string) => Pg };
+  // A runtime import, so the production build never bundles PGlite (a development dependency). The name sits in a
+  // variable so the type check doesn't need it installed either (Vercel's build has no dev dependencies).
+  const pglite = '@electric-sql/pglite';
+  const { PGlite } = (await import(/* webpackIgnore: true */ pglite)) as { PGlite: new (dir?: string) => Pg };
   const fresh = !existsSync(path.join(PRACTICE_DIR, 'PG_VERSION'));
   mkdirSync(PRACTICE_DIR, { recursive: true });
   const db = new PGlite(PRACTICE_DIR);
