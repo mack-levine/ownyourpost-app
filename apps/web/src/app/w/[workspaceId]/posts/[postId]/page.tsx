@@ -1,4 +1,4 @@
-import { canDeleteOnPlatform, handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
+import { canDeleteOnPlatform, handOffLink, handlesFor, resolveParts, resolveTags, threadParts, type Platform } from '@sentstamp/connectors';
 import { postedParts } from '@sentstamp/engine';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -18,6 +18,7 @@ import { autoReadNote, latestResults, measureWords, RESULT_LABELS, RESULT_METRIC
 import { hasBlank } from '@sentstamp/slideshow';
 import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel } from '@/lib/status';
 import { userClient } from '@/lib/supabase/server';
+import { loadPeople } from '@/lib/people';
 import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
@@ -90,6 +91,7 @@ const NOTICES: Record<string, { kind: 'ok' | 'bad'; text: string }> = {
   repeat_bad: { kind: 'bad', text: 'Check the repeat: a number of posts from 2 to 366, or a last day after this post’s day and within two years. Nothing changed.' },
   repeat_needs_time: { kind: 'bad', text: 'Give this post a time first (Edit), then set the repeat.' },
   repeat_slideshow: { kind: 'bad', text: 'A slideshow post can’t repeat yet. Use it as a new post instead.' },
+  repeat_trial_reel: { kind: 'bad', text: 'A trial reel can’t repeat yet, because the copies would go out as normal reels. Use it as a new post instead.' },
   repeat_cancelled: { kind: 'bad', text: 'Every account on this post was cancelled, so there is nothing to repeat.' },
   repeat_blanks: { kind: 'bad', text: 'The words still have a “[Fill in: …]” blank, in the main words or one account’s own words. Write it first, then set the repeat.' },
   repeat_later_kept: { kind: 'bad', text: 'A later repeat is going out now or is scheduled in another app, so the repeat can’t be changed. You can still stop repeating after this post; that one stays.' },
@@ -102,7 +104,7 @@ interface Series {
 interface LaterPost { id: string; scheduled_at: string | null; series_index: number; post_targets: { status: string; scheduled_in_app: string | null; by_hand_at: string | null }[] }
 
 interface Target {
-  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown } | null; permalink: string | null; confirmation: string | null;
+  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown; trialReel?: unknown } | null; permalink: string | null; confirmation: string | null;
   by_hand_at: string | null; attempt_generation: number; platform_post_id: string | null; removed_at: string | null;
   published_at: string | null; last_error_message: string | null; last_error_action: string | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
@@ -119,6 +121,10 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
     .eq('id', postId).eq('workspace_id', workspaceId).maybeSingle();
   if (!post) notFound();
   const targets = (post.post_targets ?? []) as unknown as Target[];
+  // The words as each platform gets them: tagged people (@[Name]) become their handles there.
+  const people = await loadPeople(workspaceId);
+  const say = (platform: string, text: string) => resolveTags(text, platform, handlesFor(people, platform));
+  const sayParts = (platform: string, parts: string[] | null) => (parts ? resolveParts(parts, platform, handlesFor(people, platform)) : null);
   const live = targets.filter((t) => t.status !== 'cancelled');
   // An account taken off and put back has a cancelled row and a live one. Show the live one; the cancelled
   // row stays in History. Accounts still in play come first.
@@ -406,8 +412,8 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
               <div className="previews">
                 {previewed.map((t) => {
                   const platform = t.social_accounts?.platform ?? 'x';
-                  const words = t.overrides?.caption ?? post.base_caption;
-                  const thread = threadParts(t.overrides ?? {});
+                  const words = say(platform, t.overrides?.caption ?? post.base_caption);
+                  const thread = sayParts(platform, threadParts(t.overrides ?? {}));
                   const shown = photos.filter((p) => views.get(p.r2_key)).slice(0, 4);
                   return (
                     <div key={t.id} className={`preview${isInApp(t) ? ' inapp' : ''}`} style={{ ['--biz' as string]: color }}>
@@ -455,10 +461,10 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             const platform = (t.social_accounts?.platform ?? 'x') as Platform;
             const label = targetLabel(t);
             const caption = t.overrides?.caption ?? post.base_caption;
-            const parts = threadParts(t.overrides ?? {});
+            const parts = sayParts(platform, threadParts(t.overrides ?? {}));
             const posted = postedParts(t.overrides ?? {});
             // A thread opens with its first part; the rest are copied in order as replies.
-            const first = parts?.[0] ?? caption;
+            const first = parts?.[0] ?? say(platform, caption);
             const words = parts ? 'first part' : 'words';
             const filled = handOffLink(platform, { text: first, handle: t.social_accounts?.handle, photoUrl: photos.some((p) => !isVideo(p.mime)) ? 'https://photo' : null }).filled;
             const auto = t.social_accounts?.publish_mode !== 'assisted';
@@ -503,10 +509,18 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   </div>
                   <span className={`chip ${label.tone}`}>{label.text}</span>
                 </div>
+                {platform === 'instagram' && (t.overrides?.trialReel === 'manual' || t.overrides?.trialReel === 'auto') && (
+                  <p className="muted small">
+                    <span className="chip">Trial reel</span>{' '}
+                    {t.overrides.trialReel === 'manual'
+                      ? 'Shown to non-followers first. To show it to your followers, open the reel in Instagram and share it to everyone.'
+                      : 'Shown to non-followers first. Instagram shares it with your followers by itself if it does well.'}
+                  </p>
+                )}
                 {own && (
                   <details>
                     <summary>Its own wording</summary>
-                    <p className="caption small" style={{ marginTop: 6 }}>{caption}</p>
+                    <p className="caption small" style={{ marginTop: 6 }}>{say(platform, caption)}</p>
                   </details>
                 )}
                 {parts && (

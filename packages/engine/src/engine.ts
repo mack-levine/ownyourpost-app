@@ -6,7 +6,7 @@
 // - the attempt generation bumps only once we have shown the previous attempt did not post;
 // - every failure ends in an alert, and the sweeper re-raises any alert a crash skipped.
 import {
-  captionHash, getCapabilities, idempotencyKey, PLATFORM_LABELS, threadParts, validateTarget, type AccountCredentials, type Connector, type PlatformCapabilities, type PlatformError,
+  captionHash, getCapabilities, idempotencyKey, PLATFORM_LABELS, resolveParts, resolveTags, threadParts, validateTarget, type AccountCredentials, type Connector, type PlatformCapabilities, type PlatformError,
   type Platform, type PublishResult, type TargetInput,
 } from '@sentstamp/connectors';
 import { accountAlert, movedAlert, targetAlert, YOUR_TURN, yourTurnAlert } from './alerts';
@@ -14,7 +14,7 @@ import { bucketRules, planQuotaMoves, type BucketRule } from './limiter';
 import { backoffMs, DEFAULT_RETRY, retryDeadline, type RetryPolicy } from './retry';
 import {
   SYSTEM, type Actor, type AlertInput, type EngineAccount, type EngineStore, type EngineTarget, type Expect,
-  type JobQueue, type Notifier, type PublishJob, type TargetError, type TargetPatch, type ThreadPart,
+  type JobQueue, type Notifier, type PublishJob, type SentWords, type TargetError, type TargetPatch, type ThreadPart,
 } from './types';
 
 export interface EngineConfig {
@@ -84,6 +84,25 @@ const ACCOUNT_DOWN = (p: string): TargetError => ({
 
 const RELEASE: TargetPatch = { leaseUntil: null, claimToken: null };
 
+/** The words recorded for this attempt (overrides.sentWords), if they belong to it. */
+function sentWordsOf(overrides: Record<string, unknown>, generation: number): SentWords | null {
+  const w = overrides.sentWords as SentWords | undefined;
+  return w && typeof w === 'object' && w.generation === generation && typeof w.caption === 'string' ? w : null;
+}
+
+const hasTags = (t: EngineTarget) => t.caption.includes('@[') || (threadParts(t.overrides) ?? []).some((p) => p.includes('@['));
+
+/**
+ * A thread's parts as they go out on this account: tagged people (@[Name]) become its platform's handles. Within an
+ * attempt that already recorded its words, those words, so a resumed thread or a search matches what went out.
+ */
+function partsFor(t: EngineTarget, account: EngineAccount): string[] | null {
+  const parts = threadParts(t.overrides);
+  if (!parts) return null;
+  const sent = sentWordsOf(t.overrides, t.generation)?.parts;
+  return sent && sent.length === parts.length ? sent : resolveParts(parts, account.platform, account.tags);
+}
+
 /** The parts of a thread already out, from overrides.threadPosted. */
 export function postedParts(o: Record<string, unknown>): ThreadPart[] {
   const p = o.threadPosted;
@@ -151,7 +170,16 @@ export class PublishEngine {
 
     const key = idempotencyKey(c.id, c.generation);
     const started = c.attemptStartedAt ?? now;
-    const parts = threadParts(c.overrides);
+    const parts = partsFor(c, account);
+    // Words with tagged people depend on the People list, which can change while the answer is lost: record what
+    // this attempt sends, so the search after a lost answer looks for exactly that. No record, no send.
+    if (hasTags(c)) {
+      const sent: SentWords = { generation: c.generation, caption: resolveTags(c.caption, account.platform, account.tags), ...(parts ? { parts } : {}) };
+      const saved = sentWordsOf(c.overrides, c.generation);
+      const words = saved ?? sent;
+      if (!saved && !(await s.saveSentWords(c.id, c.generation, sent))) return 'lost_race';
+      c.overrides = { ...c.overrides, sentWords: words };
+    }
     const result = parts ? await this.publishThread(conn, account, c, parts, key) : await this.publishOnce(conn, account, this.input(c, account), key);
     this.crash('published');
     await s.recordAttempt({
@@ -560,9 +588,9 @@ export class PublishEngine {
     }
     const from = (t.attemptStartedAt ?? t.dueAt) - this.cfg.findPaddingMs;
     // In a thread, look for the part that was going out when the answer was lost.
-    const parts = threadParts(t.overrides);
+    const parts = partsFor(t, account);
     const done = postedParts(t.overrides);
-    const looking = parts ? parts[Math.min(done.length, parts.length - 1)]! : t.caption;
+    const looking = parts ? parts[Math.min(done.length, parts.length - 1)]! : sentWordsOf(t.overrides, t.generation)?.caption ?? resolveTags(t.caption, account.platform, account.tags);
     const hit = await conn.findExisting(this.d.credentials(account), {
       captionHash: captionHash(looking), windowStart: new Date(from).toISOString(), windowEnd: new Date(now + this.cfg.findPaddingMs).toISOString(),
     });
@@ -700,9 +728,12 @@ export class PublishEngine {
 
   private input(t: EngineTarget, account: EngineAccount): TargetInput {
     // The account's own caption limit (X Premium, a Mastodon server's setting) is checked in place of the platform's.
-    const overrides = account.captionMax ? { ...t.overrides, captionMax: account.captionMax } : t.overrides;
+    // Tagged people (@[Name]) become this platform's handles, in the words and in each part of a thread.
+    const parts = partsFor(t, account);
+    const overrides = { ...t.overrides, ...(account.captionMax ? { captionMax: account.captionMax } : {}), ...(parts ? { parts } : {}) };
     return {
-      targetId: t.id, accountId: t.accountId, postType: t.postType, caption: t.caption, overrides,
+      targetId: t.id, accountId: t.accountId, postType: t.postType,
+      caption: sentWordsOf(t.overrides, t.generation)?.caption ?? resolveTags(t.caption, account.platform, account.tags), overrides,
       media: t.media, disclosure: t.disclosure, scheduledAt: new Date(t.scheduledAt).toISOString(),
     };
   }

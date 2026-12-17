@@ -136,6 +136,21 @@ describe('Instagram publishing', () => {
     expect(api.posts).toHaveLength(1);
   });
 
+  it('a trial reel asks Instagram to show it to non-followers first, with the graduation the owner picked', async () => {
+    for (const [mode, strategy] of [['manual', 'MANUAL'], ['auto', 'SS_PERFORMANCE']] as const) {
+      const { api, conn, creds } = setup();
+      const r = await conn.publish(creds, target('Trial', { postType: 'reel_short', media: [video], overrides: { trialReel: mode } }));
+      expect(r).toMatchObject({ ok: true, state: 'published' });
+      expect(JSON.parse(String(api.calls[0]!.params.trial_params))).toEqual({ graduation_strategy: strategy });
+    }
+    // A normal reel, an unknown value, or a photo never carries trial_params.
+    for (const extra of [{ postType: 'reel_short' as const, media: [video] }, { postType: 'reel_short' as const, media: [video], overrides: { trialReel: 'yes' } }, { overrides: { trialReel: 'manual' } }]) {
+      const { api, conn, creds } = setup();
+      await conn.publish(creds, target('Plain', extra));
+      expect(api.calls[0]!.params.trial_params).toBeUndefined();
+    }
+  });
+
   it('a lost publish answer never makes a second post', async () => {
     for (const afterWrite of [true, false]) {
       const { api, conn, creds } = setup();

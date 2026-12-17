@@ -17,7 +17,7 @@ describe('latestResults', () => {
       snap('a', 'likes', 9, '2026-11-10T18:00:00Z'),
       snap('b', 'shares', 2, '2026-11-09T10:00:00Z'),
     ]);
-    expect(r.get('a')).toEqual({ values: { likes: 12, views: 300 }, at: '2026-11-11T10:00:00Z', source: 'Bluesky', fields: {} });
+    expect(r.get('a')).toEqual({ values: { likes: 12, views: 300 }, at: '2026-11-11T10:00:00Z', source: 'Bluesky', fields: {}, times: { likes: '2026-11-11T10:00:00Z', views: '2026-11-10T10:00:00Z' } });
     expect(r.get('b')!.values).toEqual({ shares: 2 });
   });
 
@@ -31,6 +31,7 @@ describe('latestResults', () => {
     expect(r.get('a')).toEqual({
       values: { shares: 5, reach: 610, likes: 4 }, at: '2026-12-02T11:00:00Z', source: 'entered by hand',
       fields: { shares: 'Instagram: shares+reposts', reach: 'Instagram: reach' },
+      times: { shares: '2026-12-02T10:00:00Z', reach: '2026-12-02T10:00:00Z', likes: '2026-12-02T11:00:00Z' },
     });
   });
 
@@ -114,6 +115,11 @@ describe('autoReadNote', () => {
     expect(autoReadNote('instagram', true, undefined)).toContain('Own Your Post reads views, reach (Instagram’s own estimate), likes, comments, shares and saves from Instagram by itself');
     expect(autoReadNote('instagram', false, undefined)).toBeNull();
     expect(autoReadNote('tiktok', true, undefined)).toBeNull();
+  });
+  it('says X is read twice, what it costs, and when the credit ran out', () => {
+    expect(autoReadNote('x', true, undefined)).toBe('Own Your Post reads views, likes, replies, reposts and bookmarks from X by itself, twice: 1 day and 7 days after the post went out. X charges half a cent for each read, from your X credit.');
+    expect(autoReadNote('x', false, undefined)).toBeNull();
+    expect(autoReadNote('x', true, read({ outcome: 'failed', error_code: 'x.out_of_credit' }))).toMatch(/credit or spending limit is used up/);
   });
   it('says plainly when the account must be connected again', () => {
     expect(autoReadNote('threads', true, read({ outcome: 'failed', error_code: 'threads.permission_missing' }))).toMatch(/Connect the account again/);

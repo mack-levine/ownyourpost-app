@@ -8,6 +8,7 @@ import { requireWorkspaceAction } from '@/lib/auth';
 import { dayKey, inputsFor, nextHour } from '@/lib/calendar';
 import { SOURCE_SELECT, composerInitial, loadComposer } from '@/lib/composer-data';
 import { EDITABLE } from '@/lib/status';
+import { loadPeople } from '@/lib/people';
 import { userClient } from '@/lib/supabase/server';
 import { Composer } from '../../new/composer';
 
@@ -18,9 +19,10 @@ export default async function EditPostPage({ params }: PageProps<'/w/[workspaceI
   const { workspaceId, postId } = await params;
   const { workspace, role } = await requireWorkspaceAction(workspaceId, 'post.draft');
   const supabase = await userClient();
-  const [{ data: post }, c] = await Promise.all([
+  const [{ data: post }, c, people] = await Promise.all([
     supabase.from('posts').select(SOURCE_SELECT).eq('id', postId).eq('workspace_id', workspaceId).is('deleted_at', null).maybeSingle(),
     loadComposer(workspaceId),
+    loadPeople(workspaceId),
   ]);
   if (!post) notFound();
 
@@ -63,7 +65,7 @@ export default async function EditPostPage({ params }: PageProps<'/w/[workspaceI
           <strong>What needs fixing:</strong> {problems.join(' ')} Fix it below and save; Own Your Post checks the post again.
         </div>
       )}
-      <Composer
+      <Composer people={people}
         workspaceId={workspaceId} business={workspace.name} color={(await loadBusinesses()).businesses.find((b) => b.id === workspaceId)?.color ?? businessColor(workspaceId)} accounts={c.accounts} boards={c.boards} library={c.library} labels={c.labels}
         today={dayKey(now, workspace.timezone)}
         start={source.scheduled_at ? inputsFor(source.scheduled_at, workspace.timezone) : nextHour(now, workspace.timezone)}

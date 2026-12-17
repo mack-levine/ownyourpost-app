@@ -1,6 +1,6 @@
 'use server';
 
-import { canDeleteOnPlatform, deleteOrder, handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
+import { canDeleteOnPlatform, deleteOrder, handOffLink, handlesFor, resolveTags, threadParts, type Platform } from '@sentstamp/connectors';
 import { localToUtc } from '@sentstamp/engine';
 import { redirect } from 'next/navigation';
 import { requireWorkspaceAction } from '@/lib/auth';
@@ -10,6 +10,7 @@ import { readRepeat, ruleJson } from '@/lib/repeat';
 import { webEngine } from '@/lib/engine';
 import { liveConnectors } from '@/lib/publisher';
 import { adminClient } from '@/lib/supabase/admin';
+import { loadPeople } from '@/lib/people';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -89,7 +90,9 @@ export async function postItYourself(workspaceId: string, postId: string, target
   } | null;
   if (!t?.social_accounts) return gone;
   // A thread opens with its first part; the page copies the rest one by one.
-  const text = threadParts(t.overrides)?.[0] ?? t.overrides?.caption ?? t.posts.base_caption;
+  // Tagged people (@[Name]) become their handles on this platform.
+  const handles = handlesFor(await loadPeople(workspaceId), t.social_accounts.platform);
+  const text = resolveTags(threadParts(t.overrides)?.[0] ?? t.overrides?.caption ?? t.posts.base_caption, t.social_accounts.platform, handles);
   const media = [...(t.posts.post_media ?? [])].sort((a, b) => a.position - b.position).flatMap((m) => (m.media_assets ? [m.media_assets] : []));
   const keys = media.map((m) => m.r2_key);
   const name = (k: string) => `${isVideoMime(media.find((m) => m.r2_key === k)!.mime) ? 'video' : 'photo'}-${keys.indexOf(k) + 1}.${k.split('.').pop()}`;
@@ -372,7 +375,7 @@ export async function bulkPosts(workspaceId: string, form: FormData) {
 }
 
 const REPEAT_ERRORS: [RegExp, string][] = [
-  [/repeat_needs_time/, 'repeat_needs_time'], [/repeat_slideshow/, 'repeat_slideshow'], [/post_cancelled/, 'repeat_cancelled'],
+  [/repeat_needs_time/, 'repeat_needs_time'], [/repeat_slideshow/, 'repeat_slideshow'], [/repeat_trial_reel/, 'repeat_trial_reel'], [/post_cancelled/, 'repeat_cancelled'],
   [/bad_repeat|repeat_needs_end/, 'repeat_bad'], [/has_blanks/, 'repeat_blanks'], [/repeat_later_kept/, 'repeat_later_kept'],
   [/repeat_stopped/, 'repeat_was_stopped'], [/repeat_restarted/, 'repeat_was_restarted'], [/unknown_post/, 'failed'],
   // A repeat met the publishing engine on the same post; Postgres cancelled this side. Nothing changed.

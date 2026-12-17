@@ -1,11 +1,17 @@
 import 'server-only';
 import { latestResults, type Latest, type SentTarget, type Snapshot } from '@/lib/results';
+import { mediaOf } from '@/lib/results-media';
 import { userClient } from '@/lib/supabase/server';
 
-export interface SentRow extends SentTarget { postId: string; caption: string; handle: string }
+export interface SentRow extends SentTarget { postId: string; caption: string; handle: string; postType: string | null;
+  /** What the post carried: a video, a photo, or neither (from the media it went out with). */
+  media: 'video' | 'image' | null;
+  /** A destination link sent with the post (overrides.link, e.g. a Pin's link), apart from any link in the words. */
+  link: string | null;
+}
 
 interface Row {
-  id: string; published_at: string | null; permalink: string | null; confirmation: string | null; overrides: { caption?: string } | null;
+  id: string; published_at: string | null; post_type: string | null; permalink: string | null; confirmation: string | null; overrides: { caption?: string; link?: unknown } | null; media: { mime?: unknown }[] | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
   posts: { id: string; workspace_id: string; base_caption: string; scheduled_at: string | null; campaign: string | null } | null;
 }
@@ -22,7 +28,7 @@ export async function loadSent(workspaceId: string, days: number): Promise<{ sen
   const supabase = await userClient();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const { data, error } = await supabase.from('post_targets')
-    .select('id, published_at, permalink, confirmation, overrides, social_accounts(platform, handle, publish_mode), posts!inner(id, workspace_id, base_caption, scheduled_at, campaign)')
+    .select('id, published_at, post_type, media, permalink, confirmation, overrides, social_accounts(platform, handle, publish_mode), posts!inner(id, workspace_id, base_caption, scheduled_at, campaign)')
     .eq('status', 'published').eq('posts.workspace_id', workspaceId).gte('published_at', since)
     .order('published_at', { ascending: false }).limit(SENT_LIMIT);
   const sent: SentRow[] = [];
@@ -31,7 +37,8 @@ export async function loadSent(workspaceId: string, days: number): Promise<{ sen
     sent.push({
       id: r.id, postId: r.posts.id, platform: r.social_accounts.platform, handle: r.social_accounts.handle, published_at: r.published_at,
       scheduled_at: r.posts.scheduled_at, permalink: r.permalink, confirmation: r.confirmation, hand: r.social_accounts.publish_mode === 'assisted',
-      campaign: r.posts.campaign, caption: r.overrides?.caption ?? r.posts.base_caption,
+      campaign: r.posts.campaign, caption: r.overrides?.caption ?? r.posts.base_caption, postType: r.post_type,
+      media: mediaOf(r.media), link: typeof r.overrides?.link === 'string' && r.overrides.link.trim() ? r.overrides.link : null,
     });
   }
   const ids = sent.map((s) => s.id);

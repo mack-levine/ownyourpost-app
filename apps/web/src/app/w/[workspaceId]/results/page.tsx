@@ -1,14 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { Icon } from '@/app/ui/icons';
 import { Pf, platformLabel } from '@/app/ui/platform';
 import { requireWorkspaceAction } from '@/lib/auth';
 import { MIN_IN_SLOT, MIN_POSTS, WEEKDAYS, bestTimes, hourText } from '@/lib/best-time';
 import { dayKey, addDays, dayTitle } from '@/lib/calendar';
 import { can } from '@/lib/permissions';
-import { RESULT_LABELS, RESULT_METRICS, delayText, engagement, hasReactions, summarize } from '@/lib/results';
+import { RESULT_LABELS, RESULT_METRICS, delayText, engagement, summarize } from '@/lib/results';
 import { RANGES, loadSent, rangeOf, type SentRow } from '@/lib/results-data';
 import { formatInZone } from '@/lib/status';
+import { MIN_TO_COMPARE, SETTLE_HOURS, averages, avgText, crossPosts, didntLand, kindOf, linked, reactionsOf, type Average } from '@/lib/whats-working';
 import { refreshBluesky } from './actions';
 
 export const metadata: Metadata = { title: 'Results' };
@@ -30,6 +32,18 @@ const NOTICES: Record<string, (n: string) => { kind: 'ok' | 'bad'; text: string 
 };
 const percent = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : 'n/a');
 const num = (n: number | undefined) => (n === undefined ? '' : n.toLocaleString('en-US'));
+const CROSS_SHOWN = 8;
+/** One row of an averages table: the group, how many posts, and its average per post, or "not enough yet". */
+function AvgRow({ a, label }: { a: Average; label: ReactNode }) {
+  return (
+    <tr>
+      <td>{label}</td>
+      <td className="r num">{a.posts}</td>
+      <td className="r num">{a.reactions === null ? <span className="muted">none yet</span> : <>{avgText(a.reactions)} <span className="muted">from {a.withReactions}</span></>}</td>
+      <td className="r num">{a.views === null ? <span className="muted">none yet</span> : <>{avgText(a.views)} <span className="muted">from {a.withViews}</span></>}</td>
+    </tr>
+  );
+}
 const reactions = (avg: number) => `${avg.toLocaleString('en-US', { maximumFractionDigits: avg < 10 ? 1 : 0 })} ${avg === 1 ? 'reaction' : 'reactions'}`;
 
 // What went out, whether it went out on time and with proof, and how it did, for one business.
@@ -63,8 +77,15 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
   const byPlatform = group((s) => s.platform);
   const byLabel = group((s) => s.campaign);
 
-  const scored = sent.flatMap((s) => { const r = results.get(s.id); return r && hasReactions(r.values) ? [{ s, r, score: engagement(r.values) }] : []; }).sort((a, b) => b.score - a.score);
+  // What's working: the same post on each platform, averages per post, and the posts that did worst.
+  const cross = crossPosts(sent, results);
+  const crossPlatforms = [...new Set(cross.flatMap((c) => c.cells.map((x) => x.platform)))].sort();
+  const perPlatform = averages(sent, results, (s) => s.platform);
+  const perKind = averages(sent, results, (s) => kindOf(s.postType, s.media));
+  const perLink = averages(sent, results, (s) => (linked(s) ? 'Has a link' : 'No link'));
+  const scored = sent.flatMap((s) => { const r = results.get(s.id); const score = reactionsOf(s, r); return r && score !== null ? [{ s, r, score }] : []; }).sort((a, b) => b.score - a.score);
   const missing = sent.filter((s) => !results.has(s.id));
+  const flops = didntLand(sent, results, new Set(scored.slice(0, 5).map((x) => x.s.id)));
   const shownMetrics = RESULT_METRICS.filter((m) => all.totals[m] !== undefined);
 
   // When posts went out: weekday by hour, in the business's time zone.
@@ -76,7 +97,8 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
     if (wd >= 0 && hr >= 0 && hr < 24) heat[wd]![hr]!++;
   }
   const hottest = Math.max(1, ...heat.flat());
-  const best = bestTimes(sent, results, tz);
+  // Only posts with every reaction count in, so a missing count is never taken as 0.
+  const best = bestTimes(sent.filter((s) => reactionsOf(s, results.get(s.id)) !== null), results, tz);
 
   return (
     <>
@@ -116,6 +138,81 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
             <div className="tile"><span className="n">{percent(all.withLink, all.sent)}</span><span className="l">have a link as proof</span></div>
             <div className="tile"><span className="n">{percent(all.onTime, all.timed)}</span><span className="l">went out within 30 min of their time</span></div>
             <div className="tile"><span className="n">{all.medianDelayMin === null ? 'n/a' : delayText(all.medianDelayMin)}</span><span className="l">typical wait after the scheduled time</span></div>
+          </div>
+
+          <section className="card">
+            <div className="card-head"><h2>Same post, every platform</h2><span className="muted">Where each cross-post did best</span></div>
+            {cross.length === 0 ? <p className="muted">No post went to two or more platforms in this range.</p> : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th scope="col">Post</th>
+                    {crossPlatforms.map((p) => <th key={p} scope="col" className="r"><span className="row" style={{ gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end' }}><Pf platform={p} /> {platformLabel(p)}</span></th>)}
+                  </tr></thead>
+                  <tbody>
+                    {cross.slice(0, CROSS_SHOWN).map((c) => (
+                      <tr key={c.postId}>
+                        <td>
+                          <Link href={`${base}/posts/${c.postId}`} className="clip clamp" style={{ display: 'block', maxWidth: 320 }}>{c.caption}</Link>
+                          <span className="muted">{formatInZone(c.publishedAt, tz, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                        </td>
+                        {crossPlatforms.map((p) => {
+                          const cells = c.cells.filter((x) => x.platform === p);
+                          if (!cells.length) return <td key={p} className="r muted">–</td>;
+                          return (
+                            <td key={p} className="r num">
+                              {cells.map((cell) => (
+                                <div key={cell.targetId}>
+                                  {cells.length > 1 && cell.handle && <div className="muted">@{cell.handle}</div>}
+                                  {!cell.read ? <span className="muted">{cell.readable ? 'Waiting' : 'Not read'}</span> : (
+                                    <>
+                                      {cell.reactions === null ? <span className="muted">{cell.partial ? 'some reactions missing' : 'no reactions read'}</span> : <>{cell.reactions.toLocaleString('en-US')} <span className="muted">{cell.reactions === 1 ? 'reaction' : 'reactions'}</span></>}
+                                      {cell.views !== null && <div className="muted">{cell.views.toLocaleString('en-US')} views</div>}
+                                    </>
+                                  )}
+                                  {c.best === cell.targetId && <div><span className="chip green">Best</span></div>}
+                                </div>
+                              ))}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="muted">Reactions are likes, comments, shares and saves together, the one measure every platform gives. A post is compared only once all the reaction counts its platform gives are in. Bluesky does not share views. “Waiting” means the first read has not happened yet (an hour after posting; X is read at 1 day and 7 days). “Not read” means Own Your Post does not read that one by itself (a platform it cannot read, or a post you put up by hand): open the post and choose “Add its numbers”.</p>
+          </section>
+
+          <div className="grid-2">
+            <section className="card">
+              <div className="card-head"><h2>Average per post</h2><span className="muted">By platform</span></div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th scope="col">Platform</th><th scope="col" className="r">Posted</th><th scope="col" className="r">Reactions a post</th><th scope="col" className="r">Views a post</th></tr></thead>
+                  <tbody>{perPlatform.map((a) => <AvgRow key={a.key} a={a} label={<span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><Pf platform={a.key} /> {platformLabel(a.key)}</span>} />)}</tbody>
+                </table>
+              </div>
+              <p className="muted">Averages, not totals, so a platform you post to more does not look better just for that. “From 3” means 3 posts had that number.</p>
+            </section>
+
+            <section className="card">
+              <div className="card-head"><h2>What kind of post works</h2><span className="muted">Average per post</span></div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th scope="col">Kind</th><th scope="col" className="r">Posted</th><th scope="col" className="r">Reactions a post</th><th scope="col" className="r">Views a post</th></tr></thead>
+                  <tbody>
+                    {perKind.map((a) => <AvgRow key={a.key} a={a} label={a.key} />)}
+                    {perLink.map((a) => <AvgRow key={a.key} a={a} label={a.key} />)}
+                  </tbody>
+                </table>
+              </div>
+              <p className="muted">
+                {[...perKind, ...perLink].some((a) => !a.enough) && `A row needs ${MIN_TO_COMPARE} posts with numbers before it says much. `}
+                These mix platforms, so a kind that mostly went to your strongest platform will look better. Check “Same post, every platform” before reading too much into it.
+              </p>
+            </section>
           </div>
 
           <section className="card">
@@ -213,6 +310,29 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
 
           <div className="grid-2">
             <section className="card">
+              <h2>Didn’t land</h2>
+              {flops.length === 0 ? <p className="muted">Nothing yet. Posts show here once they are a day old and have their numbers.</p> : (
+                <ul className="list">
+                  {flops.map(({ row: s, reactions: score, views }) => (
+                    <li key={s.id}>
+                      <Link href={`${base}/posts/${s.postId}`}>
+                        <span className="post-line">
+                          <Pf platform={s.platform} />
+                          <span className="clip clamp" style={{ flex: '1 1 auto' }}>{s.caption}</span>
+                          <span className="chips">
+                            <span className="chip red"><strong className="num">{score.toLocaleString('en-US')}</strong> {score === 1 ? 'reaction' : 'reactions'}</span>
+                            {views !== null && <span className="chip"><span className="num">{views.toLocaleString('en-US')}</span> views</span>}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="muted">The fewest reactions among posts whose numbers were read at least {SETTLE_HOURS} hours after they went out, leaving out the best posts above.</p>
+            </section>
+
+            <section className="card">
               <div className="card-head"><h2>Waiting for numbers</h2><span className="muted">{missing.length} of {sent.length}</span></div>
               {missing.length === 0 ? <p className="muted">Every post in this range has its numbers.</p> : (
                 <>
@@ -229,7 +349,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
                       </li>
                     ))}
                   </ul>
-                  <p className="muted">Own Your Post reads the numbers by itself for posts it sent to Instagram, Facebook, Threads, Bluesky, Mastodon, YouTube and Pinterest, from an hour after they go out. Bluesky posts you marked as posted can be read with the button at the top. For the rest, open a post and choose “Add its numbers”.</p>
+                  <p className="muted">Own Your Post reads the numbers by itself for posts it sent to Instagram, Facebook, Threads, Bluesky, Mastodon, YouTube and Pinterest, from an hour after they go out, and to X at 1 day and 7 days. Bluesky posts you marked as posted can be read with the button at the top. For the rest, open a post and choose “Add its numbers”.</p>
                 </>
               )}
             </section>

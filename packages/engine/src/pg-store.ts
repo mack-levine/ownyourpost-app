@@ -1,9 +1,10 @@
 // EngineStore over the engine_* SQL functions (supabase/migrations/0003_publishing_engine.sql).
 // `rpc` calls one function as the service role and returns its rows; a scalar function returns one row.
+import { tagKey } from '@sentstamp/connectors';
 import type { BucketRule } from './limiter';
 import type { TargetStatus } from './states';
 import type {
-  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, TargetFilter, TargetPatch, ThreadPart,
+  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, SentWords, TargetFilter, TargetPatch, ThreadPart,
 } from './types';
 
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown[]>;
@@ -63,8 +64,12 @@ export class PgStore implements EngineStore {
   }
 
   async getAccount(id: string): Promise<EngineAccount | null> {
-    const r = await this.one<EngineAccount>('engine_get_account', { p_id: id });
-    return r ? { ...r, tokenExpiresAt: num(r.tokenExpiresAt) } : null;
+    const r = await this.one<EngineAccount & { people?: { name: string; handle: string }[] }>('engine_get_account', { p_id: id });
+    if (!r) return null;
+    const { people, ...account } = r;
+    // Tagged people's handles on this platform, by the same name key the words are read with.
+    const tags = people?.length ? Object.fromEntries(people.map((p) => [tagKey(p.name), p.handle])) : null;
+    return { ...account, tokenExpiresAt: num(r.tokenExpiresAt), ...(tags ? { tags } : {}) };
   }
 
   async listTargets(f: TargetFilter): Promise<EngineTarget[]> {
@@ -89,6 +94,10 @@ export class PgStore implements EngineStore {
 
   async saveThreadProgress(id: string, generation: number, posted: ThreadPart[]): Promise<boolean> {
     return (await this.one<boolean>('engine_thread_progress', { p_id: id, p_generation: generation, p_posted: posted })) === true;
+  }
+
+  async saveSentWords(id: string, generation: number, words: SentWords): Promise<boolean> {
+    return (await this.one<boolean>('engine_sent_words', { p_id: id, p_generation: generation, p_words: words })) === true;
   }
 
   async setAccountStatus(accountId: string, status: EngineAccount['status'], actor: Actor): Promise<void> {

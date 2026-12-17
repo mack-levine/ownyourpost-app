@@ -130,7 +130,10 @@ describe('validateTarget: post types, titles and media', () => {
     expect(errors(validateTarget(ig, target({ media: [vid()] })))).toEqual(['media.kind_unsupported']);
     expect(errors(validateTarget(ig, target({ postType: 'reel_short', media: [vid({ durationMs: 2_000 })] })))).toEqual(['media.too_short']);
     expect(errors(validateTarget(ig, target({ postType: 'reel_short', media: [vid({ durationMs: 16 * 60_000 })] })))).toEqual(['media.too_long']);
-    expect(errors(validateTarget(CAPABILITIES.x, target({ postType: 'video', media: [vid({ width: 1920, height: 1080 })] })))).toEqual(['media.dimensions', 'media.dimensions']);
+    // A phone video (1080x1920) and full HD go to X as they are; only past 1920 on a side is refused.
+    expect(errors(validateTarget(CAPABILITIES.x, target({ postType: 'video', media: [vid({ width: 1080, height: 1920 })] })))).toEqual([]);
+    expect(errors(validateTarget(CAPABILITIES.x, target({ postType: 'video', media: [vid({ width: 1920, height: 1080 })] })))).toEqual([]);
+    expect(errors(validateTarget(CAPABILITIES.x, target({ postType: 'video', media: [vid({ width: 2560, height: 2000 })] })))).toEqual(['media.dimensions', 'media.dimensions']);
   });
 
   it('accepts a LinkedIn PDF document with a title and rejects one without', () => {

@@ -4,7 +4,7 @@
 // file reads the request, picks each platform's post type, checks captions early and words the answers.
 // No server-only imports, so the tests run it against a fake database.
 import { createHash, randomUUID } from 'node:crypto';
-import { getCapabilities, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition } from '@sentstamp/connectors';
+import { getCapabilities, handlesFor, resolveTags, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition, type TaggedPerson } from '@sentstamp/connectors';
 import { imageInfo } from './image-size';
 import { videoPostType } from './video-post-type';
 
@@ -66,7 +66,7 @@ const REFUSALS: [string, number, string][] = [
   ['linkedin_one_item', 422, 'Own Your Post posts one photo or one video to LinkedIn.'],
   ['linkedin_photo_auto', 422, 'LinkedIn takes a JPEG, PNG or GIF photo, up to 10 MB.'],
   ['linkedin_video_auto', 422, 'LinkedIn takes one MP4 video, 3 seconds to 30 minutes, up to 50 MB.'],
-  ['x_video_auto', 422, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1280 by 1024 pixels.'],
+  ['x_video_auto', 422, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1920 pixels on each side.'],
   ['too_many_photos', 422, 'A post takes up to 10 photos.'],
   ['photos_hand_posted_only', 422, 'Own Your Post publishes photos by itself only to Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord and Slack so far.'],
   ['photo_jpeg_instagram', 422, 'Instagram takes JPEG photos only.'],
@@ -338,7 +338,13 @@ export async function createPost(request: Request, deps: ApiDeps): Promise<Respo
   const media = mediaIds.map((id) => byId.get(id)!);
 
   const captionFor = (id: string) => own.get(id) || caption;
-  const { postTypes, problems } = planTargets(accounts, media, captionFor, scheduledAt);
+  // Checked as each platform gets it: tagged people (@[Name]) become their handles there, which can change the length.
+  const peopleRes = /@\[/.test([caption, ...own.values()].join('\n')) ? await call(deps, 'api_people', { p_key_id: biz.keyId }) : { data: [] };
+  if (peopleRes instanceof Response) return peopleRes;
+  const people = (Array.isArray(peopleRes.data) ? peopleRes.data : []) as TaggedPerson[];
+  const platformOf = new Map(accounts.map((a) => [a.id, a.platform]));
+  const sentFor = (id: string) => resolveTags(captionFor(id), platformOf.get(id) ?? '', handlesFor(people, platformOf.get(id) ?? ''));
+  const { postTypes, problems } = planTargets(accounts, media, sentFor, scheduledAt);
   if (problems.length) return Response.json({ error: { code: 'invalid_post', message: problems[0], problems } }, { status: 422, headers: HEADERS });
 
   const targets = accounts.map((a) => ({

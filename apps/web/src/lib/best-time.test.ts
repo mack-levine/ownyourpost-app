@@ -5,7 +5,7 @@ import type { Latest, SentTarget } from './results';
 const sent = (id: string, platform: string, at: string): SentTarget => ({
   id, platform, published_at: at, scheduled_at: null, permalink: null, confirmation: 'read_back', hand: false, campaign: null,
 });
-const latest = (likes: number): Latest => ({ values: { likes }, at: '2026-12-14T00:00:00Z', source: 'Bluesky', fields: {} });
+const latest = (likes: number): Latest => ({ values: { likes }, at: '2026-12-14T00:00:00Z', source: 'Bluesky', fields: {}, times: {} });
 
 describe('best time to post', () => {
   it('finds the day and hour whose posts averaged the most reactions, in the business’s time zone', () => {
@@ -26,7 +26,7 @@ describe('best time to post', () => {
   it('suggests nothing with fewer than 5 posts that have reaction counts', () => {
     const posts = [sent('a', 'x', '2026-12-08T19:00:00Z'), sent('b', 'x', '2026-12-08T19:00:00Z'), sent('c', 'x', '2026-12-08T19:00:00Z'), sent('d', 'x', '2026-12-08T19:00:00Z'), sent('e', 'x', '2026-12-08T19:00:00Z')];
     const results = new Map([['a', latest(1)], ['b', latest(1)], ['c', latest(1)], ['d', latest(1)],
-      ['e', { values: { views: 900 }, at: '', source: '', fields: {} } as Latest]]);
+      ['e', { values: { views: 900 }, at: '', source: '', fields: {}, times: {} } as Latest]]);
     expect(bestTimes(posts, results, 'UTC')).toEqual([]);
   });
 });
