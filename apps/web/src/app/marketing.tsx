@@ -4,6 +4,7 @@ import { brand } from '@/lib/brand';
 import { Mark } from './ui/icons';
 import { Pf, platformLabel } from './ui/platform';
 import { signupsClosed } from '@/lib/signups';
+import { appOrigin } from '@/lib/platform-apps';
 import './marketing.css';
 
 const DESCRIPTION =
@@ -29,7 +30,11 @@ const ONE_TAP = ['facebook_page', 'tiktok', 'linkedin', 'pinterest', 'google_bus
 export async function Marketing() {
   const { name, origin, sourceUrl, supportEmail, directoryUrl } = brand();
   const closed = await signupsClosed();
-  const mcpUrl = `${origin}/mcp`;
+  // The address people use (engine_config app_url, the one platform sign-ins return to), not this deployment's
+  // own address: a live deploy here is a preview build aliased to the real domain, so brand().origin can be the
+  // preview address. Falls back to brand().origin if the setting can't be read.
+  const site = await appOrigin().catch(() => origin);
+  const mcpUrl = `${site}/mcp`;
   const onGitHub = /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+$/.test(sourceUrl);
   const start = closed
     ? <Link className="oy-btn" href="/waitlist">Join the waitlist</Link>
