@@ -29,7 +29,7 @@ export type FetchImage = (url: string) => Promise<{ bytes: Uint8Array } | null>;
  * was approved for (migration 0062), one key row each; keyId and workspaceId are the one the call was counted against.
  */
 export interface ApiKey { keyId: string; workspaceId: string; scope: 'read' | 'read_write'; app?: true; keys?: Business[] }
-interface Business { keyId: string; workspaceId: string }
+export interface Business { keyId: string; workspaceId: string }
 export type VerifyToken = (token: string) => Promise<{ userId: string; clientId: string } | null | 'unavailable'>;
 
 export const KEY_PATTERN = /^sst_[A-Za-z0-9_-]{43}$/;
@@ -90,6 +90,9 @@ const REFUSALS: [string, number, string][] = [
   ['photo_type', 415, 'Send a JPEG or PNG.'],
   ['photo_too_big', 413, 'The file is over 4,000,000 bytes.'],
   ['alt_too_long', 422, 'alt is over 1,000 characters.'],
+  ['upload_type', 415, 'Upload a JPEG or PNG photo, or an MP4 or MOV video.'],
+  ['upload_too_big', 413, 'A video can be up to 50 MB (52,428,800 bytes), a photo up to 4,000,000 bytes.'],
+  ['bad_duration', 422, 'durationMs is a video\'s length in milliseconds, a whole number from 1 to 86,400,000.'],
   ['alt_bad_characters', 422, 'alt has a control character in it, such as a NUL. Send plain text; tabs and line breaks are fine.'],
 ];
 
@@ -140,7 +143,7 @@ export async function authenticate(request: Request, deps: ApiDeps, write: boole
 }
 
 /** Every business this caller may use: one for a pasted key, each business a connected app was approved for. */
-const businesses = (key: ApiKey): Business[] => key.keys ?? [{ keyId: key.keyId, workspaceId: key.workspaceId }];
+export const businesses = (key: ApiKey): Business[] => key.keys ?? [{ keyId: key.keyId, workspaceId: key.workspaceId }];
 
 /** Each business's accounts, in the order of businesses(). */
 async function accountsOf(deps: ApiDeps, key: ApiKey): Promise<(Business & { accounts: AccountRow[] })[] | Response> {

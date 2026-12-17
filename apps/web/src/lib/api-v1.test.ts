@@ -502,7 +502,7 @@ describe('posting MCP server (/mcp)', () => {
     }
     expect((await mcp(READ, { jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202);
     const list = await (await mcp(READ, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).json() as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } };
-    expect(list.result.tools.map((t) => t.name)).toEqual(['list_accounts', 'list_posts', 'get_post', 'create_post', 'cancel_post', 'add_photo_from_url']);
+    expect(list.result.tools.map((t) => t.name)).toEqual(['list_accounts', 'list_posts', 'get_post', 'create_post', 'cancel_post', 'add_photo_from_url', 'add_video_from_url', 'start_upload', 'finish_upload']);
     expect(list.result.tools.filter((t) => t.annotations.readOnlyHint).map((t) => t.name)).toEqual(['list_accounts', 'list_posts', 'get_post']);
     expect(POSTS_TOOLS.every((t) => !/\bAI\b/.test(t.description + t.title))).toBe(true);
   });
