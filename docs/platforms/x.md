@@ -66,7 +66,7 @@ EXACT current self-serve model (cost flag):
 
 ## Media specs
 - Images JPG/PNG/GIF/WEBP, 5 MB (animated GIF 15 MB, max 1280x1080, 350 frames, 300M pixel-frames) [11].
-- Video required: <= 60 fps, 32x32 to 1280x1024, aspect 1:3 to 3:1, 1:1 pixel aspect, YUV 4:2:0, AAC-LC audio, no open GOP, progressive [11]. Recommended H.264 High, 1280x720/720x1280/720x720, >= 5,000 kbps video, AAC >= 128 kbps [11].
+- Video required: <= 60 fps, 32x32 to 1280x1024, aspect 1:3 to 3:1, 1:1 pixel aspect, YUV 4:2:0, AAC-LC audio, no open GOP, progressive [11]. Recommended H.264 High, 1280x720/720x1280/720x720, >= 5,000 kbps video, AAC >= 128 kbps [11]. The recommended 720x1280 is itself over 1024 tall, and a 1080x1920 vertical clip is reported to upload and post through the API, so Own Your Post allows up to 1920 on each side (migration 0068, 2026-12-17).
 - Duration/size by posting user's status: default 0.5 s-20 min, 8 GB; Premium/verified 0.5 s-125 min, 16 GB [10][11]. Unsubscribed users get 720p playback [11].
 - Per post: 4 photos or 1 GIF or 1 video [10][11].
 

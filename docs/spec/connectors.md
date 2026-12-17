@@ -13,7 +13,7 @@ Draft 0.2, 2026-10-30. The TypeScript contract is [packages/connectors/src/types
 | `PlatformError.mayHavePublished` | Timeouts and some 5xx responses send the target to `outcome_unknown`, never straight to retry. |
 | `ErrorClass` `policy_hold` and `forced_disclosure` | TikTok spam holds that clear on their own, and platforms that force a disclosure label, each need a different response from a normal failure. |
 | `MediaSpec.kind` `document` | LinkedIn document posts (PDF, PPT, DOC) are media with no aspect ratio. |
-| `MediaSpec.minHeight` / `maxHeight` | X video has separate width and height bounds (32x32 to 1280x1024); TikTok 360 to 4096 px both sides. |
+| `MediaSpec.minHeight` / `maxHeight` | X video has separate width and height bounds (32 to 1920 px each side; X's page says 1280x1024, see docs/platforms/x.md); TikTok 360 to 4096 px both sides. |
 | `caption.maxBytes` | Bluesky caps a post at 300 graphemes and 3,000 UTF-8 bytes; both are checked. |
 | `QuotaRule.window` `per_15_min`, `per_hour` | X posts are limited per 15 minutes, Bluesky write points per hour. |
 | `requiredChoices` | Override keys the owner must set on every post, such as TikTok's `privacyLevel` (no default allowed). |

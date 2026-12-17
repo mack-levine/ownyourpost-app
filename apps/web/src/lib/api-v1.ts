@@ -66,7 +66,7 @@ const REFUSALS: [string, number, string][] = [
   ['linkedin_one_item', 422, 'Own Your Post posts one photo or one video to LinkedIn.'],
   ['linkedin_photo_auto', 422, 'LinkedIn takes a JPEG, PNG or GIF photo, up to 10 MB.'],
   ['linkedin_video_auto', 422, 'LinkedIn takes one MP4 video, 3 seconds to 30 minutes, up to 50 MB.'],
-  ['x_video_auto', 422, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1280 by 1024 pixels.'],
+  ['x_video_auto', 422, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1920 pixels on each side.'],
   ['too_many_photos', 422, 'A post takes up to 10 photos.'],
   ['photos_hand_posted_only', 422, 'Own Your Post publishes photos by itself only to Bluesky, Threads, Instagram, Facebook, Mastodon, Telegram, Discord and Slack so far.'],
   ['photo_jpeg_instagram', 422, 'Instagram takes JPEG photos only.'],

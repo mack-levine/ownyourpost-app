@@ -42,7 +42,8 @@ describe('X accounts', () => {
     await expect(post([await asset('image/jpeg', 1080, 1080, 6_000_000)])).rejects.toThrow('x_photos_auto');
     await expect(post([await asset('image/gif', 480, 480), await asset('image/jpeg', 1080, 1080)])).rejects.toThrow('x_photos_auto');
     expect(await post([await asset('video/mp4', 1280, 720, 9_000_000, 20_000)])).toBe('video');
-    await expect(post([await asset('video/mp4', 1080, 1920, 9_000_000, 20_000)])).rejects.toThrow('x_video_auto');
+    expect(await post([await asset('video/mp4', 1080, 1920, 9_000_000, 20_000)])).toBe('video');
+    await expect(post([await asset('video/mp4', 1080, 2400, 9_000_000, 20_000)])).rejects.toThrow('x_video_auto');
     await expect(post([await asset('video/quicktime', 1280, 720)])).rejects.toThrow('x_video_auto');
     await expect(post([await asset('video/mp4', 1280, 720), await asset('image/jpeg', 100, 100)])).rejects.toThrow('x_video_auto');
   });
