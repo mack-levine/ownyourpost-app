@@ -86,3 +86,18 @@ language sql stable set search_path = public as $$
                         from people pe where pe.workspace_id = s.workspace_id and coalesce(pe.handles ->> s.platform::text, '') <> ''), '[]'::jsonb))
   from social_accounts s join workspaces w on w.id = s.workspace_id where s.id = p_id
 $$;
+
+-- The words an attempt sends, with tagged people resolved, kept on the target as overrides.sentWords. After a lost
+-- answer the engine searches the platform for exactly these, even if a handle changed since (else it would post twice).
+create function engine_sent_words(p_id uuid, p_generation integer, p_words jsonb) returns boolean
+language plpgsql as $$
+begin
+  if coalesce(jsonb_typeof(p_words), '') <> 'object' or coalesce(jsonb_typeof(p_words -> 'caption'), '') <> 'string' then
+    raise exception 'engine_sent_words: words must have a caption';
+  end if;
+  update post_targets set overrides = coalesce(overrides, '{}'::jsonb) || jsonb_build_object('sentWords', p_words)
+    where id = p_id and attempt_generation = p_generation and status = 'publishing';
+  return found;
+end $$;
+revoke all on function engine_sent_words(uuid, integer, jsonb) from public, anon, authenticated;
+grant execute on function engine_sent_words(uuid, integer, jsonb) to service_role;

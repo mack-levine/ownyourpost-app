@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { splitThread } from './thread';
 import { cleanHandle, handlesFor, mentionText, resolveParts, resolveTags, taggedNames } from './tags';
 
 const PEOPLE = [
@@ -67,5 +68,29 @@ describe('cleanHandle', () => {
   it('writes Reddit as u/name and the rest as @handle', () => {
     expect(mentionText('reddit', 'jane_d')).toBe('u/jane_d');
     expect(mentionText('threads', 'jane.doe')).toBe('@jane.doe');
+  });
+});
+
+describe('names that are also built-in object keys', () => {
+  it('don’t find a handle nobody saved, and don’t crash', () => {
+    for (const n of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(say(`Hi @[${n}]`, 'x')).toBe(`Hi ${n}`);
+      expect(resolveTags(`Hi @[${n}]`, 'x', {})).toBe(`Hi ${n}`);
+    }
+    const odd = [{ name: 'constructor', handles: { x: 'ctor_x' } }];
+    expect(resolveTags('Hi @[constructor]', 'x', handlesFor(odd, 'x'))).toBe('Hi @ctor_x');
+  });
+});
+
+describe('splitting a thread', () => {
+  it('never cuts a tag in two', () => {
+    const rule = { max: 300, unit: 'graphemes' as const };
+    const text = `${'a '.repeat(140)}thanks @[Jane Mary Doe] for everything ${'b '.repeat(140)}`.trim();
+    const parts = splitThread(text, rule);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.filter((p) => p.includes('@[Jane Mary Doe]'))).toHaveLength(1);
+    expect(parts.join(' ')).not.toMatch(/@\[[^\]]*$|^[^[]*\]/m);
+    expect(parts.every((p) => [...p].length <= 300)).toBe(true);
+    expect(parts.join(' ')).not.toContain('\uE000');
   });
 });

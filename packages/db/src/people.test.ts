@@ -79,3 +79,21 @@ describe('engine_get_account people', () => {
     expect(await peopleOf(li)).toEqual([]);
   });
 });
+
+describe('engine_sent_words', () => {
+  it('records the words only on the attempt that is publishing', async () => {
+    const x = await addAccount('x', 'pinehill_sw');
+    const post = (await svc<{ id: string }>(`select create_post($1, $2, 'Hi @[Bo]', null, 'America/New_York', $3) as id`,
+      [OWNER, ws, JSON.stringify([{ accountId: x }])]))[0]!.id;
+    const t = (await svc<{ id: string; g: number }>(`select id, attempt_generation as g from post_targets where post_id = $1`, [post]))[0]!;
+    const words = JSON.stringify({ generation: t.g, caption: 'Hi @bo_x' });
+    expect((await svc<{ ok: boolean }>(`select engine_sent_words($1, $2, $3) as ok`, [t.id, t.g, words]))[0]!.ok).toBe(false);
+    await svc(`update post_targets set status = 'publishing' where id = $1`, [t.id]);
+    expect((await svc<{ ok: boolean }>(`select engine_sent_words($1, $2, $3) as ok`, [t.id, t.g + 1, words]))[0]!.ok).toBe(false);
+    expect((await svc<{ ok: boolean }>(`select engine_sent_words($1, $2, $3) as ok`, [t.id, t.g, words]))[0]!.ok).toBe(true);
+    expect((await svc<{ o: { sentWords: unknown } }>(`select overrides as o from post_targets where id = $1`, [t.id]))[0]!.o.sentWords)
+      .toEqual({ generation: t.g, caption: 'Hi @bo_x' });
+    await expect(svc(`select engine_sent_words($1, $2, '{}')`, [t.id, t.g])).rejects.toThrow(/caption/);
+    await expect(asUser(db, OWNER, (tx) => tx.query(`select engine_sent_words($1, $2, $3)`, [t.id, t.g, words]))).rejects.toThrow(/permission denied/);
+  });
+});

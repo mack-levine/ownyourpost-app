@@ -2,6 +2,7 @@
 // Pure and safe in the browser: the composer imports this file through '@sentstamp/connectors/thread'.
 // Sources for every number: docs/platforms/<platform>.md (limits rechecked 2026-12-14).
 import { CAPABILITIES } from './capabilities';
+import { TAG_RE } from './tags';
 import { findUrls, measureLength, utf8Length } from './validate';
 import type { LengthUnit, Platform, PostType } from './types';
 
@@ -100,6 +101,15 @@ const label = (i: number, n: number) => `\n${i}/${n}`;
  * emoji are counted the platform's way. With `numbered`, each part ends with "1/3" and so on, counted too.
  */
 export function splitThread(text: string, rule: CaptionRule, opts: { numbered?: boolean } = {}): string[] {
+  // A tagged person, @[Jane Doe], is never cut in two: its spaces are held together while splitting.
+  if (!text.includes('@[')) return splitWords(text, rule, opts);
+  return splitWords(text.replace(TAG_RE, (tag) => tag.replace(/\s/g, TAG_GLUE)), rule, opts).map((p) => p.replaceAll(TAG_GLUE, ' '));
+}
+
+/** Stands in for a space inside a tag while splitting: one character like a space, but never a break (and wider in bytes, so parts stay safe). */
+const TAG_GLUE = '\uE000';
+
+function splitWords(text: string, rule: CaptionRule, opts: { numbered?: boolean }): string[] {
   const plain = splitPlain(text, (t) => fits(t, rule));
   if (!opts.numbered || plain.length < 2) return plain;
   // Room for the widest label, recounted if adding labels pushed the count to more digits.

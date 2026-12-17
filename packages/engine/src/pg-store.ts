@@ -4,7 +4,7 @@ import { tagKey } from '@sentstamp/connectors';
 import type { BucketRule } from './limiter';
 import type { TargetStatus } from './states';
 import type {
-  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, TargetFilter, TargetPatch, ThreadPart,
+  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, SentWords, TargetFilter, TargetPatch, ThreadPart,
 } from './types';
 
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown[]>;
@@ -94,6 +94,10 @@ export class PgStore implements EngineStore {
 
   async saveThreadProgress(id: string, generation: number, posted: ThreadPart[]): Promise<boolean> {
     return (await this.one<boolean>('engine_thread_progress', { p_id: id, p_generation: generation, p_posted: posted })) === true;
+  }
+
+  async saveSentWords(id: string, generation: number, words: SentWords): Promise<boolean> {
+    return (await this.one<boolean>('engine_sent_words', { p_id: id, p_generation: generation, p_words: words })) === true;
   }
 
   async setAccountStatus(accountId: string, status: EngineAccount['status'], actor: Actor): Promise<void> {

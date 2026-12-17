@@ -91,6 +91,9 @@ export interface EngineAccount {
   tags?: Record<string, string> | null;
 }
 
+/** The words one attempt sent: the caption, or a thread's parts, as they went out. */
+export interface SentWords { generation: number; caption: string; parts?: string[] }
+
 /** One part of a thread that went out. */
 export interface ThreadPart { id: string; permalink?: string }
 
@@ -162,6 +165,9 @@ export interface EngineStore {
    * publishing or being checked. False when the target moved on.
    */
   saveThreadProgress(id: string, generation: number, posted: ThreadPart[]): Promise<boolean>;
+  /** Records the words this attempt sends (tags resolved), as overrides.sentWords, so a lost answer is searched for by
+   *  what went out even if a tagged person's handle changes meanwhile. False if the attempt moved on. */
+  saveSentWords(id: string, generation: number, words: SentWords): Promise<boolean>;
   setAccountStatus(accountId: string, status: EngineAccount['status'], actor: Actor): Promise<void>;
   /** Take one token from every bucket or none. */
   takeTokens(rules: BucketRule[]): Promise<{ ok: true } | { ok: false; waitMs: number }>;

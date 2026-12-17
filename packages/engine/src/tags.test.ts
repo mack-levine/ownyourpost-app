@@ -130,4 +130,30 @@ describe('tagged people', () => {
     expect(w.calls).toHaveLength(1);
     expect((await w.t()).status).toBe('published');
   });
+
+  it('still finds it when the handle changes while the answer is lost', async () => {
+    const w = await setup({ tags: JANE });
+    w.fails.push({ at: 1, error: refused(true) });
+    await w.add('Thanks @[Jane Doe]!');
+    await w.advance(6 * MIN);
+    expect(w.calls).toHaveLength(1);
+    // Jane's handle is changed on the People page before the engine checks.
+    await w.store.seedAccount({ ...(await w.store.getAccount('acct'))!, tags: { 'jane doe': 'jane-new.bsky.social' } });
+    await w.advance(30 * MIN);
+    expect(w.calls).toHaveLength(1);
+    expect(w.live.map((p) => p.text)).toEqual(['Thanks @jane.bsky.social!']);
+    expect((await w.t()).status).toBe('published');
+  });
+
+  it('a thread whose answer was lost resumes with the words it started with', async () => {
+    const w = await setup({ tags: JANE });
+    const parts = ['One with @[Jane Doe].', 'Two.', 'Three, thanks @[Jane Doe].'];
+    w.fails.push({ at: 2, error: refused(true) });
+    await w.add(parts.join(' '), parts);
+    await w.advance(6 * MIN);
+    await w.store.seedAccount({ ...(await w.store.getAccount('acct'))!, tags: { 'jane doe': 'jane-new.bsky.social' } });
+    await w.advance(30 * MIN);
+    expect(w.live.map((p) => p.text)).toEqual(['One with @jane.bsky.social.', 'Two.', 'Three, thanks @jane-new.bsky.social.']);
+    expect(new Set(w.live.map((p) => p.text)).size).toBe(3);
+  });
 });

@@ -86,10 +86,10 @@ export interface TaggedPerson { name: string; handles: Partial<Record<string, st
 
 /** One platform's handles by name key, for resolveTags. */
 export function handlesFor(people: readonly TaggedPerson[], platform: string): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const p of people) {
-    const h = p.handles[platform];
-    if (h) out[tagKey(p.name)] = h;
+    const h = Object.prototype.hasOwnProperty.call(p.handles, platform) ? p.handles[platform] : undefined;
+    if (typeof h === 'string' && h) out[tagKey(p.name)] = h;
   }
   return out;
 }
@@ -103,8 +103,10 @@ export function resolveTags(text: string, platform: string, handles: Readonly<Re
   return text.replace(TAG_RE, (_whole, raw: string) => {
     const name = raw.trim();
     if (!name) return _whole;
-    const saved = handles?.[tagKey(name)];
-    if (saved && isTagPlatform(platform)) {
+    // Own keys only: a name like "constructor" must not find something every object has.
+    const key = tagKey(name);
+    const saved = handles && Object.prototype.hasOwnProperty.call(handles, key) ? handles[key] : undefined;
+    if (typeof saved === 'string' && saved && isTagPlatform(platform)) {
       const h = cleanHandle(platform, saved);
       if (h) return mentionText(platform, h);
     }
