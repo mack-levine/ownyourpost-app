@@ -407,6 +407,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                 {previewed.map((t) => {
                   const platform = t.social_accounts?.platform ?? 'x';
                   const words = t.overrides?.caption ?? post.base_caption;
+                  const thread = threadParts(t.overrides ?? {});
                   const shown = photos.filter((p) => views.get(p.r2_key)).slice(0, 4);
                   return (
                     <div key={t.id} className={`preview${isInApp(t) ? ' inapp' : ''}`} style={{ ['--biz' as string]: color }}>
@@ -415,7 +416,9 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                         <span className="clip"><strong>{workspace.name}</strong><br /><span className="muted">{handleText(platform, t.social_accounts?.handle ?? '')}</span></span>
                         <span style={{ marginLeft: 'auto' }}><Pf platform={platform} large /></span>
                       </div>
-                      <p className="caption">{words}</p>
+                      {thread
+                        ? thread.map((p, i) => <p key={i} className="caption">{thread.length > 1 ? <span className="muted">{`Part ${i + 1} of ${thread.length}`}<br /></span> : null}{p}</p>)
+                        : <p className="caption">{words}</p>}
                       {shown.length > 0 && (
                         <div className={`preview-photos${shown.length === 1 ? ' one' : ''}`}>
                           {shown.map((p, i) => <MediaView key={p.r2_key} src={views.get(p.r2_key)!} video={isVideo(p.mime)} controls={isVideo(p.mime)} alt={p.alt_text ?? `Item ${i + 1}`} />)}
