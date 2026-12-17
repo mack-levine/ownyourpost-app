@@ -10,7 +10,7 @@ import { can } from '@/lib/permissions';
 import { RESULT_LABELS, RESULT_METRICS, delayText, engagement, hasReactions, summarize } from '@/lib/results';
 import { RANGES, loadSent, rangeOf, type SentRow } from '@/lib/results-data';
 import { formatInZone } from '@/lib/status';
-import { MIN_TO_COMPARE, SETTLE_HOURS, averages, avgText, crossPosts, didntLand, hasLink, kindOf, type Average } from '@/lib/whats-working';
+import { MIN_TO_COMPARE, SETTLE_HOURS, averages, avgText, crossPosts, didntLand, kindOf, linked, type Average } from '@/lib/whats-working';
 import { refreshBluesky } from './actions';
 
 export const metadata: Metadata = { title: 'Results' };
@@ -81,8 +81,8 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
   const cross = crossPosts(sent, results);
   const crossPlatforms = [...new Set(cross.flatMap((c) => c.cells.map((x) => x.platform)))].sort();
   const perPlatform = averages(sent, results, (s) => s.platform);
-  const perKind = averages(sent, results, (s) => kindOf(s.postType));
-  const perLink = averages(sent, results, (s) => (hasLink(s.caption) ? 'Has a link' : 'No link'));
+  const perKind = averages(sent, results, (s) => kindOf(s.postType, s.media));
+  const perLink = averages(sent, results, (s) => (linked(s) ? 'Has a link' : 'No link'));
   // Instagram reels: trial reels (shown first to non-followers) against normal ones, once any trial reel went out.
   const reels = sent.filter((s) => s.platform === 'instagram' && s.postType === 'reel_short');
   const perTrial = reels.some((s) => s.trial) ? averages(reels, results, (s) => (s.trial ? 'Instagram trial reel' : 'Instagram normal reel')) : [];

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Latest } from './results';
-import { averages, crossPosts, didntLand, hasLink, kindOf, MIN_TO_COMPARE, readsItself, type WorkingRow } from './whats-working';
+import { averages, crossPosts, didntLand, hasLink, kindOf, linked, MIN_TO_COMPARE, readsItself, settled, type WorkingRow } from './whats-working';
 
 const row = (id: string, over: Partial<WorkingRow> = {}): WorkingRow => ({
   id, postId: 'p1', caption: 'Words', postType: 'text', platform: 'threads', published_at: '2026-12-15T15:00:00Z', scheduled_at: null,
   permalink: null, confirmation: 'read_back', hand: false, campaign: null, ...over,
 });
-const latest = (values: Latest['values'], at = '2026-12-16T15:00:00Z'): Latest => ({ values, at, source: 'Threads', fields: {} });
+const latest = (values: Latest['values'], at = '2026-12-16T15:00:00Z'): Latest =>
+  ({ values, at, source: 'Threads', fields: {}, times: Object.fromEntries(Object.keys(values).map((k) => [k, at])) });
 
 describe('crossPosts', () => {
   it('puts each post that went to two or more platforms in one row, and names the platform with the most reactions', () => {
@@ -64,22 +65,45 @@ describe('didntLand', () => {
     results.set('stale', latest({ likes: 0 }, '2026-12-15T16:00:00Z'));
     expect(didntLand([...rows, stale], results, new Set(['best'])).map((f) => f.row.id)).toEqual(['low', 'mid']);
   });
+
+  it('does not count likes read an hour in as settled just because views were read later', () => {
+    const r: Latest = { values: { likes: 0, views: 40 }, at: '2026-12-16T15:00:00Z', source: 'Threads', fields: {},
+      times: { likes: '2026-12-15T16:00:00Z', views: '2026-12-16T15:00:00Z' } };
+    expect(settled(row('a'), r)).toBe(false);
+    expect(didntLand([row('a')], new Map([['a', r]]))).toEqual([]);
+    expect(settled(row('a'), { ...r, times: { likes: '2026-12-16T15:00:00Z', views: '2026-12-16T15:00:00Z' } })).toBe(true);
+  });
 });
 
 describe('post kinds and links', () => {
   it('sorts post types into video, story, photo and words only', () => {
-    expect(['video', 'reel_short', 'story', 'feed_image', 'carousel', 'text', 'thread', null].map(kindOf))
-      .toEqual(['Video', 'Video', 'Story', 'Photo', 'Photo', 'Words only', 'Words only', 'Words only']);
+    expect(['video', 'reel_short', 'story', 'document', 'feed_image', 'carousel', 'text', 'thread', null].map((t) => kindOf(t)))
+      .toEqual(['Video', 'Video', 'Story', 'Document', 'Photo', 'Photo', 'Words only', 'Words only', 'Words only']);
+    expect(kindOf('pin', 'video')).toBe('Video');
+    expect(kindOf('pin', 'image')).toBe('Photo');
+    expect(kindOf('story', 'video')).toBe('Story');
   });
   it('spots a web address in the words', () => {
     expect(hasLink('Join the waitlist at ownyourpost.io')).toBe(true);
     expect(hasLink('see https://example.test/a')).toBe(true);
     expect(hasLink('I built a goblin. It reads your mind.')).toBe(false);
+    expect(linked({ caption: 'A new mug', link: 'https://example.test/mug' })).toBe(true);
+    expect(linked({ caption: 'A new mug', link: null })).toBe(false);
   });
   it('knows which posts Own Your Post reads by itself', () => {
     expect(readsItself(row('a', { platform: 'x', confirmation: 'accepted_only' }))).toBe(true);
     expect(readsItself(row('a', { platform: 'x', confirmation: 'owner_marked', hand: true }))).toBe(false);
     expect(readsItself(row('a', { platform: 'tiktok' }))).toBe(false);
     expect(readsItself(row('a', { platform: 'bluesky', hand: true }))).toBe(true);
+  });
+});
+
+describe('mediaOf', () => {
+  it('names a post video if any file is a video, photo if any is a picture', async () => {
+    const { mediaOf } = await import('./results-media');
+    expect(mediaOf([{ mime: 'image/jpeg' }, { mime: 'video/mp4' }])).toBe('video');
+    expect(mediaOf([{ mime: 'image/png' }])).toBe('image');
+    expect(mediaOf([])).toBeNull();
+    expect(mediaOf(null)).toBeNull();
   });
 });
