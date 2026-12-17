@@ -108,9 +108,9 @@ export async function Marketing() {
               <p>Goes out at the time you pick. Nothing for you to do.</p>
             </div>
             <div className="oy-plat">
-              <h3>One tap, you post</h3>
+              <h3>We remind, you post</h3>
               <ul>{ONE_TAP.map((p) => <li key={p}><Pf platform={p} /> {platformLabel(p)}</li>)}</ul>
-              <p>At post time you get an alert. The words are copied and the app opens.</p>
+              <p>At post time you get an alert. Open it, press Post it yourself. We copy the words; a tap or two later you are in the app.</p>
             </div>
           </div>
         </section>
@@ -165,8 +165,8 @@ export async function Marketing() {
             </details>
           )}
           <details>
-            <summary>What does “one tap” mean?</summary>
-            <p>Some platforms don’t let apps post for you. For those you get an alert at post time, the words are already copied, and one tap opens the app.</p>
+            <summary>What if a platform won’t let apps post?</summary>
+            <p>Some platforms don’t let apps post for you. For those you get an alert at post time. Open it and press Post it yourself. We copy the words, and a tap or two later you are in the app, ready to paste.</p>
           </details>
           <details>
             <summary>Can I run it myself?</summary>
