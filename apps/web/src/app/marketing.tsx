@@ -1,221 +1,202 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { brand } from '@/lib/brand';
-import { Icon, Mark } from './ui/icons';
-import { Pf } from './ui/platform';
+import { Mark } from './ui/icons';
+import { Pf, platformLabel } from './ui/platform';
 import { signupsClosed } from '@/lib/signups';
-import { SiteActions, SiteFooter, StartButton } from './site-footer';
+import './marketing.css';
 
 const DESCRIPTION =
-  'Open-source social media scheduler. Write posts yourself or let your agent draft them through MCP for you to approve. ' +
-  'Posts by itself to Bluesky, Mastodon, Telegram, Discord and Slack, and reminds you with the words ready everywhere else.';
+  'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick, and everywhere else is one tap. ' +
+  'Open source, with an MCP server so your agent can draft posts for you to approve.';
 
 export function marketingMetadata(name: string): Metadata {
   return {
-    title: { absolute: `${name}: schedule your posts across every platform` },
+    title: { absolute: `${name}: write it once, post it everywhere` },
     description: DESCRIPTION,
     robots: { index: true, follow: true },
     openGraph: { title: name, description: DESCRIPTION, type: 'website' },
   };
 }
 
-// Kept in step with what the app does today (lib/link-accounts.ts POSTS_ITSELF and META_PLATFORMS). Nothing here is a plan.
-// The Meta three post by themselves in the code, but nobody outside the app's own testers can connect them until Meta
-// approves the app, so the page shows them on their own and says so.
-const POSTS_ITSELF = ['bluesky', 'mastodon', 'telegram', 'discord', 'slack'];
-const WAITS_ON_META = ['instagram', 'facebook_page', 'threads'];
-const REMINDS = ['x', 'tiktok', 'youtube', 'linkedin', 'pinterest', 'google_business'];
+// Kept in step with what ownyourpost.io does today, not with plans. "Posts by itself" lists only platforms that post on
+// their own on the live site now: lib/link-accounts.ts POSTS_ITSELF, plus a saved platform app (/setup) where the
+// platform needs one. Facebook, LinkedIn and Pinterest post by themselves in the code but have no platform app saved
+// yet, so they stay with the one-tap platforms until they do. Checked 2026-12-17.
+const POSTS_ITSELF = ['instagram', 'threads', 'youtube', 'x', 'bluesky', 'telegram', 'discord', 'slack'];
+const ONE_TAP = ['facebook_page', 'tiktok', 'linkedin', 'pinterest', 'google_business', 'substack', 'reddit'];
 
 export async function Marketing() {
-  const { name, origin, sourceUrl } = brand();
+  const { name, origin, sourceUrl, supportEmail, directoryUrl } = brand();
   const closed = await signupsClosed();
   const mcpUrl = `${origin}/mcp`;
-  // The skill and API links are paths inside a GitHub repository (HEAD is its default branch). A copy whose code lives
-  // elsewhere gets a plain "Source code" link and no deep links that might not exist there.
   const onGitHub = /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+$/.test(sourceUrl);
+  const start = closed
+    ? <Link className="oy-btn" href="/waitlist">Join the waitlist</Link>
+    : <Link className="oy-btn" href="/login">Start free</Link>;
+
   return (
-    <div className="site site-public">
-      <header className="site-bar">
-        <Link href="/" className="brand"><Mark size={28} /> {name}</Link>
-        <nav className="site-links" aria-label="Main">
-          <a href="#agents">Agents</a>
-          <a href="#platforms">Platforms</a>
-          <a href={onGitHub ? `${sourceUrl}/blob/HEAD/docs/api.md` : '/llms.txt'}>Docs</a>
-          <a href="#pricing">Pricing</a>
-          <a href={sourceUrl}>{onGitHub ? 'GitHub' : 'Source code'}</a>
-        </nav>
-        <SiteActions />
+    <div className="oy site-public">
+      <header className="oy-top">
+        <div className="oy-wrap oy-top-row">
+          <Link href="/" className="oy-mark"><Mark size={26} />{name}</Link>
+          <nav aria-label="Main">
+            <a className="oy-hide-sm" href="#platforms">Platforms</a>
+            <a className="oy-hide-sm" href="#agents">Agents</a>
+            <a className="oy-hide-sm" href="#faq">Questions</a>
+            <a href={sourceUrl}>{onGitHub ? 'GitHub' : 'Source code'}</a>
+            <Link href="/login">Sign in</Link>
+          </nav>
+        </div>
       </header>
 
       <main id="main">
-        <section className="site-hero">
-          <div className="site-hero-copy">
-            <h1>Schedule each post once, for every business you run</h1>
-            <p className="lede">
-              Bluesky, Mastodon, Telegram, Discord and Slack posts go out by themselves at the time you pick. For X, YouTube,
-              TikTok and the rest, you get a reminder with the words and photos ready to paste. Write each post yourself, or let
-              Claude or another agent draft it for you to approve.
-            </p>
-            <div className="row">
-              <StartButton closed={closed} large />
-              <a className="button secondary lg" href="#agents">Connect an agent</a>
+        <section className="oy-wrap oy-hero">
+          <p className="oy-eyebrow">Open source · Free while it’s new</p>
+          <h1>Write it once.<br /> <span className="oy-hl">Post it everywhere.</span></h1>
+          <p className="oy-lede">Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else is one tap.</p>
+          <div className="oy-actions">{start}</div>
+          <p className="oy-trust">
+            {closed ? 'Not open yet. I’m using it for my own businesses first.' : 'No card needed.'}
+            {' '}Never asks for your main password.
+          </p>
+          <div className="oy-shot" aria-hidden="true">
+            <div className="oy-shot-head">
+              <span className="oy-dot" />
+              <strong>Pine Hill Pottery</strong>
+              <span className="oy-when">Sat 9:00 am</span>
             </div>
-            {closed && <p className="site-fine">{name} isn’t open yet. I’m using it for my own businesses first. Join the waitlist and I’ll let you know when it opens.</p>}
-            <p className="site-fine">
-              No card. Open source under AGPL-3.0, so you can use this hosted version or <a href={sourceUrl}>run your own copy</a>.
-              {' '}{name} never asks for your main password.
-            </p>
+            <p className="oy-shot-post">Open studio this Saturday, 9 to noon. Bring a mug to glaze.</p>
+            <ul>
+              <li><Pf platform="instagram" /> Instagram <span className="oy-status">✓ Posted 9:00</span></li>
+              <li><Pf platform="threads" /> Threads <span className="oy-status">✓ Posted 9:00</span></li>
+              <li><Pf platform="x" /> X <span className="oy-status">✓ Posted 9:00</span></li>
+              <li><Pf platform="tiktok" /> TikTok <span className="oy-status oy-tap">Ready, one tap</span></li>
+            </ul>
           </div>
-          <div className="site-proof" aria-hidden="true">
-            <div className="proof-card">
-              <div className="proof-head">
-                <span className="dot" style={{ ['--biz' as string]: '#b5532c' }} />
-                <strong>Pine Hill Pottery</strong>
-                <span className="muted">Sat 9:00 am</span>
-              </div>
-              <p className="proof-post">Open studio this Saturday, 9 to noon. Bring a mug to glaze.</p>
-              <ul className="proof-rows">
-                <li><Pf platform="bluesky" /> Bluesky <span className="chip green"><Icon name="check" size={13} /> Posted 9:00</span></li>
-                <li><Pf platform="discord" /> Discord <span className="chip green"><Icon name="check" size={13} /> Posted 9:00</span></li>
-                <li><Pf platform="x" /> X <span className="chip amber">Reminder sent</span></li>
+          <p className="oy-caption">A made-up sample business.</p>
+        </section>
+
+        <section className="oy-wrap" aria-labelledby="pain-h">
+          <h2 id="pain-h" className="oy-center">Stop pasting the same post six times</h2>
+          <div className="oy-versus">
+            <div className="oy-side oy-bad">
+              <h3>Posting by hand</h3>
+              <ul>
+                <li>Open every app, paste, fix the photo, repeat</li>
+                <li>Miss the time because you were busy</li>
+                <li>Lose track of which account got it</li>
+              </ul>
+            </div>
+            <div className="oy-side oy-good">
+              <h3>{name}</h3>
+              <ul>
+                <li>Write it once and pick a time</li>
+                <li>Instagram, Threads, YouTube, X and Bluesky post by themselves</li>
+                <li>One calendar shows what went where</li>
               </ul>
             </div>
           </div>
         </section>
 
-        <section id="how" className="site-block">
-          <p className="eyebrow">How it works</p>
-          <h2>It goes out on time, and you can see that it did</h2>
-          <div className="site-steps">
-            <article>
-              <span className="step-n">1</span>
-              <h3>Connect each account</h3>
-              <p>Paste a Bluesky app password, sign in on your Mastodon server, or paste a Telegram bot token, a Discord webhook address or a Slack token. Each business keeps its own accounts, color and rules.</p>
-            </article>
-            <article>
-              <span className="step-n">2</span>
-              <h3>Write and schedule</h3>
-              <p>One post, with its own wording per platform if you want it. For posts it sends itself, photo shapes and caption lengths are checked before you save, not at 9 am.</p>
-            </article>
-            <article>
-              <span className="step-n">3</span>
-              <h3>See the live link</h3>
-              <p>Where the platform allows it, {name} reads each post back after it goes out and keeps the link. If something fails, you get one plain sentence saying why and what to press.</p>
-            </article>
+        <section className="oy-wrap" id="platforms" aria-labelledby="plat-h">
+          <h2 id="plat-h" className="oy-center">Where it posts</h2>
+          <div className="oy-plats">
+            <div className="oy-plat oy-pick">
+              <h3>Posts by itself</h3>
+              <ul>{POSTS_ITSELF.map((p) => <li key={p}><Pf platform={p} /> {platformLabel(p)}</li>)}</ul>
+              <p>Goes out at the time you pick. Nothing for you to do.</p>
+            </div>
+            <div className="oy-plat">
+              <h3>One tap, you post</h3>
+              <ul>{ONE_TAP.map((p) => <li key={p}><Pf platform={p} /> {platformLabel(p)}</li>)}</ul>
+              <p>At post time you get an alert. The words are copied and the app opens.</p>
+            </div>
           </div>
         </section>
 
-        <section id="agents" className="site-block">
-          <p className="eyebrow">For agents</p>
-          <h2>Let your agent write the week. Nothing goes out until a person approves it</h2>
-          <div className="site-grid two">
-            <article>
-              <h3>Connect in one line</h3>
-              <p>{name} runs an MCP server. In Claude Code:</p>
-              <pre className="site-cmd"><code>claude mcp add --transport http own-your-post {mcpUrl}</code></pre>
-              <p>
-                Cursor and other agents that take a server address use the same one. Sign in, pick one business, and choose read only
-                or read and write. Or paste a key you make under Settings.
-              </p>
-            </article>
-            <article>
-              <h3>What an agent can do</h3>
-              <p>
-                List a business’s accounts and posts, save drafts, save posts with a time, cancel a post still waiting on a person, and check
-                each post’s status, with its live link where the platform gives one. A post with a time always waits for a person
-                to approve it in {name}.
-              </p>
-              <p>
-                It can never approve a post, delete one, disconnect an account, agree to a platform’s terms or change billing.
-              </p>
-            </article>
-          </div>
-          <p className="site-fine">
-            <a href="/llms.txt">Agent guide</a>
-            {onGitHub ? (
-              <>
-                {' · '}<a href={`${sourceUrl}/tree/HEAD/skills/own-your-post`}>Agent skill</a>
-                {' · '}<a href={`${sourceUrl}/blob/HEAD/docs/api.md`}>API and webhooks</a>
-              </>
-            ) : null}
+        <section className="oy-wrap" aria-labelledby="how-h">
+          <h2 id="how-h" className="oy-center">Set up in a few minutes</h2>
+          <ol className="oy-steps">
+            <li><h3>Connect your accounts</h3><p>Sign in to each one. Every business keeps its own.</p></li>
+            <li><h3>Write it once</h3><p>Add photos or a video and pick a time.</p></li>
+            <li><h3>Done</h3><p>It posts on time, and you can see that it did.</p></li>
+          </ol>
+          <ul className="oy-also">
+            <li><strong>Every business, one calendar</strong>Each gets its own accounts, color and rules.</li>
+            <li><strong>Approvals</strong>Posts can wait for the owner’s OK.</li>
+            <li><strong>Never posts twice</strong>If a platform stalls, it checks before trying again.</li>
+            <li><strong>Slideshows built in</strong>Photo slideshows for TikTok and the feed.</li>
+            <li><strong>Your accounts stay yours</strong>Official sign-ins only. No “made with” labels.</li>
+            <li><strong>API and webhooks</strong>Hook it into your own tools.</li>
+          </ul>
+        </section>
+
+        <section className="oy-wrap oy-narrow" id="agents" aria-labelledby="agents-h">
+          <h2 id="agents-h" className="oy-center">Let Claude draft the week. You approve it.</h2>
+          <p className="oy-center oy-sub">One line connects any MCP agent:</p>
+          <pre className="oy-cmd"><code>claude mcp add --transport http own-your-post {mcpUrl}</code></pre>
+          <p className="oy-center oy-small">
+            Nothing goes out until a person says yes. Agents can’t approve, delete or disconnect anything.
+            {' '}<a href="/llms.txt">Agent guide</a>
+            {onGitHub ? <>{' · '}<a href={`${sourceUrl}/blob/HEAD/docs/api.md`}>API docs</a></> : null}
           </p>
         </section>
 
-        <section className="site-block">
-          <div className="site-grid two ruled">
-            <article>
-              <h3>Built not to post twice</h3>
-              <p>If a platform stops answering mid-post, {name} looks for the post before trying again. Where it can’t look, it asks you instead of guessing.</p>
-            </article>
-            <article>
-              <h3>Your accounts stay yours</h3>
-              <p>Official connections only. No stored passwords, no automatic likes or follows, and no “made with” labels added to your posts.</p>
-            </article>
-            <article>
-              <h3>Approvals that hold</h3>
-              <p>Owners, admins, editors and approvers. A business can require the owner’s OK, and from then on its new posts wait until the owner says yes.</p>
-            </article>
-            <article>
-              <h3>For your own tools</h3>
-              <p>A public API with a key per business, and signed webhooks when a post goes live, fails or needs approval.</p>
-            </article>
+        <section className="oy-wrap oy-narrow" aria-labelledby="me-h">
+          <div className="oy-note">
+            <h2 id="me-h">Hey, I’m Mack</h2>
+            <p>I built {name} for my own businesses. It posts for me on Instagram, Threads, YouTube, X and Bluesky, so I write each post once and get on with my day.</p>
+            <p>The code is open, so you can check every line or <a href={sourceUrl}>run your own copy</a>.</p>
+            <p className="oy-sign">Mack Levine{supportEmail ? <>, <a href={`mailto:${supportEmail}`}>{supportEmail}</a></> : null}</p>
           </div>
         </section>
 
-        <section id="platforms" className="site-block">
-          <p className="eyebrow">Platforms</p>
-          <h2>Fourteen platforms on one calendar</h2>
-          <div className="site-platforms">
-            <div>
-              <h3>Posts by itself</h3>
-              <ul className="plat-chips">{POSTS_ITSELF.map((p) => <li key={p}><Pf platform={p} large /></li>)}</ul>
-              <p className="muted">Words and photos where the platform takes them.</p>
-            </div>
-            <div>
-              <h3>Waiting on Meta’s approval</h3>
-              <ul className="plat-chips">{WAITS_ON_META.map((p) => <li key={p}><Pf platform={p} large /></li>)}</ul>
-              <p className="muted">Posting by itself is built. Until Meta approves the app, add these accounts by handle and get reminders.</p>
-            </div>
-            <div>
-              <h3>Reminds you, with everything ready</h3>
-              <ul className="plat-chips">{REMINDS.map((p) => <li key={p}><Pf platform={p} large /></li>)}</ul>
-              <p className="muted">At the post’s time you get an alert, the words copy in one tap, and you mark it posted.</p>
-            </div>
-          </div>
+        <section className="oy-wrap oy-narrow" id="faq" aria-labelledby="faq-h">
+          <h2 id="faq-h" className="oy-center">Questions</h2>
+          <details>
+            <summary>Is it free?</summary>
+            <p>Yes, while it’s new, with no card. If paid plans ever come, they’ll be on this page before anyone is billed.</p>
+          </details>
+          {closed && (
+            <details>
+              <summary>Why a waitlist?</summary>
+              <p>I’m running it on my own businesses first. Join the list and I’ll let you know when it opens.</p>
+            </details>
+          )}
+          <details>
+            <summary>What does “one tap” mean?</summary>
+            <p>Some platforms don’t let apps post for you. For those you get an alert at post time, the words are already copied, and one tap opens the app.</p>
+          </details>
+          <details>
+            <summary>Can I run it myself?</summary>
+            <p>Yes. It’s open source under AGPL-3.0. <a href={sourceUrl}>Get the code</a>.</p>
+          </details>
+          <details>
+            <summary>Does it need my passwords?</summary>
+            <p>No. You sign in on each platform’s own page, or paste an app password or token you made there.</p>
+          </details>
         </section>
 
-        <section id="studio" className="site-block site-studio">
-          <div>
-            <p className="eyebrow">Included</p>
-            <h2>Slideshow Studio</h2>
-            <p className="lede">
-              Photo slideshows for TikTok and the feed, written from a short brief about your business. Where the writer doesn’t know a
-              fact, it leaves a blank for you to fill instead of making one up, and nothing with a blank can be scheduled.
-            </p>
-            <ul className="site-points">
-              <li>9:16 and 4:5, with type you edit right on the picture</li>
-              <li>Download the slides, or put them straight on the calendar</li>
-              <li>A library of formats, plus your own from a caption you already like</li>
-            </ul>
+        <section className="oy-wrap oy-narrow oy-closing" aria-labelledby="end-h">
+          <div className="oy-closing-box">
+            <h2 id="end-h">Write it once. Be done.</h2>
+            <div className="oy-actions">{start}</div>
           </div>
-          <div className="site-phone" aria-hidden="true">
-            <div className="studio-screen">
-              <p className="studio-type" style={{ top: '14%', fontSize: '8cqw', color: '#fff', textAlign: 'center' }}>Five glazes we fired this month</p>
-              <p className="studio-count">1 / 5</p>
-            </div>
-          </div>
-        </section>
-
-        <section id="pricing" className="site-block">
-          <article className="site-price">
-            <p className="eyebrow">Pricing</p>
-            <h2>Free while it’s new</h2>
-            <p>{name} doesn’t charge today and doesn’t ask for a card. When paid plans exist, they’ll be on this page before anyone is billed.</p>
-            <StartButton closed={closed} large />
-          </article>
         </section>
       </main>
-      <SiteFooter />
+
+      <footer className="oy-foot">
+        <div className="oy-wrap oy-foot-row">
+          <p>Made by Mack Levine.{supportEmail ? <> <a href={`mailto:${supportEmail}`}>{supportEmail}</a></> : null}</p>
+          <p>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            {directoryUrl && <a href={directoryUrl}>MCP directory listing</a>}
+            <a href={sourceUrl}>{onGitHub ? 'GitHub' : 'Source code'}</a>
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }
