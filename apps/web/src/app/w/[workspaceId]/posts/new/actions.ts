@@ -150,7 +150,7 @@ const SAVE_ERRORS: [RegExp, string][] = [
   [/linkedin_one_item/, 'Own Your Post posts one photo or one video to LinkedIn. Keep one, or untick LinkedIn.'],
   [/linkedin_photo_auto/, 'LinkedIn takes a JPEG, PNG or GIF photo, up to 10 MB.'],
   [/linkedin_video_auto/, 'LinkedIn takes one MP4 video, 3 seconds to 30 minutes, up to 50 MB.'],
-  [/x_video_auto/, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1280 by 1024 pixels.'],
+  [/x_video_auto/, 'X takes one MP4 video on its own, 0.5 seconds to 20 minutes, at most 1920 pixels on each side.'],
   [/too_many_photos_auto/, 'Too many photos for one of those accounts. Mastodon takes up to 4; Telegram, Discord and Slack up to 10.'],
   [/too_many_photos/, 'A post takes up to 10 photos. Remove some.'],
   [/too_big_discord/, 'Discord takes up to 25 MB of photos in one post. Remove some or make them smaller.'],

@@ -15,10 +15,13 @@ const video: MediaSpec = {
   videoCodec: ['h264'],
   audioCodec: ['aac'],
   aspectRatios: { min: 1 / 3, max: 3 },
+  // X's API page says 32x32 to 1280x1024, but the same page recommends 720x1280 for vertical video, and
+  // 1080x1920 vertical uploads through the API are reported to post fine. 1920 on each side, within 1:3 to 3:1,
+  // is our reading; X still has the last word and reports a refused size when the upload is processed.
   minWidth: 32,
-  maxWidth: 1280,
+  maxWidth: 1920,
   minHeight: 32,
-  maxHeight: 1024,
+  maxHeight: 1920,
   maxBytes: 8_000_000_000, // default users; Premium gets 16 GB
   minDurationMs: 500,
   maxDurationMs: 1_200_000, // default users; Premium gets 125 min
