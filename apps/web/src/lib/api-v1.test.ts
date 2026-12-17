@@ -121,6 +121,15 @@ describe('posts', () => {
     expect(body.error.problems.length).toBeGreaterThan(0);
   });
 
+  it('checks the length with tagged people as their handles on each platform', async () => {
+    await svc(`select save_person($1, $2, null, 'J', $3)`, [OWNER, zip, JSON.stringify({ x: 'a_really_long_h' })]);
+    const caption = `${'a'.repeat(265)} @[J]`;
+    const res = await post(WRITE, { caption, accounts: [{ id: x }] });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('invalid_post');
+    expect((await post(WRITE, { caption: `${'a'.repeat(200)} @[J]`, accounts: [{ id: x }] })).status).toBe(201);
+  });
+
   it('refuses bad input with a clear code', async () => {
     expect((await post(WRITE, { caption: 'Hi', scheduledAt: '2026-12-05 09:00', accounts: [{ id: x }] })).status).toBe(400);
     expect((await post(WRITE, { caption: 'Hi', scheduledAt: '2026-12-05T09:00:00', accounts: [{ id: x }] })).status).toBe(400);

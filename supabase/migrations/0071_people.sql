@@ -101,3 +101,15 @@ begin
 end $$;
 revoke all on function engine_sent_words(uuid, integer, jsonb) from public, anon, authenticated;
 grant execute on function engine_sent_words(uuid, integer, jsonb) to service_role;
+
+-- The API and connector check a post's length as each platform gets it, with tagged people as their handles.
+create function api_people(p_key_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  k api_keys := api_key_row(p_key_id, false);
+begin
+  return coalesce((select jsonb_agg(jsonb_build_object('name', pe.name, 'handles', pe.handles) order by pe.name)
+                   from people pe where pe.workspace_id = k.workspace_id), '[]'::jsonb);
+end $$;
+revoke all on function api_people(uuid) from public, anon, authenticated;
+grant execute on function api_people(uuid) to service_role;
