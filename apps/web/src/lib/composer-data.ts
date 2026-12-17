@@ -60,7 +60,7 @@ export async function loadComposer(workspaceId: string): Promise<{
 
 interface SourcePost {
   base_caption: string; campaign: string | null;
-  post_targets: { account_id: string; status: string; overrides: { caption?: string; boardId?: string; title?: string; link?: string; parts?: unknown } | null; last_error_message?: string | null; scheduled_in_app?: string | null }[];
+  post_targets: { account_id: string; status: string; overrides: { caption?: string; boardId?: string; title?: string; link?: string; parts?: unknown; trialReel?: unknown } | null; last_error_message?: string | null; scheduled_in_app?: string | null }[];
   post_media: { position: number; media_assets: MediaRow | null }[];
 }
 
@@ -77,7 +77,13 @@ export async function composerInitial(post: SourcePost, liveAccountIds: Set<stri
     label: post.campaign ?? '',
     pins: Object.fromEntries(targets.flatMap((t) => (t.overrides?.boardId
       ? [[t.account_id, { boardId: t.overrides.boardId, title: t.overrides.title ?? '', link: t.overrides.link ?? '' }]] : []))),
+    trialReel: trialReelOf(targets.map((t) => t.overrides?.trialReel)),
   };
 }
+
+/** An Instagram trial reel choice saved on a post's targets (migration 0070), or null for a normal reel. */
+export type TrialReel = 'manual' | 'auto';
+export const trialReelOf = (values: unknown[]): TrialReel | null =>
+  (values.find((v) => v === 'manual' || v === 'auto') as TrialReel | undefined) ?? null;
 
 export const SOURCE_SELECT = 'id, base_caption, campaign, scheduled_at, post_targets(account_id, status, overrides, last_error_message, scheduled_in_app), post_media(position, media_assets(id, r2_key, alt_text, mime))';

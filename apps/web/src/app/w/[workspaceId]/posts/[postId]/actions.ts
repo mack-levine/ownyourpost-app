@@ -375,7 +375,7 @@ export async function bulkPosts(workspaceId: string, form: FormData) {
 }
 
 const REPEAT_ERRORS: [RegExp, string][] = [
-  [/repeat_needs_time/, 'repeat_needs_time'], [/repeat_slideshow/, 'repeat_slideshow'], [/post_cancelled/, 'repeat_cancelled'],
+  [/repeat_needs_time/, 'repeat_needs_time'], [/repeat_slideshow/, 'repeat_slideshow'], [/repeat_trial_reel/, 'repeat_trial_reel'], [/post_cancelled/, 'repeat_cancelled'],
   [/bad_repeat|repeat_needs_end/, 'repeat_bad'], [/has_blanks/, 'repeat_blanks'], [/repeat_later_kept/, 'repeat_later_kept'],
   [/repeat_stopped/, 'repeat_was_stopped'], [/repeat_restarted/, 'repeat_was_restarted'], [/unknown_post/, 'failed'],
   // A repeat met the publishing engine on the same post; Postgres cancelled this side. Nothing changed.

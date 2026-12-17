@@ -46,6 +46,11 @@ const CAROUSEL_MAX = 10;
 /** Insights read for a feed post or a Reel; all are valid for both (docs/platforms/instagram.md, 2026-12-02). */
 const IG_METRICS = ['views', 'reach', 'likes', 'comments', 'shares', 'saved', 'reposts'];
 
+/** Meta's graduation strategy for a trial reel (overrides.trialReel, migration 0070), or null for a normal reel. */
+export function trialStrategy(mode: unknown): 'MANUAL' | 'SS_PERFORMANCE' | null {
+  return mode === 'manual' ? 'MANUAL' : mode === 'auto' ? 'SS_PERFORMANCE' : null;
+}
+
 export class InstagramConnector implements Connector {
   private readonly http: Fetch;
   private readonly now: () => number;
@@ -95,7 +100,13 @@ export class InstagramConnector implements Connector {
       const alts = altTexts(target.overrides.altText, media.length);
       const budget = { leftMs: READY_BUDGET_MS };
       if (videos) {
-        containerId = await this.createContainer(s, { media_type: 'REELS', video_url: media[0]!.url, caption, share_to_feed: true });
+        // A trial reel goes to non-followers first; Instagram then shares it to followers when the owner says so
+        // in the app (MANUAL) or when it does well (SS_PERFORMANCE). trial_params, added 2025-12-03.
+        const trial = trialStrategy(target.overrides.trialReel);
+        containerId = await this.createContainer(s, {
+          media_type: 'REELS', video_url: media[0]!.url, caption, share_to_feed: true,
+          ...(trial ? { trial_params: JSON.stringify({ graduation_strategy: trial }) } : {}),
+        });
       } else if (media.length === 1) {
         containerId = await this.createContainer(s, { image_url: media[0]!.url, caption, alt_text: alts[0] });
       } else {

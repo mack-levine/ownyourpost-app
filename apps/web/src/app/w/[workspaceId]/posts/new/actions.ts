@@ -167,6 +167,7 @@ const SAVE_ERRORS: [RegExp, string][] = [
   [/photo_too_big_auto/, 'A photo is too big for a post Own Your Post sends by itself. Upload it again and it will be made smaller.'],
   [/photo_shape_auto/, 'A photo is too long and thin for an account Own Your Post publishes to by itself. Crop it closer to square.'],
   [/has_blanks/, 'The words still have a “[Fill in: …]” blank. Write that part, or save it as a draft.'],
+  [/repeat_trial_reel/, 'A post that repeats can’t be a trial reel yet. Pick “Normal reel”.'],
   [/repeat_slot_taken/, 'Another post of this repeat already goes out on that account at that time. Pick a different time.'],
   [/post_in_flight/, 'This post is already going out or has gone out, so it can’t be changed.'],
   [/post_cancelled/, 'This post was cancelled. Use it as a new post instead.'],
@@ -187,6 +188,8 @@ interface Draft {
   pins: Map<string, PinChoice>;
   /** Accounts whose post goes out as a thread, with its parts in order. */
   threads: Map<string, string[]>;
+  /** An Instagram trial reel (migration 0070): shown to non-followers first. Null for a normal reel. */
+  trialReel: 'manual' | 'auto' | null;
 }
 
 // Reads and checks everything the composer sends. Problems are added to `errors` in the order a person fixes them.
@@ -228,7 +231,18 @@ async function readDraft(workspaceId: string, tz: string, form: FormData, errors
   const tagged = (id: string, text: string) => resolveTags(text, platformOf.get(id) ?? '', handlesFor(people, platformOf.get(id) ?? ''));
   const taggedThreads = new Map([...threads].map(([id, parts]) => [id, resolveParts(parts, platformOf.get(id) ?? '', handlesFor(people, platformOf.get(id) ?? ''))]));
   const postTypes = checkAccounts(accounts ?? [], (id) => tagged(id, ownWording(id) ?? caption), asRenditions(mediaIds, byId), scheduledAt, errors, pins, taggedThreads);
-  return { caption, mediaIds, label, scheduledAt, accounts: accounts ?? [], postTypes, ownWording, pins, threads };
+  const trialReel = readTrialReel(form, accounts ?? [], postTypes, errors);
+  return { caption, mediaIds, label, scheduledAt, accounts: accounts ?? [], postTypes, ownWording, pins, threads, trialReel };
+}
+
+// The composer's "Trial reel" choice. It is offered only for a video going to an Instagram account Own Your Post
+// posts to by itself, where the video goes out as a Reel.
+function readTrialReel(form: FormData, accounts: Account[], postTypes: Map<string, PostType>, errors: string[]): 'manual' | 'auto' | null {
+  const raw = String(form.get('trial_reel') ?? '');
+  if (raw !== 'manual' && raw !== 'auto') return null;
+  const reel = accounts.some((a) => a.platform === 'instagram' && a.publish_mode && a.publish_mode !== 'assisted' && postTypes.get(a.id) === 'reel_short');
+  if (!reel) errors.push('A trial reel needs a video and an Instagram account Own Your Post posts to by itself. Pick “Normal reel”, or add them.');
+  return raw;
 }
 
 // A thread the composer split for an account: its parts, in order, as JSON in thread_<accountId>.
@@ -279,7 +293,12 @@ async function saveDescriptions(workspaceId: string, userId: string, form: FormD
 const targetsOf = (d: Draft) => d.accounts.map((a) => {
   const own = d.ownWording(a.id);
   const pin = d.pins.get(a.id);
-  return { accountId: a.id, postType: d.postTypes.get(a.id), ...(own ? { caption: own } : {}), ...(pin ? { boardId: pin.boardId, title: pin.title, link: pin.link } : {}) };
+  // Every Instagram target says its trial choice (null for a normal reel), saved in the same call as the post
+  // (migration 0070), so a post due at once never goes out without it.
+  return {
+    accountId: a.id, postType: d.postTypes.get(a.id), ...(own ? { caption: own } : {}), ...(pin ? { boardId: pin.boardId, title: pin.title, link: pin.link } : {}),
+    ...(a.platform === 'instagram' ? { trialReel: d.trialReel } : {}),
+  };
 });
 
 export async function createPostAction(workspaceId: string, _prev: ComposeState, form: FormData): Promise<ComposeState> {
@@ -300,6 +319,7 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
   const d = await readDraft(workspaceId, workspace.timezone, form, errors);
   const rule = readRepeat(form, d.scheduledAt ? String(form.get('date') ?? '') : null, errors);
   if (rule && d.threads.size) errors.push('A repeating post can’t be split into a thread yet. Write a shorter version, or turn off the repeat.');
+  if (rule && d.trialReel) errors.push('A repeating post can’t be a trial reel yet. Pick “Normal reel”, or turn off the repeat.');
   // Own Your Replies: an offer for the post's Instagram destination, checked before anything is saved.
   const ask = repliesOn(workspaceId) && wantsOffer(form) ? offerFromForm(form) : null;
   if (ask) {

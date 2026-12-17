@@ -91,6 +91,7 @@ const NOTICES: Record<string, { kind: 'ok' | 'bad'; text: string }> = {
   repeat_bad: { kind: 'bad', text: 'Check the repeat: a number of posts from 2 to 366, or a last day after this post’s day and within two years. Nothing changed.' },
   repeat_needs_time: { kind: 'bad', text: 'Give this post a time first (Edit), then set the repeat.' },
   repeat_slideshow: { kind: 'bad', text: 'A slideshow post can’t repeat yet. Use it as a new post instead.' },
+  repeat_trial_reel: { kind: 'bad', text: 'A trial reel can’t repeat yet, because the copies would go out as normal reels. Use it as a new post instead.' },
   repeat_cancelled: { kind: 'bad', text: 'Every account on this post was cancelled, so there is nothing to repeat.' },
   repeat_blanks: { kind: 'bad', text: 'The words still have a “[Fill in: …]” blank, in the main words or one account’s own words. Write it first, then set the repeat.' },
   repeat_later_kept: { kind: 'bad', text: 'A later repeat is going out now or is scheduled in another app, so the repeat can’t be changed. You can still stop repeating after this post; that one stays.' },
@@ -103,7 +104,7 @@ interface Series {
 interface LaterPost { id: string; scheduled_at: string | null; series_index: number; post_targets: { status: string; scheduled_in_app: string | null; by_hand_at: string | null }[] }
 
 interface Target {
-  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown } | null; permalink: string | null; confirmation: string | null;
+  id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown; trialReel?: unknown } | null; permalink: string | null; confirmation: string | null;
   by_hand_at: string | null; attempt_generation: number; platform_post_id: string | null; removed_at: string | null;
   published_at: string | null; last_error_message: string | null; last_error_action: string | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
@@ -508,6 +509,14 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   </div>
                   <span className={`chip ${label.tone}`}>{label.text}</span>
                 </div>
+                {platform === 'instagram' && (t.overrides?.trialReel === 'manual' || t.overrides?.trialReel === 'auto') && (
+                  <p className="muted small">
+                    <span className="chip">Trial reel</span>{' '}
+                    {t.overrides.trialReel === 'manual'
+                      ? 'Shown to non-followers first. To show it to your followers, open the reel in Instagram and share it to everyone.'
+                      : 'Shown to non-followers first. Instagram shares it with your followers by itself if it does well.'}
+                  </p>
+                )}
                 {own && (
                   <details>
                     <summary>Its own wording</summary>

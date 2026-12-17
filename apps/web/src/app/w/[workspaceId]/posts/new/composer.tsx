@@ -62,6 +62,8 @@ export interface ComposerInitial {
   pins?: Record<string, PinFields>;
   /** Saved threads, by account. */
   threads?: Record<string, string[]>;
+  /** An Instagram trial reel: shown to non-followers first (migration 0070). */
+  trialReel?: 'manual' | 'auto' | null;
 }
 
 /** A Pin's board, title and link, per Pinterest account. */
@@ -125,6 +127,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const [picked, setPicked] = useState<Set<string>>(() => new Set(startingAccounts(accounts, initial?.picked)));
   const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
   const [pins, setPins] = useState<Record<string, PinFields>>(initial?.pins ?? {});
+  const [trial, setTrial] = useState<string>(initial?.trialReel ?? '');
   const pinFor = (id: string): PinFields => pins[id] ?? { boardId: '', title: '', link: '' };
   const setPin = (id: string, change: Partial<PinFields>) => setPins((p) => ({ ...p, [id]: { ...pinFor(id), ...change } }));
   const [tab, setTab] = useState<string>('all');
@@ -588,6 +591,21 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           )}
           {uploading && <p className="muted" role="status">Waiting for the upload to finish.</p>}
         </section>
+
+        {photos.some((p) => p.video) && chosen.some((a) => a.platform === 'instagram' && a.auto) && (
+          <section className="card">
+            <h2><Pf platform="instagram" /> Trial reel</h2>
+            <p className="muted">A trial reel is shown to people who don’t follow you first, so you can test it before your followers see it. Reels only, on accounts with enough followers.</p>
+            <label>
+              <span>Who sees it first on Instagram</span>
+              <select name="trial_reel" value={trial} onChange={(e) => setTrial(e.target.value)}>
+                <option value="">Normal reel: followers and everyone</option>
+                <option value="manual">Trial reel: I share it with followers myself in Instagram</option>
+                <option value="auto">Trial reel: Instagram shares it with followers if it does well</option>
+              </select>
+            </label>
+          </section>
+        )}
 
         {replies && !edit && chosen.some((a) => a.platform === 'instagram') && (
           <RepliesPanel replies={replies} business={business} caption={caption}
