@@ -1,5 +1,6 @@
 // EngineStore over the engine_* SQL functions (supabase/migrations/0003_publishing_engine.sql).
 // `rpc` calls one function as the service role and returns its rows; a scalar function returns one row.
+import { tagKey } from '@sentstamp/connectors';
 import type { BucketRule } from './limiter';
 import type { TargetStatus } from './states';
 import type {
@@ -63,8 +64,12 @@ export class PgStore implements EngineStore {
   }
 
   async getAccount(id: string): Promise<EngineAccount | null> {
-    const r = await this.one<EngineAccount>('engine_get_account', { p_id: id });
-    return r ? { ...r, tokenExpiresAt: num(r.tokenExpiresAt) } : null;
+    const r = await this.one<EngineAccount & { people?: { name: string; handle: string }[] }>('engine_get_account', { p_id: id });
+    if (!r) return null;
+    const { people, ...account } = r;
+    // Tagged people's handles on this platform, by the same name key the words are read with.
+    const tags = people?.length ? Object.fromEntries(people.map((p) => [tagKey(p.name), p.handle])) : null;
+    return { ...account, tokenExpiresAt: num(r.tokenExpiresAt), ...(tags ? { tags } : {}) };
   }
 
   async listTargets(f: TargetFilter): Promise<EngineTarget[]> {

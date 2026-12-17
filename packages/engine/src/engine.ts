@@ -6,7 +6,7 @@
 // - the attempt generation bumps only once we have shown the previous attempt did not post;
 // - every failure ends in an alert, and the sweeper re-raises any alert a crash skipped.
 import {
-  captionHash, getCapabilities, idempotencyKey, PLATFORM_LABELS, threadParts, validateTarget, type AccountCredentials, type Connector, type PlatformCapabilities, type PlatformError,
+  captionHash, getCapabilities, idempotencyKey, PLATFORM_LABELS, resolveParts, resolveTags, threadParts, validateTarget, type AccountCredentials, type Connector, type PlatformCapabilities, type PlatformError,
   type Platform, type PublishResult, type TargetInput,
 } from '@sentstamp/connectors';
 import { accountAlert, movedAlert, targetAlert, YOUR_TURN, yourTurnAlert } from './alerts';
@@ -84,6 +84,12 @@ const ACCOUNT_DOWN = (p: string): TargetError => ({
 
 const RELEASE: TargetPatch = { leaseUntil: null, claimToken: null };
 
+/** A thread's parts as they go out on this account: tagged people (@[Name]) become its platform's handles. */
+function partsFor(t: EngineTarget, account: EngineAccount): string[] | null {
+  const parts = threadParts(t.overrides);
+  return parts ? resolveParts(parts, account.platform, account.tags) : null;
+}
+
 /** The parts of a thread already out, from overrides.threadPosted. */
 export function postedParts(o: Record<string, unknown>): ThreadPart[] {
   const p = o.threadPosted;
@@ -151,7 +157,7 @@ export class PublishEngine {
 
     const key = idempotencyKey(c.id, c.generation);
     const started = c.attemptStartedAt ?? now;
-    const parts = threadParts(c.overrides);
+    const parts = partsFor(c, account);
     const result = parts ? await this.publishThread(conn, account, c, parts, key) : await this.publishOnce(conn, account, this.input(c, account), key);
     this.crash('published');
     await s.recordAttempt({
@@ -560,9 +566,9 @@ export class PublishEngine {
     }
     const from = (t.attemptStartedAt ?? t.dueAt) - this.cfg.findPaddingMs;
     // In a thread, look for the part that was going out when the answer was lost.
-    const parts = threadParts(t.overrides);
+    const parts = partsFor(t, account);
     const done = postedParts(t.overrides);
-    const looking = parts ? parts[Math.min(done.length, parts.length - 1)]! : t.caption;
+    const looking = parts ? parts[Math.min(done.length, parts.length - 1)]! : resolveTags(t.caption, account.platform, account.tags);
     const hit = await conn.findExisting(this.d.credentials(account), {
       captionHash: captionHash(looking), windowStart: new Date(from).toISOString(), windowEnd: new Date(now + this.cfg.findPaddingMs).toISOString(),
     });
@@ -700,9 +706,11 @@ export class PublishEngine {
 
   private input(t: EngineTarget, account: EngineAccount): TargetInput {
     // The account's own caption limit (X Premium, a Mastodon server's setting) is checked in place of the platform's.
-    const overrides = account.captionMax ? { ...t.overrides, captionMax: account.captionMax } : t.overrides;
+    // Tagged people (@[Name]) become this platform's handles, in the words and in each part of a thread.
+    const parts = partsFor(t, account);
+    const overrides = { ...t.overrides, ...(account.captionMax ? { captionMax: account.captionMax } : {}), ...(parts ? { parts } : {}) };
     return {
-      targetId: t.id, accountId: t.accountId, postType: t.postType, caption: t.caption, overrides,
+      targetId: t.id, accountId: t.accountId, postType: t.postType, caption: resolveTags(t.caption, account.platform, account.tags), overrides,
       media: t.media, disclosure: t.disclosure, scheduledAt: new Date(t.scheduledAt).toISOString(),
     };
   }

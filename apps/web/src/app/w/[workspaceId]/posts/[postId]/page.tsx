@@ -1,4 +1,4 @@
-import { canDeleteOnPlatform, handOffLink, threadParts, type Platform } from '@sentstamp/connectors';
+import { canDeleteOnPlatform, handOffLink, handlesFor, resolveParts, resolveTags, threadParts, type Platform } from '@sentstamp/connectors';
 import { postedParts } from '@sentstamp/engine';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -18,6 +18,7 @@ import { autoReadNote, latestResults, measureWords, RESULT_LABELS, RESULT_METRIC
 import { hasBlank } from '@sentstamp/slideshow';
 import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel } from '@/lib/status';
 import { userClient } from '@/lib/supabase/server';
+import { loadPeople } from '@/lib/people';
 import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
@@ -119,6 +120,10 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
     .eq('id', postId).eq('workspace_id', workspaceId).maybeSingle();
   if (!post) notFound();
   const targets = (post.post_targets ?? []) as unknown as Target[];
+  // The words as each platform gets them: tagged people (@[Name]) become their handles there.
+  const people = await loadPeople(workspaceId);
+  const say = (platform: string, text: string) => resolveTags(text, platform, handlesFor(people, platform));
+  const sayParts = (platform: string, parts: string[] | null) => (parts ? resolveParts(parts, platform, handlesFor(people, platform)) : null);
   const live = targets.filter((t) => t.status !== 'cancelled');
   // An account taken off and put back has a cancelled row and a live one. Show the live one; the cancelled
   // row stays in History. Accounts still in play come first.
@@ -406,8 +411,8 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
               <div className="previews">
                 {previewed.map((t) => {
                   const platform = t.social_accounts?.platform ?? 'x';
-                  const words = t.overrides?.caption ?? post.base_caption;
-                  const thread = threadParts(t.overrides ?? {});
+                  const words = say(platform, t.overrides?.caption ?? post.base_caption);
+                  const thread = sayParts(platform, threadParts(t.overrides ?? {}));
                   const shown = photos.filter((p) => views.get(p.r2_key)).slice(0, 4);
                   return (
                     <div key={t.id} className={`preview${isInApp(t) ? ' inapp' : ''}`} style={{ ['--biz' as string]: color }}>
@@ -455,10 +460,10 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             const platform = (t.social_accounts?.platform ?? 'x') as Platform;
             const label = targetLabel(t);
             const caption = t.overrides?.caption ?? post.base_caption;
-            const parts = threadParts(t.overrides ?? {});
+            const parts = sayParts(platform, threadParts(t.overrides ?? {}));
             const posted = postedParts(t.overrides ?? {});
             // A thread opens with its first part; the rest are copied in order as replies.
-            const first = parts?.[0] ?? caption;
+            const first = parts?.[0] ?? say(platform, caption);
             const words = parts ? 'first part' : 'words';
             const filled = handOffLink(platform, { text: first, handle: t.social_accounts?.handle, photoUrl: photos.some((p) => !isVideo(p.mime)) ? 'https://photo' : null }).filled;
             const auto = t.social_accounts?.publish_mode !== 'assisted';
@@ -506,7 +511,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                 {own && (
                   <details>
                     <summary>Its own wording</summary>
-                    <p className="caption small" style={{ marginTop: 6 }}>{caption}</p>
+                    <p className="caption small" style={{ marginTop: 6 }}>{say(platform, caption)}</p>
                   </details>
                 )}
                 {parts && (

@@ -87,6 +87,8 @@ export interface EngineAccount {
   publishMode?: 'auto' | 'assisted';
   /** This account's own caption limit (X Premium, a Mastodon server's setting); null for the platform default. */
   captionMax?: number | null;
+  /** Handles of the business's tagged people on this account's platform, by name key (tagKey). @[Name] in the words becomes one. */
+  tags?: Record<string, string> | null;
 }
 
 /** One part of a thread that went out. */

@@ -8,6 +8,7 @@ import { RepeatFields } from '@/app/ui/repeat-fields';
 import { MEDIA_ACCEPT, prepareMedia, uploadMedia } from '@/lib/upload-client';
 import { withCredit } from '@/lib/music';
 import { countFor, findUrls, fits, measureLength, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
+import { handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson } from '@sentstamp/connectors/tags';
 import { AUTO, editPart, resolveSplit, savedSplit, setNumbered, type SplitState } from '@/lib/auto-split';
 import { startingAccounts } from '@/lib/starting-accounts';
 import { RepliesPanel, type ComposerReplies } from './replies-panel';
@@ -77,6 +78,15 @@ const graphemes = (s: string) => (segmenter ? [...segmenter.segment(s)].map((g) 
 const ruleOf = (a: ComposerAccount): CaptionRule | null =>
   a.max !== null && a.unit ? { max: a.max, unit: a.unit, ...(a.maxBytes !== undefined ? { maxBytes: a.maxBytes } : {}) } : null;
 const fmt = (n: number) => n.toLocaleString('en-US');
+const NO_PEOPLE: TaggedPerson[] = [];
+/** The rule a thread is split by when tagged people make the words longer once they go out: the limit less the
+ *  extra length, so every part still fits with the handles in it. */
+function splitRule(a: ComposerAccount, text: string, handles: Record<string, string> | undefined): CaptionRule | null {
+  const rule = ruleOf(a);
+  if (!rule || !text.includes('@[')) return rule;
+  const extra = countFor(resolveTags(text, a.platform, handles), rule) - countFor(text, rule);
+  return extra > 0 ? { ...rule, max: Math.max(1, rule.max - extra) } : rule;
+}
 
 /** The date and time right now, plus some minutes, as the business's own clock reads it. */
 function clock(tz: string, plusMinutes: number): { date: string; time: string } {
@@ -87,8 +97,10 @@ function clock(tz: string, plusMinutes: number): { date: string; time: string } 
 }
 const plusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey, boards = {}, replies }: {
+export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey, boards = {}, replies, people = NO_PEOPLE }: {
   workspaceId: string; business: string; color: string; accounts: ComposerAccount[]; library: LibraryPhoto[]; labels: string[];
+  /** The business's People list: who can be tagged as @[Name], with each one's handle per platform. */
+  people?: TaggedPerson[];
   boards?: PinBoards;
   today: string; timezone: string; childConsent: boolean;
   /** The date and time the form opens with. */
@@ -116,7 +128,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const setPin = (id: string, change: Partial<PinFields>) => setPins((p) => ({ ...p, [id]: { ...pinFor(id), ...change } }));
   const [tab, setTab] = useState<string>('all');
   const [splits, setSplits] = useState<Record<string, SplitState>>(() => Object.fromEntries(Object.entries(initial?.threads ?? {})
-    .map(([id, parts]) => { const a = accounts.find((x) => x.id === id); return [id, savedSplit(parts, initial?.overrides[id] ?? initial?.caption ?? '', a ? ruleOf(a) : null, a?.threads ?? false)]; })));
+    .map(([id, parts]) => { const a = accounts.find((x) => x.id === id); return [id, savedSplit(parts, initial?.overrides[id] ?? initial?.caption ?? '', a ? splitRule(a, initial?.overrides[id] ?? initial?.caption ?? '', handlesFor(people, a.platform)) : null, a?.threads ?? false)]; })));
   const textBox = useRef<HTMLTextAreaElement>(null);
   // Controlled, because a form reset after a failed save would otherwise wipe the date and time.
   const [date, setDate] = useState(start.date);
@@ -139,6 +151,22 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const textFor = (id: string) => overrides[id] ?? caption;
   const activeAccount = tab === 'all' ? null : chosen.find((a) => a.id === tab) ?? null;
   const editing = activeAccount ? textFor(activeAccount.id) : caption;
+  // The words as they go out on an account: each tagged @[Name] becomes that person's handle there, or their name.
+  const handlesBy = useMemo(() => new Map(accounts.map((a) => [a.platform, handlesFor(people, a.platform)])), [accounts, people]);
+  const wordsFor = (a: ComposerAccount, text = textFor(a.id)) => resolveTags(text, a.platform, handlesBy.get(a.platform));
+  const known = new Set(people.map((p) => tagKey(p.name)));
+  const unknownTags = taggedNames(editing).filter((n) => !known.has(tagKey(n)));
+  const [tagPick, setTagPick] = useState('');
+  /** Puts @[Name] where the cursor is in the box being edited. */
+  function insertTag(name: string) {
+    const box = textBox.current;
+    const at = box ? box.selectionStart : editing.length;
+    const end = box ? box.selectionEnd : editing.length;
+    const before = editing.slice(0, at);
+    const tag = `${before && !/\s$/.test(before) ? ' ' : ''}@[${name}] `;
+    setText(before + tag + editing.slice(end));
+    requestAnimationFrame(() => { box?.focus(); box?.setSelectionRange(at + tag.length, at + tag.length); });
+  }
 
   useEffect(() => { if (state.errors.length) errorBox.current?.focus(); }, [state]);
   // A video from a saved draft or the library may be a mix made earlier in this browser. Mark its music (and put
@@ -170,7 +198,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const clearOverride = (id: string) => setOverrides((o) => { const n = { ...o }; delete n[id]; return n; });
 
   // A post too long for an account that takes threads is split live; see lib/auto-split.ts for the three modes.
-  const splitOf = (a: ComposerAccount) => resolveSplit(textFor(a.id), ruleOf(a), a.threads, splits[a.id]);
+  const splitOf = (a: ComposerAccount) => resolveSplit(textFor(a.id), splitRule(a, textFor(a.id), handlesBy.get(a.platform)), a.threads, splits[a.id]);
   const setSplit = (id: string, change: (st: SplitState) => SplitState) => setSplits((s) => ({ ...s, [id]: change(s[id] ?? AUTO) }));
   /** Opens this account's own wording, ready to cut. With one account that is the main box. */
   function writeShorter(a: ComposerAccount) {
@@ -339,6 +367,23 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
             ref={textBox} id="caption" rows={7} value={editing} onChange={(e) => setText(e.target.value)} aria-describedby="caption-count"
             placeholder={activeAccount ? `Wording just for ${platformLabel(activeAccount.platform)}` : 'Write the post'}
           />
+          <div className="row" style={{ gap: 6 }}>
+            {people.length > 0 ? (
+              <>
+                <label htmlFor="tag-person" className="muted small">Tag someone</label>
+                <select id="tag-person" value={tagPick} onChange={(e) => { if (e.target.value) insertTag(e.target.value); setTagPick(''); }}>
+                  <option value="">Pick a person…</option>
+                  {people.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                </select>
+                <a className="muted small" href={`/w/${workspaceId}/people`}>People</a>
+              </>
+            ) : (
+              <span className="muted small">To tag someone with their own handle on each platform, add them on the <a href={`/w/${workspaceId}/people`}>People</a> page.</span>
+            )}
+          </div>
+          {unknownTags.length > 0 && (
+            <p className="notice warn small">Not on your People list yet, so {unknownTags.length > 1 ? 'they go out as plain names' : 'it goes out as a plain name'}: {unknownTags.map((n) => `@[${n}]`).join(', ')}. Add them on the <a href={`/w/${workspaceId}/people`}>People</a> page to tag them.</p>
+          )}
           <input type="hidden" name="caption" value={caption} />
           {submissionKey && <input type="hidden" name="submission" value={submissionKey} />}
           {chosen.map((a) => overrides[a.id] !== undefined && overrides[a.id] !== caption && (
@@ -350,7 +395,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           })}
           <p id="caption-count" className="counter" aria-live="polite">
             {chosen.length === 0 ? 'Pick an account to see its character limit.' : chosen.filter((a) => a.max !== null && a.unit).map((a) => {
-              const n = measureLength(textFor(a.id), a.unit!);
+              const n = measureLength(wordsFor(a), a.unit!);
               const parts = splitOf(a).parts;
               if (parts) return <span key={a.id}><Pf platform={a.platform} /> {parts.length} posts</span>;
               return <span key={a.id} className={n > a.max! ? 'over' : undefined}><Pf platform={a.platform} /> {fmt(n)}/{fmt(a.max!)}{n > a.max! ? ` · ${fmt(n - a.max!)} over` : ''}</span>;
@@ -362,7 +407,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
             const text = textFor(a.id);
             const st = splits[a.id] ?? AUTO;
             const { parts, manual, stale } = splitOf(a);
-            const tooLong = !fits(text, rule);
+            const tooLong = !fits(wordsFor(a, text), rule);
             const name = `${platformLabel(a.platform)} @${a.handle}`;
             const linkReply = LINK_REPLY.has(a.platform) && a.threads && findUrls(text).length > 0 && text.trim().length > 0;
             const auto = () => setSplit(a.id, (s) => ({ ...AUTO, numbered: s.numbered, links: s.links }));
@@ -376,7 +421,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
               ) : null;
             }
             if (!parts) {
-              const over = countFor(text, rule) - rule.max;
+              const over = countFor(wordsFor(a, text), rule) - rule.max;
               return (
                 <div key={a.id} className="notice warn stack" role="group" aria-label={`Too long for ${name}`}>
                   <span>{over > 0 ? `${fmt(over)} characters too long for ${name}, which takes ${fmt(rule.max)}.` : `Too long for ${name}.`}</span>
@@ -402,13 +447,13 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
                   </p>
                 )}
                 {parts.map((p, i) => {
-                  const n = countFor(p, rule);
+                  const n = countFor(wordsFor(a, p), rule);
                   const id = `part-${a.id}-${i}`;
                   return (
                     <div key={i} className="stack" style={{ gap: 4 }}>
                       <label htmlFor={id}>Part {i + 1}</label>
                       <textarea id={id} rows={3} value={p} onChange={(e) => setSplit(a.id, (s) => editPart(s, parts, i, e.target.value, text))} aria-describedby={`${id}-n`} />
-                      <span id={`${id}-n`} className={`muted small${fits(p, rule) && p.trim() ? '' : ' over'}`}>
+                      <span id={`${id}-n`} className={`muted small${fits(wordsFor(a, p), rule) && p.trim() ? '' : ' over'}`}>
                         {fmt(n)}/{fmt(rule.max)}{n > rule.max ? ` · ${fmt(n - rule.max)} over` : ''}{p.trim() ? '' : ' · empty'}
                       </span>
                     </div>
@@ -586,7 +631,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
         {chosen.length === 0 && <div className="card flat"><div className="empty"><span>Pick an account to see how the post reads there.</span></div></div>}
         {chosen.map((a) => {
           const parts = splitOf(a).parts;
-          const text = parts ? parts.join('\n\n— reply —\n\n') : textFor(a.id);
+          const text = wordsFor(a, parts ? parts.join('\n\n— reply —\n\n') : textFor(a.id));
           const cells = graphemes(text);
           const over = !parts && a.max !== null && a.unit === 'graphemes' && cells.length > a.max;
           const shown = ready.slice(0, 4);

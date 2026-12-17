@@ -48,7 +48,7 @@ export const POSTS_TOOLS: readonly Tool[] = [
     title: 'Save a post for approval',
     description: 'Save a post to one or more accounts of one business. Accounts from two businesses are refused: save one post per business. With no scheduledAt it is a draft. With a time it waits for the owner to approve it in Own Your Post. Nothing is published until a person approves it. The caption is checked against each platform\'s rules, and any problems come back listed so you can fix them.',
     inputSchema: obj({
-      caption: { type: 'string', description: 'The words of the post, up to 10,000 characters.' },
+      caption: { type: 'string', description: 'The words of the post, up to 10,000 characters. To tag someone on the business\'s People list, write @[Their name]: each platform gets their handle there, or their plain name.' },
       accounts: {
         type: 'array', minItems: 1, maxItems: 20, description: 'Accounts from list_accounts.',
         items: obj({ id: { type: 'string' }, caption: { type: 'string', description: 'Different words for this account only. Optional.' } }, ['id']),
