@@ -39,6 +39,14 @@ export function setNumbered(st: SplitState, numbered: boolean): SplitState {
   return { ...st, numbered, parts: numbered ? bare.map((p, i) => `${p}\n${i + 1}/${bare.length}`) : bare };
 }
 
-/** A thread saved on a post opens as edited parts, so reopening a post never changes what it says. */
-export const savedSplit = (parts: string[], text: string): SplitState =>
-  ({ mode: 'manual', numbered: parts.every((p) => PART_LABEL.test(p)), links: false, parts, source: text });
+/** A thread saved on a post. Reopening a post never changes what it says: parts the splitter made from these words
+ *  open as auto, so they follow the words again when the person edits them; anything else opens as edited parts. */
+export function savedSplit(parts: string[], text: string, rule: CaptionRule | null = null, canThread = false): SplitState {
+  const numbered = parts.every((p) => PART_LABEL.test(p));
+  for (const links of [false, true]) {
+    const st: SplitState = { mode: 'auto', numbered, links };
+    const again = resolveSplit(text, rule, canThread, st).parts;
+    if (again && again.length === parts.length && again.every((p, i) => p === parts[i])) return st;
+  }
+  return { mode: 'manual', numbered, links: false, parts, source: text };
+}

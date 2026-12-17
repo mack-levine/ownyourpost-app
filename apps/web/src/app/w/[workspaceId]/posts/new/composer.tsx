@@ -113,7 +113,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const setPin = (id: string, change: Partial<PinFields>) => setPins((p) => ({ ...p, [id]: { ...pinFor(id), ...change } }));
   const [tab, setTab] = useState<string>('all');
   const [splits, setSplits] = useState<Record<string, SplitState>>(() => Object.fromEntries(Object.entries(initial?.threads ?? {})
-    .map(([id, parts]) => [id, savedSplit(parts, initial?.overrides[id] ?? initial?.caption ?? '')])));
+    .map(([id, parts]) => { const a = accounts.find((x) => x.id === id); return [id, savedSplit(parts, initial?.overrides[id] ?? initial?.caption ?? '', a ? ruleOf(a) : null, a?.threads ?? false)]; })));
   const textBox = useRef<HTMLTextAreaElement>(null);
   // Controlled, because a form reset after a failed save would otherwise wipe the date and time.
   const [date, setDate] = useState(start.date);
