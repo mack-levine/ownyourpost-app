@@ -7,10 +7,10 @@ import { requireWorkspaceAction } from '@/lib/auth';
 import { MIN_IN_SLOT, MIN_POSTS, WEEKDAYS, bestTimes, hourText } from '@/lib/best-time';
 import { dayKey, addDays, dayTitle } from '@/lib/calendar';
 import { can } from '@/lib/permissions';
-import { RESULT_LABELS, RESULT_METRICS, delayText, engagement, hasReactions, summarize } from '@/lib/results';
+import { RESULT_LABELS, RESULT_METRICS, delayText, engagement, summarize } from '@/lib/results';
 import { RANGES, loadSent, rangeOf, type SentRow } from '@/lib/results-data';
 import { formatInZone } from '@/lib/status';
-import { MIN_TO_COMPARE, SETTLE_HOURS, averages, avgText, crossPosts, didntLand, kindOf, linked, type Average } from '@/lib/whats-working';
+import { MIN_TO_COMPARE, SETTLE_HOURS, averages, avgText, crossPosts, didntLand, kindOf, linked, reactionsOf, type Average } from '@/lib/whats-working';
 import { refreshBluesky } from './actions';
 
 export const metadata: Metadata = { title: 'Results' };
@@ -83,7 +83,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
   const perPlatform = averages(sent, results, (s) => s.platform);
   const perKind = averages(sent, results, (s) => kindOf(s.postType, s.media));
   const perLink = averages(sent, results, (s) => (linked(s) ? 'Has a link' : 'No link'));
-  const scored = sent.flatMap((s) => { const r = results.get(s.id); return r && hasReactions(r.values) ? [{ s, r, score: engagement(r.values) }] : []; }).sort((a, b) => b.score - a.score);
+  const scored = sent.flatMap((s) => { const r = results.get(s.id); const score = reactionsOf(s, r); return r && score !== null ? [{ s, r, score }] : []; }).sort((a, b) => b.score - a.score);
   const missing = sent.filter((s) => !results.has(s.id));
   const flops = didntLand(sent, results, new Set(scored.slice(0, 5).map((x) => x.s.id)));
   const shownMetrics = RESULT_METRICS.filter((m) => all.totals[m] !== undefined);
@@ -97,7 +97,8 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
     if (wd >= 0 && hr >= 0 && hr < 24) heat[wd]![hr]!++;
   }
   const hottest = Math.max(1, ...heat.flat());
-  const best = bestTimes(sent, results, tz);
+  // Only posts with every reaction count in, so a missing count is never taken as 0.
+  const best = bestTimes(sent.filter((s) => reactionsOf(s, results.get(s.id)) !== null), results, tz);
 
   return (
     <>
