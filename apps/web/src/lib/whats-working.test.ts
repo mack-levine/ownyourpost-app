@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Latest } from './results';
-import { averages, crossPosts, didntLand, hasLink, kindOf, linked, MIN_TO_COMPARE, readsItself, settled, type WorkingRow } from './whats-working';
+import { averages, complete, crossPosts, didntLand, hasLink, kindOf, linked, MIN_TO_COMPARE, readsItself, settled, type WorkingRow } from './whats-working';
 
 const row = (id: string, over: Partial<WorkingRow> = {}): WorkingRow => ({
-  id, postId: 'p1', caption: 'Words', postType: 'text', platform: 'threads', published_at: '2026-12-15T15:00:00Z', scheduled_at: null,
+  id, postId: 'p1', caption: 'Words', postType: 'text', platform: 'instagram', published_at: '2026-12-15T15:00:00Z', scheduled_at: null,
   permalink: null, confirmation: 'read_back', hand: false, campaign: null, ...over,
 });
 const latest = (values: Latest['values'], at = '2026-12-16T15:00:00Z'): Latest =>
@@ -15,7 +15,10 @@ describe('crossPosts', () => {
       row('t', { platform: 'threads' }), row('b', { platform: 'bluesky' }), row('x', { platform: 'x' }),
       row('solo', { postId: 'p2', platform: 'threads' }),
     ];
-    const results = new Map([['t', latest({ likes: 11, comments: 10, shares: 6, views: 1283 })], ['b', latest({ likes: 0, comments: 1 })]]);
+    const results = new Map([
+      ['t', latest({ likes: 11, comments: 10, shares: 6, views: 1283 })],
+      ['b', latest({ likes: 0, comments: 1, shares: 0, saves: 0 })],
+    ]);
     const out = crossPosts(rows, results);
     expect(out).toHaveLength(1);
     expect(out[0]!.best).toBe('t');
@@ -25,28 +28,47 @@ describe('crossPosts', () => {
   });
 
   it('names no best platform while every platform has 0 reactions, and breaks a tie on views', () => {
-    const none = crossPosts([row('a'), row('b', { platform: 'bluesky' })], new Map([['a', latest({ likes: 0, views: 9 })], ['b', latest({ likes: 0 })]]));
+    const none = crossPosts([row('a'), row('b', { platform: 'youtube' })],
+      new Map([['a', latest({ likes: 0, comments: 0, views: 9 })], ['b', latest({ likes: 0, comments: 0 })]]));
     expect(none[0]!.best).toBeNull();
-    const tie = crossPosts([row('a'), row('b', { platform: 'x' })], new Map([['a', latest({ likes: 2, views: 5 })], ['b', latest({ likes: 2, views: 50 })]]));
+    const tie = crossPosts([row('a'), row('b', { platform: 'youtube' })],
+      new Map([['a', latest({ likes: 2, comments: 0, views: 5 })], ['b', latest({ likes: 2, comments: 0, views: 50 })]]));
     expect(tie[0]!.best).toBe('b');
   });
 
   it('keeps two accounts on one platform apart, so the winner is the account that earned it', () => {
-    const rows = [row('ig1', { platform: 'instagram', handle: 'a' }), row('ig2', { platform: 'instagram', handle: 'b' }), row('x', { platform: 'x' })];
-    const results = new Map([['ig1', latest({ likes: 1 })], ['ig2', latest({ likes: 100 })], ['x', latest({ likes: 20 })]]);
+    const rows = [row('ig1', { handle: 'a' }), row('ig2', { handle: 'b' }), row('x', { platform: 'x' })];
+    const results = new Map([
+      ['ig1', latest({ likes: 1, comments: 0 })], ['ig2', latest({ likes: 100, comments: 0 })],
+      ['x', latest({ likes: 20, comments: 0, shares: 0, saves: 0 })],
+    ]);
     const out = crossPosts(rows, results)[0]!;
     expect(out.best).toBe('ig2');
     expect(out.cells.filter((c) => c.platform === 'instagram').map((c) => [c.handle, c.reactions])).toEqual([['a', 1], ['b', 100]]);
   });
+
+  it('never totals partial reaction counts: a missing count is unknown, not 0', () => {
+    const rows = [row('x', { platform: 'x' }), row('ig')];
+    const results = new Map([['x', latest({ likes: 50 })], ['ig', latest({ likes: 1, comments: 0 })]]);
+    const out = crossPosts(rows, results)[0]!;
+    expect(out.cells.find((c) => c.platform === 'x')).toMatchObject({ reactions: null, partial: true });
+    expect(out.best).toBe('ig');
+    expect(complete('x', { likes: 1, comments: 0, shares: 0, saves: 0 })).toBe(true);
+    expect(complete('youtube', { likes: 1, comments: 0 })).toBe(true);
+    expect(complete('instagram', { saves: 0 })).toBe(false);
+  });
 });
 
 describe('averages', () => {
-  it('averages per post only over posts that have the number, and says when there are too few to compare', () => {
-    const rows = [row('a'), row('b'), row('c'), row('d', { platform: 'bluesky' })];
-    const results = new Map([['a', latest({ likes: 3, views: 100 })], ['b', latest({ likes: 6, views: 300 })], ['c', latest({ likes: 0 })], ['d', latest({ likes: 1 })]]);
-    const [threads, bluesky] = averages(rows, results, (s) => s.platform);
-    expect(threads).toEqual({ key: 'threads', posts: 3, withReactions: 3, reactions: 3, withViews: 2, views: 200, enough: true });
-    expect(bluesky).toMatchObject({ key: 'bluesky', posts: 1, reactions: 1, views: null, enough: false });
+  it('averages per post only over posts that have the numbers, and says when there are too few to compare', () => {
+    const rows = [row('a'), row('b'), row('c'), row('d', { platform: 'youtube' }), row('e')];
+    const results = new Map([
+      ['a', latest({ likes: 3, comments: 0, views: 100 })], ['b', latest({ likes: 6, comments: 0, views: 300 })],
+      ['c', latest({ likes: 0, comments: 0 })], ['d', latest({ likes: 1, comments: 0 })], ['e', latest({ saves: 0 })],
+    ]);
+    const [instagram, youtube] = averages(rows, results, (s) => s.platform);
+    expect(instagram).toEqual({ key: 'instagram', posts: 4, withReactions: 3, reactions: 3, withViews: 2, views: 200, enough: true });
+    expect(youtube).toMatchObject({ key: 'youtube', posts: 1, reactions: 1, views: null, enough: false });
     expect(MIN_TO_COMPARE).toBe(3);
   });
 });
@@ -56,22 +78,23 @@ describe('didntLand', () => {
     const rows = [
       row('low', { postId: 'a' }), row('mid', { postId: 'b' }), row('best', { postId: 'c' }),
       row('new', { postId: 'd', published_at: '2026-12-17T10:00:00Z' }), row('none', { postId: 'e' }),
+      row('part', { postId: 'g' }),
     ];
     const results = new Map([
-      ['low', latest({ likes: 0, views: 2 })], ['mid', latest({ likes: 4 })], ['best', latest({ likes: 0, views: 1 })],
-      ['new', latest({ likes: 0 }, '2026-12-17T11:00:00Z')],
+      ['low', latest({ likes: 0, comments: 0, views: 2 })], ['mid', latest({ likes: 4, comments: 0 })], ['best', latest({ likes: 0, comments: 0, views: 1 })],
+      ['new', latest({ likes: 0, comments: 0 }, '2026-12-17T11:00:00Z')], ['part', latest({ saves: 0 })],
     ]);
     const stale = row('stale', { postId: 'f' }); // two days old, but last read an hour after it went out
-    results.set('stale', latest({ likes: 0 }, '2026-12-15T16:00:00Z'));
+    results.set('stale', latest({ likes: 0, comments: 0 }, '2026-12-15T16:00:00Z'));
     expect(didntLand([...rows, stale], results, new Set(['best'])).map((f) => f.row.id)).toEqual(['low', 'mid']);
   });
 
   it('does not count likes read an hour in as settled just because views were read later', () => {
-    const r: Latest = { values: { likes: 0, views: 40 }, at: '2026-12-16T15:00:00Z', source: 'Threads', fields: {},
-      times: { likes: '2026-12-15T16:00:00Z', views: '2026-12-16T15:00:00Z' } };
+    const r: Latest = { values: { likes: 0, comments: 0, views: 40 }, at: '2026-12-16T15:00:00Z', source: 'Instagram', fields: {},
+      times: { likes: '2026-12-15T16:00:00Z', comments: '2026-12-16T15:00:00Z', views: '2026-12-16T15:00:00Z' } };
     expect(settled(row('a'), r)).toBe(false);
     expect(didntLand([row('a')], new Map([['a', r]]))).toEqual([]);
-    expect(settled(row('a'), { ...r, times: { likes: '2026-12-16T15:00:00Z', views: '2026-12-16T15:00:00Z' } })).toBe(true);
+    expect(settled(row('a'), { ...r, times: { likes: '2026-12-16T15:00:00Z', comments: '2026-12-16T15:00:00Z' } })).toBe(true);
   });
 });
 

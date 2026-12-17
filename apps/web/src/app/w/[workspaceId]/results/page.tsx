@@ -83,9 +83,6 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
   const perPlatform = averages(sent, results, (s) => s.platform);
   const perKind = averages(sent, results, (s) => kindOf(s.postType, s.media));
   const perLink = averages(sent, results, (s) => (linked(s) ? 'Has a link' : 'No link'));
-  // Instagram reels: trial reels (shown first to non-followers) against normal ones, once any trial reel went out.
-  const reels = sent.filter((s) => s.platform === 'instagram' && s.postType === 'reel_short');
-  const perTrial = reels.some((s) => s.trial) ? averages(reels, results, (s) => (s.trial ? 'Instagram trial reel' : 'Instagram normal reel')) : [];
   const scored = sent.flatMap((s) => { const r = results.get(s.id); return r && hasReactions(r.values) ? [{ s, r, score: engagement(r.values) }] : []; }).sort((a, b) => b.score - a.score);
   const missing = sent.filter((s) => !results.has(s.id));
   const flops = didntLand(sent, results, new Set(scored.slice(0, 5).map((x) => x.s.id)));
@@ -168,7 +165,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
                                   {cells.length > 1 && cell.handle && <div className="muted">@{cell.handle}</div>}
                                   {!cell.read ? <span className="muted">{cell.readable ? 'Waiting' : 'Not read'}</span> : (
                                     <>
-                                      {cell.reactions === null ? <span className="muted">no reactions read</span> : <>{cell.reactions.toLocaleString('en-US')} <span className="muted">{cell.reactions === 1 ? 'reaction' : 'reactions'}</span></>}
+                                      {cell.reactions === null ? <span className="muted">{cell.partial ? 'some reactions missing' : 'no reactions read'}</span> : <>{cell.reactions.toLocaleString('en-US')} <span className="muted">{cell.reactions === 1 ? 'reaction' : 'reactions'}</span></>}
                                       {cell.views !== null && <div className="muted">{cell.views.toLocaleString('en-US')} views</div>}
                                     </>
                                   )}
@@ -184,7 +181,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
                 </table>
               </div>
             )}
-            <p className="muted">Reactions are likes, comments, shares and saves together, the one measure every platform gives. Bluesky does not share views. “Waiting” means the first read has not happened yet (an hour after posting; X is read at 1 day and 7 days). “Not read” means Own Your Post does not read that one by itself (a platform it cannot read, or a post you put up by hand): open the post and choose “Add its numbers”.</p>
+            <p className="muted">Reactions are likes, comments, shares and saves together, the one measure every platform gives. A post is compared only once all the reaction counts its platform gives are in. Bluesky does not share views. “Waiting” means the first read has not happened yet (an hour after posting; X is read at 1 day and 7 days). “Not read” means Own Your Post does not read that one by itself (a platform it cannot read, or a post you put up by hand): open the post and choose “Add its numbers”.</p>
           </section>
 
           <div className="grid-2">
@@ -207,12 +204,11 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
                   <tbody>
                     {perKind.map((a) => <AvgRow key={a.key} a={a} label={a.key} />)}
                     {perLink.map((a) => <AvgRow key={a.key} a={a} label={a.key} />)}
-                    {perTrial.map((a) => <AvgRow key={a.key} a={a} label={a.key} />)}
                   </tbody>
                 </table>
               </div>
               <p className="muted">
-                {[...perKind, ...perLink, ...perTrial].some((a) => !a.enough) && `A row needs ${MIN_TO_COMPARE} posts with numbers before it says much. `}
+                {[...perKind, ...perLink].some((a) => !a.enough) && `A row needs ${MIN_TO_COMPARE} posts with numbers before it says much. `}
                 These mix platforms, so a kind that mostly went to your strongest platform will look better. Check “Same post, every platform” before reading too much into it.
               </p>
             </section>

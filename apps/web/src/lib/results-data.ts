@@ -3,7 +3,7 @@ import { latestResults, type Latest, type SentTarget, type Snapshot } from '@/li
 import { mediaOf } from '@/lib/results-media';
 import { userClient } from '@/lib/supabase/server';
 
-export interface SentRow extends SentTarget { postId: string; caption: string; handle: string; postType: string | null; trial: boolean;
+export interface SentRow extends SentTarget { postId: string; caption: string; handle: string; postType: string | null;
   /** What the post carried: a video, a photo, or neither (from the media it went out with). */
   media: 'video' | 'image' | null;
   /** A destination link sent with the post (overrides.link, e.g. a Pin's link), apart from any link in the words. */
@@ -11,7 +11,7 @@ export interface SentRow extends SentTarget { postId: string; caption: string; h
 }
 
 interface Row {
-  id: string; published_at: string | null; post_type: string | null; permalink: string | null; confirmation: string | null; overrides: { caption?: string; trialReel?: unknown; link?: unknown } | null; media: { mime?: unknown }[] | null;
+  id: string; published_at: string | null; post_type: string | null; permalink: string | null; confirmation: string | null; overrides: { caption?: string; link?: unknown } | null; media: { mime?: unknown }[] | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
   posts: { id: string; workspace_id: string; base_caption: string; scheduled_at: string | null; campaign: string | null } | null;
 }
@@ -38,8 +38,6 @@ export async function loadSent(workspaceId: string, days: number): Promise<{ sen
       id: r.id, postId: r.posts.id, platform: r.social_accounts.platform, handle: r.social_accounts.handle, published_at: r.published_at,
       scheduled_at: r.posts.scheduled_at, permalink: r.permalink, confirmation: r.confirmation, hand: r.social_accounts.publish_mode === 'assisted',
       campaign: r.posts.campaign, caption: r.overrides?.caption ?? r.posts.base_caption, postType: r.post_type,
-      // An Instagram trial reel (overrides.trialReel 'manual' or 'auto'), shown first to people who do not follow the account.
-      trial: r.overrides?.trialReel === 'manual' || r.overrides?.trialReel === 'auto',
       media: mediaOf(r.media), link: typeof r.overrides?.link === 'string' && r.overrides.link.trim() ? r.overrides.link : null,
     });
   }

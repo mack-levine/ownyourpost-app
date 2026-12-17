@@ -1,10 +1,10 @@
 // "What's working" on the Results page: the same post side by side on each platform, average numbers per post
 // (never totals, so a platform with more posts does not look better just for that), and the posts that did
 // worst. Pure, so the arithmetic is testable without a database. Only saved numbers are used; nothing is guessed.
-import { READ_PLATFORMS, engagement, hasReactions, type Latest, type SentTarget } from './results';
+import { READ_PLATFORMS, engagement, type Latest, type ResultMetric, type SentTarget } from './results';
 
 export interface WorkingRow extends SentTarget {
-  postId: string; caption: string; postType: string | null; handle?: string; trial?: boolean;
+  postId: string; caption: string; postType: string | null; handle?: string;
   media?: 'video' | 'image' | null; link?: string | null;
 }
 
@@ -33,7 +33,28 @@ export function kindOf(postType: string | null, media: 'video' | 'image' | null 
 }
 
 /** `read`: numbers are saved. `readable`: Own Your Post reads this post's numbers by itself, so they are on the way. */
-export interface Cell { targetId: string; platform: string; handle: string | null; views: number | null; reactions: number | null; read: boolean; readable: boolean }
+export interface Cell {
+  targetId: string; platform: string; handle: string | null; views: number | null;
+  /** Likes, comments, shares and saves together, only when every one the platform gives is saved (see complete()). */
+  reactions: number | null;
+  /** Some reaction counts are saved but not all, so no total is shown or ranked. */
+  partial: boolean;
+  read: boolean; readable: boolean;
+}
+
+/**
+ * The reaction counts each platform's reader always gives (the connectors' fetchPostMetrics). A total is used only
+ * when all of them are saved: a missing one would count as 0 and make a post look worse than it did. Instagram and
+ * Facebook give shares and saves only on some posts, and hand-typed numbers can be anything, so for those likes
+ * and comments are enough.
+ */
+const NEEDED: Record<string, readonly ResultMetric[]> = {
+  x: ['likes', 'comments', 'shares', 'saves'], bluesky: ['likes', 'comments', 'shares', 'saves'],
+  threads: ['likes', 'comments', 'shares'], mastodon: ['likes', 'comments', 'shares'],
+  youtube: ['likes', 'comments'], pinterest: ['likes', 'comments', 'saves'],
+};
+export const complete = (platform: string, v: Latest['values']) =>
+  (NEEDED[platform] ?? (['likes', 'comments'] as const)).every((m) => v[m] !== undefined);
 
 /** Same rule as results_due (migration 0069): a post Own Your Post sent itself, on a platform it reads. */
 export const readsItself = (s: SentTarget) =>
@@ -43,9 +64,11 @@ export interface CrossPost { postId: string; caption: string; publishedAt: strin
 
 const cellOf = (s: WorkingRow, results: Map<string, Latest>): Cell => {
   const r = results.get(s.id);
+  const full = !!r && complete(s.platform, r.values);
+  const any = !!r && (['likes', 'comments', 'shares', 'saves'] as const).some((m) => r.values[m] !== undefined);
   return {
     targetId: s.id, platform: s.platform, handle: s.handle ?? null, read: !!r, readable: readsItself(s),
-    views: r?.values.views ?? null, reactions: r && hasReactions(r.values) ? engagement(r.values) : null,
+    views: r?.values.views ?? null, reactions: full ? engagement(r!.values) : null, partial: any && !full,
   };
 };
 
