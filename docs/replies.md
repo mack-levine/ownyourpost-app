@@ -73,7 +73,7 @@ plus jitter). Nothing logs a URL, a body or a secret. Contract: [contracts/repli
 | `reply_dispatches` | native only: one row per reply to send, outcome, Meta message id | service role only | 90 days (`replies_prune`) |
 | Own Your Email | addresses, consent words and time, list membership, suppressions | the brand's owner there | see its `docs/REPLIES.md` |
 
-Every change is written to `audit_log` (`replies.*`). Migration: `supabase/migrations/0066_replies.sql`.
+Every change is written to `audit_log` (`replies.*`). Migration: `supabase/migrations/0067_replies.sql`.
 `replies_prune()` needs a daily schedule once native mode is used; link mode stores nothing that needs pruning.
 
 ## Monitoring
@@ -124,5 +124,5 @@ by `packages/replies/src/cross-app.test.ts` with `REPLIES_EMAIL_REPO` set.
 
 1. Run Own Your Email with a public https address.
 2. In Own Your Post set `REPLIES_ENABLED=on`, `REPLIES_WORKSPACES=<your workspace ids>` and `REPLIES_EMAIL_ORIGINS=https://your-email-address`, apply migration
-   0066, redeploy.
+   0067, redeploy.
 3. Connect each business from Settings, Own Your Replies.

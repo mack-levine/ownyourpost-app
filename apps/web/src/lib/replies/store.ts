@@ -1,5 +1,5 @@
 import 'server-only';
-// Where Own Your Replies keeps its rows (migration 0066): the database functions, and the few reads the screens need.
+// Where Own Your Replies keeps its rows (migration 0067): the database functions, and the few reads the screens need.
 // Production: the service role, called only after lib/auth.ts has checked the person's role in the business; the
 // database functions check that role again (p_actor). Practice mode: the same functions on a local PGlite.
 import { adminClient } from '@/lib/supabase/admin';

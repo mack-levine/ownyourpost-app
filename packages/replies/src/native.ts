@@ -1,5 +1,5 @@
 // The native reply worker: store comments, match them, send within budget, record what Instagram said.
-// Every rule lives in SQL (supabase/migrations/0066_replies.sql); this file only moves work between the database and
+// Every rule lives in SQL (supabase/migrations/0067_replies.sql); this file only moves work between the database and
 // the transport. Safe to run in several workers at once: claims are leased with SKIP LOCKED, the hourly budget is
 // counted under a per-account lock, and a reply in flight is never handed out twice.
 import type { CommentEvent } from './meta-webhook';
