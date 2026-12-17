@@ -84,11 +84,11 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
   const perKind = averages(sent, results, (s) => kindOf(s.postType));
   const perLink = averages(sent, results, (s) => (hasLink(s.caption) ? 'Has a link' : 'No link'));
   // Instagram reels: trial reels (shown first to non-followers) against normal ones, once any trial reel went out.
-  const reels = sent.filter((s) => s.platform === 'instagram' && kindOf(s.postType) === 'Video');
+  const reels = sent.filter((s) => s.platform === 'instagram' && s.postType === 'reel_short');
   const perTrial = reels.some((s) => s.trial) ? averages(reels, results, (s) => (s.trial ? 'Instagram trial reel' : 'Instagram normal reel')) : [];
   const scored = sent.flatMap((s) => { const r = results.get(s.id); return r && hasReactions(r.values) ? [{ s, r, score: engagement(r.values) }] : []; }).sort((a, b) => b.score - a.score);
   const missing = sent.filter((s) => !results.has(s.id));
-  const flops = didntLand(sent, results, Date.now(), new Set(scored.slice(0, 5).map((x) => x.s.id)));
+  const flops = didntLand(sent, results, new Set(scored.slice(0, 5).map((x) => x.s.id)));
   const shownMetrics = RESULT_METRICS.filter((m) => all.totals[m] !== undefined);
 
   // When posts went out: weekday by hour, in the business's time zone.
@@ -159,14 +159,22 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
                           <span className="muted">{formatInZone(c.publishedAt, tz, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
                         </td>
                         {crossPlatforms.map((p) => {
-                          const cell = c.cells.find((x) => x.platform === p);
-                          if (!cell) return <td key={p} className="r muted">–</td>;
-                          if (!cell.read) return <td key={p} className="r muted">{cell.readable ? 'Waiting' : 'Not read'}</td>;
+                          const cells = c.cells.filter((x) => x.platform === p);
+                          if (!cells.length) return <td key={p} className="r muted">–</td>;
                           return (
                             <td key={p} className="r num">
-                              {cell.reactions === null ? <span className="muted">no reactions read</span> : <>{cell.reactions.toLocaleString('en-US')} <span className="muted">{cell.reactions === 1 ? 'reaction' : 'reactions'}</span></>}
-                              {cell.views !== null && <div className="muted">{cell.views.toLocaleString('en-US')} views</div>}
-                              {c.best === p && <div><span className="chip green">Best</span></div>}
+                              {cells.map((cell) => (
+                                <div key={cell.targetId}>
+                                  {cells.length > 1 && cell.handle && <div className="muted">@{cell.handle}</div>}
+                                  {!cell.read ? <span className="muted">{cell.readable ? 'Waiting' : 'Not read'}</span> : (
+                                    <>
+                                      {cell.reactions === null ? <span className="muted">no reactions read</span> : <>{cell.reactions.toLocaleString('en-US')} <span className="muted">{cell.reactions === 1 ? 'reaction' : 'reactions'}</span></>}
+                                      {cell.views !== null && <div className="muted">{cell.views.toLocaleString('en-US')} views</div>}
+                                    </>
+                                  )}
+                                  {c.best === cell.targetId && <div><span className="chip green">Best</span></div>}
+                                </div>
+                              ))}
                             </td>
                           );
                         })}
@@ -324,7 +332,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps<'/
                   ))}
                 </ul>
               )}
-              <p className="muted">The fewest reactions among posts at least {SETTLE_HOURS} hours old, leaving out the best posts above.</p>
+              <p className="muted">The fewest reactions among posts whose numbers were read at least {SETTLE_HOURS} hours after they went out, leaving out the best posts above.</p>
             </section>
 
             <section className="card">

@@ -3,7 +3,7 @@
 // worst. Pure, so the arithmetic is testable without a database. Only saved numbers are used; nothing is guessed.
 import { READ_PLATFORMS, engagement, hasReactions, type Latest, type SentTarget } from './results';
 
-export interface WorkingRow extends SentTarget { postId: string; caption: string; postType: string | null; trial?: boolean }
+export interface WorkingRow extends SentTarget { postId: string; caption: string; postType: string | null; handle?: string; trial?: boolean }
 
 /** A group needs this many posts with numbers before its average is shown as a finding. */
 export const MIN_TO_COMPARE = 3;
@@ -14,32 +14,34 @@ export const SETTLE_HOURS = 24;
 const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|io|co|app|net|org|dev|ai|me|so|xyz|ly)\b/i;
 export const hasLink = (caption: string) => LINK.test(caption);
 
-/** "Video", "Photo" or "Words only", from the post type it went out as. */
-export function kindOf(postType: string | null): 'Video' | 'Photo' | 'Words only' {
-  if (postType === 'video' || postType === 'reel_short' || postType === 'story') return 'Video';
+/** "Video", "Photo", "Story" or "Words only", from the post type it went out as. A story can be a photo or a video, so it is its own kind. */
+export function kindOf(postType: string | null): 'Video' | 'Photo' | 'Story' | 'Words only' {
+  if (postType === 'story') return 'Story';
+  if (postType === 'video' || postType === 'reel_short') return 'Video';
   if (postType === 'feed_image' || postType === 'carousel' || postType === 'pin') return 'Photo';
   return 'Words only';
 }
 
 /** `read`: numbers are saved. `readable`: Own Your Post reads this post's numbers by itself, so they are on the way. */
-export interface Cell { targetId: string; platform: string; views: number | null; reactions: number | null; read: boolean; readable: boolean }
+export interface Cell { targetId: string; platform: string; handle: string | null; views: number | null; reactions: number | null; read: boolean; readable: boolean }
 
 /** Same rule as results_due (migration 0069): a post Own Your Post sent itself, on a platform it reads. */
 export const readsItself = (s: SentTarget) =>
   READ_PLATFORMS.has(s.platform) && (s.confirmation === 'read_back' || s.confirmation === 'accepted_only') && (s.platform === 'bluesky' || !s.hand);
+/** `best` is the target (one account's copy of the post) with the most reactions, so two accounts on one platform are never mixed up. */
 export interface CrossPost { postId: string; caption: string; publishedAt: string; cells: Cell[]; best: string | null }
 
 const cellOf = (s: WorkingRow, results: Map<string, Latest>): Cell => {
   const r = results.get(s.id);
   return {
-    targetId: s.id, platform: s.platform, read: !!r, readable: readsItself(s),
+    targetId: s.id, platform: s.platform, handle: s.handle ?? null, read: !!r, readable: readsItself(s),
     views: r?.values.views ?? null, reactions: r && hasReactions(r.values) ? engagement(r.values) : null,
   };
 };
 
 /**
  * Posts that went to two or more platforms, newest first, with each platform's numbers. `best` is the platform
- * with the most reactions (views break a tie), or null while no platform has a reaction yet.
+ * with the most reactions (views break a tie), named by its target id, or null while no platform has a reaction yet.
  */
 export function crossPosts(rows: WorkingRow[], results: Map<string, Latest>): CrossPost[] {
   const byPost = new Map<string, WorkingRow[]>();
@@ -47,14 +49,14 @@ export function crossPosts(rows: WorkingRow[], results: Map<string, Latest>): Cr
   const out: CrossPost[] = [];
   for (const [postId, list] of byPost) {
     if (new Set(list.map((s) => s.platform)).size < 2) continue;
-    const cells = list.map((s) => cellOf(s, results)).sort((a, b) => a.platform.localeCompare(b.platform));
+    const cells = list.map((s) => cellOf(s, results)).sort((a, b) => a.platform.localeCompare(b.platform) || (a.handle ?? '').localeCompare(b.handle ?? ''));
     let best: Cell | null = null;
     for (const c of cells) {
       if (!c.reactions) continue;
       if (!best || c.reactions > best.reactions! || (c.reactions === best.reactions && (c.views ?? 0) > (best.views ?? 0))) best = c;
     }
     const first = list.reduce((a, b) => (a.published_at <= b.published_at ? a : b));
-    out.push({ postId, caption: first.caption, publishedAt: first.published_at, cells, best: best?.platform ?? null });
+    out.push({ postId, caption: first.caption, publishedAt: first.published_at, cells, best: best?.targetId ?? null });
   }
   return out.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
 }
@@ -90,13 +92,14 @@ export function averages(rows: WorkingRow[], results: Map<string, Latest>, key: 
 export interface Flop { row: WorkingRow; reactions: number; views: number | null }
 
 /**
- * The posts that did worst: at least a day old, with reaction counts, fewest reactions first (fewer views first on
- * a tie). Posts in `skip` (the best posts already shown) are left out.
+ * The posts that did worst: reaction counts last read at least a day after the post went out (an early count is
+ * not a result yet), fewest reactions first (fewer views first on a tie). Posts in `skip` (the best posts already
+ * shown) are left out.
  */
-export function didntLand(rows: WorkingRow[], results: Map<string, Latest>, now: number, skip: ReadonlySet<string> = new Set(), limit = 5): Flop[] {
-  const cutoff = now - SETTLE_HOURS * 3_600_000;
+export function didntLand(rows: WorkingRow[], results: Map<string, Latest>, skip: ReadonlySet<string> = new Set(), limit = 5): Flop[] {
   return rows.flatMap((s) => {
-    if (skip.has(s.id) || new Date(s.published_at).getTime() > cutoff) return [];
+    const r = results.get(s.id);
+    if (skip.has(s.id) || !r || new Date(r.at).getTime() < new Date(s.published_at).getTime() + SETTLE_HOURS * 3_600_000) return [];
     const c = cellOf(s, results);
     return c.reactions === null ? [] : [{ row: s, reactions: c.reactions, views: c.views }];
   }).sort((a, b) => a.reactions - b.reactions || (a.views ?? 0) - (b.views ?? 0)).slice(0, limit);
