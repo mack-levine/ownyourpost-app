@@ -69,7 +69,12 @@ describe('complete', () => {
     expect(complete(ig, { values: { likes: 10, comments: 2, shares: 1, saves: 4 }, fields: { ...insights, shares: 'Instagram: shares+reposts' } })).toBe(true);
     expect(complete(ig, { values: { likes: 10, comments: 2 }, fields: { likes: 'Instagram: like_count', comments: 'Instagram: comments_count' } })).toBe(true);
   });
+  it('goes by where the likes came from, not by views kept from an older insights read', () => {
+    expect(complete(ig, { values: { likes: 10, comments: 2, views: 300 }, fields: { likes: 'Instagram: like_count', comments: 'Instagram: comments_count', views: 'Instagram: views' } })).toBe(true);
+  });
   it('asks Facebook for shares on posts but not on videos, and hand-typed numbers for likes and comments', () => {
+    expect(complete({ platform: 'facebook_page', postType: 'story', media: 'video' }, { values: { likes: 1, comments: 0 }, fields: { likes: 'Facebook: reactions.summary.total_count' } })).toBe(true);
+    expect(complete({ platform: 'facebook_page', postType: 'story', media: 'image' }, { values: { likes: 1, comments: 0 }, fields: { likes: 'Facebook: reactions.summary.total_count' } })).toBe(false);
     const f = { likes: 'Facebook: reactions.summary.total_count', comments: 'Facebook: comments.summary.total_count' };
     expect(complete({ platform: 'facebook_page', postType: 'feed_image' }, { values: { likes: 1, comments: 0 }, fields: f })).toBe(false);
     expect(complete({ platform: 'facebook_page', postType: 'video' }, { values: { likes: 1, comments: 0 }, fields: f })).toBe(true);
