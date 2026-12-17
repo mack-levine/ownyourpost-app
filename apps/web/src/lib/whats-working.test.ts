@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { Latest } from './results';
 import { averages, crossPosts, didntLand, hasLink, kindOf, MIN_TO_COMPARE, readsItself, type WorkingRow } from './whats-working';
 
-const NOW = Date.parse('2026-12-17T15:00:00Z');
 const row = (id: string, over: Partial<WorkingRow> = {}): WorkingRow => ({
   id, postId: 'p1', caption: 'Words', postType: 'text', platform: 'threads', published_at: '2026-12-15T15:00:00Z', scheduled_at: null,
   permalink: null, confirmation: 'read_back', hand: false, campaign: null, ...over,
 });
-const latest = (values: Latest['values']): Latest => ({ values, at: '2026-12-16T15:00:00Z', source: 'Threads', fields: {} });
+const latest = (values: Latest['values'], at = '2026-12-16T15:00:00Z'): Latest => ({ values, at, source: 'Threads', fields: {} });
 
 describe('crossPosts', () => {
   it('puts each post that went to two or more platforms in one row, and names the platform with the most reactions', () => {
@@ -18,7 +17,7 @@ describe('crossPosts', () => {
     const results = new Map([['t', latest({ likes: 11, comments: 10, shares: 6, views: 1283 })], ['b', latest({ likes: 0, comments: 1 })]]);
     const out = crossPosts(rows, results);
     expect(out).toHaveLength(1);
-    expect(out[0]!.best).toBe('threads');
+    expect(out[0]!.best).toBe('t');
     expect(out[0]!.cells.map((c) => [c.platform, c.reactions, c.views, c.read])).toEqual([
       ['bluesky', 1, null, true], ['threads', 27, 1283, true], ['x', null, null, false],
     ]);
@@ -28,7 +27,15 @@ describe('crossPosts', () => {
     const none = crossPosts([row('a'), row('b', { platform: 'bluesky' })], new Map([['a', latest({ likes: 0, views: 9 })], ['b', latest({ likes: 0 })]]));
     expect(none[0]!.best).toBeNull();
     const tie = crossPosts([row('a'), row('b', { platform: 'x' })], new Map([['a', latest({ likes: 2, views: 5 })], ['b', latest({ likes: 2, views: 50 })]]));
-    expect(tie[0]!.best).toBe('x');
+    expect(tie[0]!.best).toBe('b');
+  });
+
+  it('keeps two accounts on one platform apart, so the winner is the account that earned it', () => {
+    const rows = [row('ig1', { platform: 'instagram', handle: 'a' }), row('ig2', { platform: 'instagram', handle: 'b' }), row('x', { platform: 'x' })];
+    const results = new Map([['ig1', latest({ likes: 1 })], ['ig2', latest({ likes: 100 })], ['x', latest({ likes: 20 })]]);
+    const out = crossPosts(rows, results)[0]!;
+    expect(out.best).toBe('ig2');
+    expect(out.cells.filter((c) => c.platform === 'instagram').map((c) => [c.handle, c.reactions])).toEqual([['a', 1], ['b', 100]]);
   });
 });
 
@@ -44,20 +51,25 @@ describe('averages', () => {
 });
 
 describe('didntLand', () => {
-  it('lists the fewest reactions first, only posts a day old with numbers, leaving out the best posts', () => {
+  it('lists the fewest reactions first, only counts read a day after posting, leaving out the best posts', () => {
     const rows = [
       row('low', { postId: 'a' }), row('mid', { postId: 'b' }), row('best', { postId: 'c' }),
       row('new', { postId: 'd', published_at: '2026-12-17T10:00:00Z' }), row('none', { postId: 'e' }),
     ];
-    const results = new Map([['low', latest({ likes: 0, views: 2 })], ['mid', latest({ likes: 4 })], ['best', latest({ likes: 0, views: 1 })], ['new', latest({ likes: 0 })]]);
-    expect(didntLand(rows, results, NOW, new Set(['best'])).map((f) => f.row.id)).toEqual(['low', 'mid']);
+    const results = new Map([
+      ['low', latest({ likes: 0, views: 2 })], ['mid', latest({ likes: 4 })], ['best', latest({ likes: 0, views: 1 })],
+      ['new', latest({ likes: 0 }, '2026-12-17T11:00:00Z')],
+    ]);
+    const stale = row('stale', { postId: 'f' }); // two days old, but last read an hour after it went out
+    results.set('stale', latest({ likes: 0 }, '2026-12-15T16:00:00Z'));
+    expect(didntLand([...rows, stale], results, new Set(['best'])).map((f) => f.row.id)).toEqual(['low', 'mid']);
   });
 });
 
 describe('post kinds and links', () => {
-  it('sorts post types into video, photo and words only', () => {
-    expect(['video', 'reel_short', 'feed_image', 'carousel', 'text', 'thread', null].map(kindOf))
-      .toEqual(['Video', 'Video', 'Photo', 'Photo', 'Words only', 'Words only', 'Words only']);
+  it('sorts post types into video, story, photo and words only', () => {
+    expect(['video', 'reel_short', 'story', 'feed_image', 'carousel', 'text', 'thread', null].map(kindOf))
+      .toEqual(['Video', 'Video', 'Story', 'Photo', 'Photo', 'Words only', 'Words only', 'Words only']);
   });
   it('spots a web address in the words', () => {
     expect(hasLink('Join the waitlist at ownyourpost.io')).toBe(true);
