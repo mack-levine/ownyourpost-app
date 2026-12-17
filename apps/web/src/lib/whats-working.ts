@@ -3,7 +3,10 @@
 // worst. Pure, so the arithmetic is testable without a database. Only saved numbers are used; nothing is guessed.
 import { READ_PLATFORMS, engagement, hasReactions, type Latest, type SentTarget } from './results';
 
-export interface WorkingRow extends SentTarget { postId: string; caption: string; postType: string | null; handle?: string; trial?: boolean }
+export interface WorkingRow extends SentTarget {
+  postId: string; caption: string; postType: string | null; handle?: string; trial?: boolean;
+  media?: 'video' | 'image' | null; link?: string | null;
+}
 
 /** A group needs this many posts with numbers before its average is shown as a finding. */
 export const MIN_TO_COMPARE = 3;
@@ -13,12 +16,19 @@ export const SETTLE_HOURS = 24;
 /** A web address in the words: "https://…", "www.…" or a bare "name.io". */
 const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|io|co|app|net|org|dev|ai|me|so|xyz|ly)\b/i;
 export const hasLink = (caption: string) => LINK.test(caption);
+/** A link in the words, or a destination link sent with the post (a Pin's link). */
+export const linked = (s: Pick<WorkingRow, 'caption' | 'link'>) => !!s.link || hasLink(s.caption);
 
-/** "Video", "Photo", "Story" or "Words only", from the post type it went out as. A story can be a photo or a video, so it is its own kind. */
-export function kindOf(postType: string | null): 'Video' | 'Photo' | 'Story' | 'Words only' {
+export type Kind = 'Video' | 'Photo' | 'Story' | 'Document' | 'Words only';
+/**
+ * The kind of post, from its type and the files it went out with. Stories and documents are their own kinds; a
+ * Pin or any other type is a video or a photo by its files, so a video Pin counts as video.
+ */
+export function kindOf(postType: string | null, media: 'video' | 'image' | null = null): Kind {
   if (postType === 'story') return 'Story';
-  if (postType === 'video' || postType === 'reel_short') return 'Video';
-  if (postType === 'feed_image' || postType === 'carousel' || postType === 'pin') return 'Photo';
+  if (postType === 'document') return 'Document';
+  if (media === 'video' || postType === 'video' || postType === 'reel_short') return 'Video';
+  if (media === 'image' || postType === 'feed_image' || postType === 'carousel') return 'Photo';
   return 'Words only';
 }
 
@@ -91,15 +101,23 @@ export function averages(rows: WorkingRow[], results: Map<string, Latest>, key: 
 
 export interface Flop { row: WorkingRow; reactions: number; views: number | null }
 
+const REACTIONS = ['likes', 'comments', 'shares', 'saves'] as const;
+/** True when every reaction count kept for the post was saved at least a day after it went out. */
+export function settled(s: SentTarget, r: Latest): boolean {
+  const after = new Date(s.published_at).getTime() + SETTLE_HOURS * 3_600_000;
+  const times = REACTIONS.filter((m) => r.values[m] !== undefined).map((m) => r.times[m]);
+  return times.length > 0 && times.every((t) => t !== undefined && new Date(t).getTime() >= after);
+}
+
 /**
- * The posts that did worst: reaction counts last read at least a day after the post went out (an early count is
+ * The posts that did worst: every reaction count read at least a day after the post went out (an early count is
  * not a result yet), fewest reactions first (fewer views first on a tie). Posts in `skip` (the best posts already
  * shown) are left out.
  */
 export function didntLand(rows: WorkingRow[], results: Map<string, Latest>, skip: ReadonlySet<string> = new Set(), limit = 5): Flop[] {
   return rows.flatMap((s) => {
     const r = results.get(s.id);
-    if (skip.has(s.id) || !r || new Date(r.at).getTime() < new Date(s.published_at).getTime() + SETTLE_HOURS * 3_600_000) return [];
+    if (skip.has(s.id) || !r || !settled(s, r)) return [];
     const c = cellOf(s, results);
     return c.reactions === null ? [] : [{ row: s, reactions: c.reactions, views: c.views }];
   }).sort((a, b) => a.reactions - b.reactions || (a.views ?? 0) - (b.views ?? 0)).slice(0, limit);

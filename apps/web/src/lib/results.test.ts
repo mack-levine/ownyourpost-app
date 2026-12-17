@@ -17,7 +17,7 @@ describe('latestResults', () => {
       snap('a', 'likes', 9, '2026-11-10T18:00:00Z'),
       snap('b', 'shares', 2, '2026-11-09T10:00:00Z'),
     ]);
-    expect(r.get('a')).toEqual({ values: { likes: 12, views: 300 }, at: '2026-11-11T10:00:00Z', source: 'Bluesky', fields: {} });
+    expect(r.get('a')).toEqual({ values: { likes: 12, views: 300 }, at: '2026-11-11T10:00:00Z', source: 'Bluesky', fields: {}, times: { likes: '2026-11-11T10:00:00Z', views: '2026-11-10T10:00:00Z' } });
     expect(r.get('b')!.values).toEqual({ shares: 2 });
   });
 
@@ -31,6 +31,7 @@ describe('latestResults', () => {
     expect(r.get('a')).toEqual({
       values: { shares: 5, reach: 610, likes: 4 }, at: '2026-12-02T11:00:00Z', source: 'entered by hand',
       fields: { shares: 'Instagram: shares+reposts', reach: 'Instagram: reach' },
+      times: { shares: '2026-12-02T10:00:00Z', reach: '2026-12-02T10:00:00Z', likes: '2026-12-02T11:00:00Z' },
     });
   });
 

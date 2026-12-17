@@ -17,7 +17,11 @@ export interface Snapshot { target_id: string; metric: string; value: number | s
  * `source` is where the newest number came from, in words ("Instagram", "entered by hand"); `fields` names the
  * platform field behind each number Own Your Post read from a platform ("Instagram: shares+reposts").
  */
-export interface Latest { values: Partial<Record<ResultMetric, number>>; at: string; source: string; fields: Partial<Record<ResultMetric, string>> }
+export interface Latest {
+  values: Partial<Record<ResultMetric, number>>; at: string; source: string; fields: Partial<Record<ResultMetric, string>>;
+  /** When each number shown was saved: measures can be read at different times. */
+  times: Partial<Record<ResultMetric, string>>;
+}
 
 /** "Instagram: shares+reposts" -> label "Instagram", field "shares+reposts". Older rows ("Bluesky", "entered by hand") have no field. */
 /** The words after a number: "reach", or "reach (Instagram’s estimate)" where Instagram says its reach is estimated. */
@@ -45,8 +49,9 @@ export function latestResults(rows: Snapshot[]): Map<string, Latest> {
     if ((seen.get(key) ?? '') >= r.captured_at) continue;
     seen.set(key, r.captured_at);
     const src = splitSource(r.source_field);
-    const cur = out.get(r.target_id) ?? { values: {}, at: r.captured_at, source: src.label, fields: {} };
+    const cur = out.get(r.target_id) ?? { values: {}, at: r.captured_at, source: src.label, fields: {}, times: {} };
     cur.values[r.metric] = value;
+    cur.times[r.metric] = r.captured_at;
     if (src.field) cur.fields[r.metric] = r.source_field; else delete cur.fields[r.metric];
     if (r.captured_at >= cur.at) { cur.at = r.captured_at; cur.source = src.label; }
     out.set(r.target_id, cur);
