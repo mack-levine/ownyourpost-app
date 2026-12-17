@@ -95,6 +95,7 @@ function seedSql(o: Org): string {
     insert into post_series (workspace_id, frequency, max_count, tz, anchor_at, caption, targets, set_by)
       values ('${ws}', 'weekly', 4, 'America/New_York', now() + interval '1 day', 'hello ${tag}', '[]', '${owner}');
     insert into post_submissions (workspace_id, submission_key, created_by) values ('${ws}', gen_random_uuid(), '${owner}');
+    insert into people (workspace_id, name, handles) values ('${ws}', 'Person ${tag}', '{"x": "person_${tag}"}');
     with f as (insert into rss_feeds (workspace_id, url, account_ids, added_by)
       values ('${ws}', 'https://example.com/${tag}.xml', array['${acct}']::uuid[], '${owner}') returning id)
     insert into rss_items (feed_id, workspace_id, item_key, title) select id, '${ws}', 'item-${tag}', 'Item ${tag}' from f;

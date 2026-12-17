@@ -10,6 +10,7 @@ import { loadSent } from '@/lib/results-data';
 import { dayKey, isDayKey, nextHour } from '@/lib/calendar';
 import { SOURCE_SELECT, asLibraryPhotos, composerInitial, loadComposer } from '@/lib/composer-data';
 import { userClient } from '@/lib/supabase/server';
+import { loadPeople } from '@/lib/people';
 import { Composer, type ComposerInitial } from './composer';
 import { nativeUnavailable, repliesOn } from '@/lib/replies/service';
 import { connectionOf } from '@/lib/replies/store';
@@ -60,6 +61,7 @@ export default async function NewPostPage({ params, searchParams }: PageProps<'/
     settingsHref: `/w/${workspaceId}/settings/replies`, nativeWhy: nativeUnavailable(),
   } : undefined;
 
+  const people = await loadPeople(workspaceId);
   return (
     <>
       <div className="page-head">
@@ -83,7 +85,7 @@ export default async function NewPostPage({ params, searchParams }: PageProps<'/
           </div>
         </section>
       ) : (
-        <Composer
+        <Composer people={people}
           workspaceId={workspaceId} business={workspace.name} color={(await loadBusinesses()).businesses.find((b) => b.id === workspaceId)?.color ?? businessColor(workspaceId)} accounts={c.accounts} boards={c.boards} library={c.library} labels={c.labels}
           today={today} start={start} timezone={workspace.timezone} childConsent={c.childConsent} needsApproval={!direct} initial={initial}
           submissionKey={randomUUID()} replies={replies}

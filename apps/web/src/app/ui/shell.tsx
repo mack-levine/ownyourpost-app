@@ -71,6 +71,7 @@ export async function AppShell({ currentId, children }: { currentId?: string; ch
     { href: `${base}/rss`, label: 'RSS feeds', icon: 'rss' },
     { href: `${base}/results`, label: 'Results', icon: 'chart' },
     { href: `${base}/accounts`, label: 'Accounts', icon: 'link' },
+    { href: `${base}/people`, label: 'People', icon: 'users' },
     { href: `${base}/members`, label: 'Team', icon: 'users' },
     { href: `${base}/settings`, label: 'Settings', icon: 'settings' },
   ] : [];

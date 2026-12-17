@@ -2,6 +2,7 @@
 // Pure and safe in the browser: the composer imports this file through '@sentstamp/connectors/thread'.
 // Sources for every number: docs/platforms/<platform>.md (limits rechecked 2026-12-14).
 import { CAPABILITIES } from './capabilities';
+import { TAG_RE } from './tags';
 import { findUrls, measureLength, utf8Length } from './validate';
 import type { LengthUnit, Platform, PostType } from './types';
 
@@ -81,12 +82,23 @@ function cutPoint(s: string, ok: (t: string) => boolean): number {
   return at > 0 ? at : ends[0]!; // even one letter is over: give it its own part rather than loop
 }
 
+/** A cut that would land inside a tagged person, @[Jane Doe], moves to just before the tag (or after it, if the tag opens the text). */
+function outsideTag(text: string, at: number): number {
+  if (!text.includes('@[')) return at;
+  for (const m of text.matchAll(TAG_RE)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    if (start < at && at < end) return start > 0 ? start : end;
+  }
+  return at;
+}
+
 function splitPlain(text: string, ok: (t: string) => boolean): string[] {
   const parts: string[] = [];
   let rest = text.trim();
   while (rest && parts.length < 1000) {
     if (ok(rest)) { parts.push(rest); break; }
-    const at = cutPoint(rest, ok);
+    const at = outsideTag(rest, cutPoint(rest, ok));
     parts.push(rest.slice(0, at).trim());
     rest = rest.slice(at).trim();
   }
@@ -100,6 +112,15 @@ const label = (i: number, n: number) => `\n${i}/${n}`;
  * emoji are counted the platform's way. With `numbered`, each part ends with "1/3" and so on, counted too.
  */
 export function splitThread(text: string, rule: CaptionRule, opts: { numbered?: boolean } = {}): string[] {
+  // A tagged person, @[Jane Doe], is never cut in two: its spaces are held together while splitting.
+  if (!text.includes('@[')) return splitWords(text, rule, opts);
+  return splitWords(text.replace(TAG_RE, (tag) => tag.replace(/\s/g, TAG_GLUE)), rule, opts).map((p) => p.replaceAll(TAG_GLUE, ' '));
+}
+
+/** Stands in for a space inside a tag while splitting: one character like a space, but never a break (and wider in bytes, so parts stay safe). */
+const TAG_GLUE = '\uE000';
+
+function splitWords(text: string, rule: CaptionRule, opts: { numbered?: boolean }): string[] {
   const plain = splitPlain(text, (t) => fits(t, rule));
   if (!opts.numbered || plain.length < 2) return plain;
   // Room for the widest label, recounted if adding labels pushed the count to more digits.

@@ -3,7 +3,7 @@
 import { takeAll, type BucketRule, type BucketState } from './limiter';
 import { assertTransition, type TargetStatus } from './states';
 import type {
-  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, TargetFilter, TargetPatch, ThreadPart,
+  Actor, Alert, AlertInput, AttemptRecord, EngineAccount, EngineStore, EngineTarget, Expect, SentWords, TargetFilter, TargetPatch, ThreadPart,
 } from './types';
 
 export interface TransitionLog {
@@ -120,6 +120,14 @@ export class MemoryStore implements SimStore {
     const t = this.targets.get(id);
     if (!t || t.generation !== generation || (t.status !== 'publishing' && t.status !== 'outcome_unknown')) return false;
     t.overrides = { ...t.overrides, threadPosted: clone(posted) };
+    return true;
+  }
+
+  async saveSentWords(id: string, generation: number, words: SentWords): Promise<boolean> {
+    await tick();
+    const t = this.targets.get(id);
+    if (!t || t.generation !== generation || t.status !== 'publishing') return false;
+    t.overrides = { ...t.overrides, sentWords: clone(words) };
     return true;
   }
 

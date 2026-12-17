@@ -4,7 +4,7 @@
 // file reads the request, picks each platform's post type, checks captions early and words the answers.
 // No server-only imports, so the tests run it against a fake database.
 import { createHash, randomUUID } from 'node:crypto';
-import { getCapabilities, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition } from '@sentstamp/connectors';
+import { getCapabilities, handlesFor, resolveTags, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition, type TaggedPerson } from '@sentstamp/connectors';
 import { imageInfo } from './image-size';
 import { videoPostType } from './video-post-type';
 
@@ -338,7 +338,13 @@ export async function createPost(request: Request, deps: ApiDeps): Promise<Respo
   const media = mediaIds.map((id) => byId.get(id)!);
 
   const captionFor = (id: string) => own.get(id) || caption;
-  const { postTypes, problems } = planTargets(accounts, media, captionFor, scheduledAt);
+  // Checked as each platform gets it: tagged people (@[Name]) become their handles there, which can change the length.
+  const peopleRes = /@\[/.test([caption, ...own.values()].join('\n')) ? await call(deps, 'api_people', { p_key_id: biz.keyId }) : { data: [] };
+  if (peopleRes instanceof Response) return peopleRes;
+  const people = (Array.isArray(peopleRes.data) ? peopleRes.data : []) as TaggedPerson[];
+  const platformOf = new Map(accounts.map((a) => [a.id, a.platform]));
+  const sentFor = (id: string) => resolveTags(captionFor(id), platformOf.get(id) ?? '', handlesFor(people, platformOf.get(id) ?? ''));
+  const { postTypes, problems } = planTargets(accounts, media, sentFor, scheduledAt);
   if (problems.length) return Response.json({ error: { code: 'invalid_post', message: problems[0], problems } }, { status: 422, headers: HEADERS });
 
   const targets = accounts.map((a) => ({

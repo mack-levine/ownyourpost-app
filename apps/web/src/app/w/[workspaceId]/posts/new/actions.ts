@@ -1,7 +1,9 @@
 'use server';
 
 import { accountMax, getCapabilities, MAX_PARTS, THREAD_PLATFORMS, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition } from '@sentstamp/connectors';
+import { handlesFor, resolveParts, resolveTags } from '@sentstamp/connectors/tags';
 import { videoPostType } from '@/lib/video-post-type';
+import { loadPeople } from '@/lib/people';
 import { localToUtc } from '@sentstamp/engine';
 import { redirect } from 'next/navigation';
 import { hasBlank } from '@sentstamp/slideshow';
@@ -220,7 +222,12 @@ async function readDraft(workspaceId: string, tz: string, form: FormData, errors
   }
   const pins = new Map((accounts ?? []).filter((a) => a.platform === 'pinterest').map((a) => [a.id, readPin(form, a.id)]));
   const threads = readThreads(form, accounts ?? [], errors);
-  const postTypes = checkAccounts(accounts ?? [], (id) => ownWording(id) ?? caption, asRenditions(mediaIds, byId), scheduledAt, errors, pins, threads);
+  // Checked as each platform gets it: tagged people (@[Name]) become their handles there, which can change the length.
+  const people = await loadPeople(workspaceId);
+  const platformOf = new Map((accounts ?? []).map((a) => [a.id, a.platform]));
+  const tagged = (id: string, text: string) => resolveTags(text, platformOf.get(id) ?? '', handlesFor(people, platformOf.get(id) ?? ''));
+  const taggedThreads = new Map([...threads].map(([id, parts]) => [id, resolveParts(parts, platformOf.get(id) ?? '', handlesFor(people, platformOf.get(id) ?? ''))]));
+  const postTypes = checkAccounts(accounts ?? [], (id) => tagged(id, ownWording(id) ?? caption), asRenditions(mediaIds, byId), scheduledAt, errors, pins, taggedThreads);
   return { caption, mediaIds, label, scheduledAt, accounts: accounts ?? [], postTypes, ownWording, pins, threads };
 }
 
