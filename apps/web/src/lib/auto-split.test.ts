@@ -54,4 +54,19 @@ describe('auto split', () => {
     expect(st).toMatchObject({ mode: 'manual', numbered: true });
     expect(resolveSplit('One. Two.', bsky, true, st).parts).toEqual(['One.\n1/2', 'Two.\n2/2']);
   });
+
+  it('reopens a thread the splitter made as auto, so editing the words re-splits it (and drops it once it fits)', () => {
+    const parts = resolveSplit(long(20), bsky, true).parts!;
+    const st = savedSplit(parts, long(20), bsky, true);
+    expect(st).toMatchObject({ mode: 'auto' });
+    expect(resolveSplit(long(20), bsky, true, st).parts).toEqual(parts);
+    expect(resolveSplit('Short enough now.', bsky, true, st).parts).toBeNull();
+  });
+
+  it('keeps a hand-edited thread as edited parts, even with the rule known', () => {
+    const parts = resolveSplit(long(20), bsky, true).parts!.map((p, i) => (i === 0 ? `${p} (edited)` : p));
+    const st = savedSplit(parts, long(20), bsky, true);
+    expect(st).toMatchObject({ mode: 'manual' });
+    expect(resolveSplit('Short enough now.', bsky, true, st)).toMatchObject({ parts, stale: true });
+  });
 });
