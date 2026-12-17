@@ -260,3 +260,43 @@ describe('X delete', () => {
     await expect(unsure.conn.deletePost(unsure.creds, '1')).rejects.toThrow(/did not say/);
   });
 });
+
+describe('X post numbers', () => {
+  it('reads public_metrics for up to 100 posts a call and maps them to the measures Own Your Post shows', async () => {
+    const x = setup({
+      '/2/tweets': () => x.json({ data: [
+        { id: '1800000000000000001', text: 'a', public_metrics: { impression_count: 812, like_count: 9, reply_count: 2, retweet_count: 1, quote_count: 1, bookmark_count: 3 } },
+        { id: '1800000000000000002', text: 'b', public_metrics: { impression_count: 40, like_count: 0, reply_count: 0, retweet_count: 0 } },
+      ], errors: [{ resource_id: '1800000000000000003', title: 'Not Found Error' }] }),
+    });
+    const out = await x.conn.fetchPostMetrics(x.creds, ['1800000000000000001', '1800000000000000002', '1800000000000000003', 'not-an-id']);
+    const call = x.seen.at(-1)!;
+    expect(call).toMatchObject({ method: 'GET', auth: 'Bearer access-1' });
+    const q = new URL(`https://api.x.com${call.path}`).searchParams;
+    expect(q.get('ids')).toBe('1800000000000000001,1800000000000000002,1800000000000000003');
+    expect(q.get('tweet.fields')).toBe('public_metrics');
+    expect(out['1800000000000000001']).toEqual([
+      { metric: 'views', value: 812, sourceField: 'impression_count' },
+      { metric: 'likes', value: 9, sourceField: 'like_count' },
+      { metric: 'comments', value: 2, sourceField: 'reply_count' },
+      { metric: 'shares', value: 2, sourceField: 'retweet_count+quote_count' },
+      { metric: 'saves', value: 3, sourceField: 'bookmark_count' },
+    ]);
+    // quote_count missing: no shares number rather than one that is too small.
+    expect(out['1800000000000000002']!.find((m) => m.metric === 'shares')!.value).toBeNull();
+    expect(out['1800000000000000003']).toBeUndefined();
+  });
+
+  it('makes no call with nothing to read, and splits more than 100 posts into calls of 100', async () => {
+    const x = setup({ '/2/tweets': () => x.json({ data: [] }) });
+    expect(await x.conn.fetchPostMetrics(x.creds, [])).toEqual({});
+    expect(x.seen).toHaveLength(0);
+    await x.conn.fetchPostMetrics(x.creds, Array.from({ length: 150 }, (_, i) => String(1800000000000000000n + BigInt(i))));
+    expect(x.seen.map((s) => new URL(`https://api.x.com${s.path}`).searchParams.get('ids')!.split(',').length)).toEqual([100, 50]);
+  });
+
+  it('passes a refusal on, so the reading run can wait or count the read', async () => {
+    const x = setup({ '/2/tweets': () => x.json({ title: 'Payment Required' }, 402) });
+    await expect(x.conn.fetchPostMetrics(x.creds, ['1800000000000000001'])).rejects.toThrow();
+  });
+});

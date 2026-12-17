@@ -3,7 +3,7 @@
 // the platform field it was read from. It only reads: connectors' fetchPostMetrics never posts, and nothing else
 // is called. A number the platform did not give is not saved, so nothing shown is estimated.
 //
-// Rate limits: one account at a time, its posts in small fetchPostMetrics calls (25 on Bluesky, 50 on YouTube, 1 elsewhere), and a run stops when its time is
+// Rate limits: one account at a time, its posts in small fetchPostMetrics calls (25 on Bluesky, 50 on YouTube, 100 on X, 1 elsewhere), and a run stops when its time is
 // up. When a platform says to slow down, that account's remaining posts wait (results_mark with a retry), the
 // database holds back every other post on the account until then, and the run moves on.
 import { PLATFORM_LABELS, type Connector, type MetricValue, type Platform, type PlatformError } from '@sentstamp/connectors';
@@ -51,7 +51,7 @@ const DEFAULT_WAIT_S = 3600;
  * Posts per connector call. Bluesky reads 25 in one request. The Meta connectors make one request per post, so
  * they get one post per call: a limit hit on one post never takes back the posts already read.
  */
-const batchSize = (p: Platform) => (p === 'bluesky' ? 25 : p === 'youtube' ? 50 : 1);
+const batchSize = (p: Platform) => (p === 'bluesky' ? 25 : p === 'youtube' ? 50 : p === 'x' ? 100 : 1);
 
 export async function readResults(o: ResultsRunOptions): Promise<ResultsRunSummary> {
   const now = o.now ?? Date.now;

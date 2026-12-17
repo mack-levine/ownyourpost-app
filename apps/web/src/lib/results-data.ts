@@ -2,10 +2,10 @@ import 'server-only';
 import { latestResults, type Latest, type SentTarget, type Snapshot } from '@/lib/results';
 import { userClient } from '@/lib/supabase/server';
 
-export interface SentRow extends SentTarget { postId: string; caption: string; handle: string }
+export interface SentRow extends SentTarget { postId: string; caption: string; handle: string; postType: string | null; trial: boolean }
 
 interface Row {
-  id: string; published_at: string | null; permalink: string | null; confirmation: string | null; overrides: { caption?: string } | null;
+  id: string; published_at: string | null; post_type: string | null; permalink: string | null; confirmation: string | null; overrides: { caption?: string; trialReel?: unknown } | null;
   social_accounts: { platform: string; handle: string; publish_mode: string } | null;
   posts: { id: string; workspace_id: string; base_caption: string; scheduled_at: string | null; campaign: string | null } | null;
 }
@@ -22,7 +22,7 @@ export async function loadSent(workspaceId: string, days: number): Promise<{ sen
   const supabase = await userClient();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const { data, error } = await supabase.from('post_targets')
-    .select('id, published_at, permalink, confirmation, overrides, social_accounts(platform, handle, publish_mode), posts!inner(id, workspace_id, base_caption, scheduled_at, campaign)')
+    .select('id, published_at, post_type, permalink, confirmation, overrides, social_accounts(platform, handle, publish_mode), posts!inner(id, workspace_id, base_caption, scheduled_at, campaign)')
     .eq('status', 'published').eq('posts.workspace_id', workspaceId).gte('published_at', since)
     .order('published_at', { ascending: false }).limit(SENT_LIMIT);
   const sent: SentRow[] = [];
@@ -31,7 +31,9 @@ export async function loadSent(workspaceId: string, days: number): Promise<{ sen
     sent.push({
       id: r.id, postId: r.posts.id, platform: r.social_accounts.platform, handle: r.social_accounts.handle, published_at: r.published_at,
       scheduled_at: r.posts.scheduled_at, permalink: r.permalink, confirmation: r.confirmation, hand: r.social_accounts.publish_mode === 'assisted',
-      campaign: r.posts.campaign, caption: r.overrides?.caption ?? r.posts.base_caption,
+      campaign: r.posts.campaign, caption: r.overrides?.caption ?? r.posts.base_caption, postType: r.post_type,
+      // An Instagram trial reel (overrides.trialReel 'manual' or 'auto'), shown first to people who do not follow the account.
+      trial: r.overrides?.trialReel === 'manual' || r.overrides?.trialReel === 'auto',
     });
   }
   const ids = sent.map((s) => s.id);

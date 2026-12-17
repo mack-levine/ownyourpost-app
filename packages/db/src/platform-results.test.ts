@@ -69,6 +69,29 @@ describe('results_due', () => {
     expect(await due()).toContain(t);
   });
 
+  it('reads X only twice, at 1 day and 7 days, because X charges for each read (0069)', async () => {
+    const x = await account('x');
+    const hourOld = await sent(x, 2, { confirmation: 'accepted_only', platformPostId: '1800000000000000001' });
+    const dayOld = await sent(x, 25, { confirmation: 'accepted_only', platformPostId: '1800000000000000002' });
+    const byHand = await sent(x, 25, { confirmation: 'owner_marked', platformPostId: '1800000000000000003' });
+    let list = await due();
+    expect(list).not.toContain(hourOld); // the 1 h, 6 h and other free-platform points do not apply to X
+    expect(list).toContain(dayOld);
+    expect(list).not.toContain(byHand);
+    await svc(`select results_mark($1::uuid, 'read')`, [dayOld]);
+    const at = async (postHoursAgo: number, readHoursAgo: number) => {
+      await svc(`update post_targets set published_at = $2::timestamptz where id = $1::uuid`, [dayOld, ago(postHoursAgo)]);
+      await svc(`update result_reads set read_at = $2::timestamptz where target_id = $1::uuid`, [dayOld, ago(readHoursAgo)]);
+    };
+    await at(24 * 3 + 1, 24 * 2); // read at day 1, now 3 days old
+    expect(await due()).not.toContain(dayOld); // no X read between day 1 and day 7
+    await at(24 * 7 + 1, 24 * 6); // read at day 1, now 7 days old
+    expect(await due()).toContain(dayOld);
+    await at(24 * 40, 24 * 33); // read at day 7, now 40 days old
+    list = await due();
+    expect(list).not.toContain(dayOld); // no 30-day or weekly reads on X
+  });
+
   it('waits out a rate limit, for every post on the account, before trying again', async () => {
     const th = await account('threads');
     const t = await sent(th, 2);

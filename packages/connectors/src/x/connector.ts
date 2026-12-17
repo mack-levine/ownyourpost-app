@@ -3,7 +3,8 @@
 // with no cap set, nothing is sent. Photos go up in one call (POST /2/media/upload), a video in pieces
 // (initialize, append, finalize, then a status wait), alt text through POST /2/media/metadata, and the post
 // itself is POST /2/tweets. X has no idempotency key and searching costs money, so a lost answer is handed to a
-// person (canFindExisting). Reads cost money too: nothing here reads a post back or fetches numbers.
+// person (canFindExisting). Reads cost money too ($0.005 a post): nothing reads a post back after posting, and
+// numbers are read only on X's short schedule in migration 0069 (1 day and 7 days after a post went out).
 import { x as X_CAPS } from '../capabilities/x';
 import type { Fetch } from '../bluesky/xrpc';
 import { lfOnly } from '../hash';
@@ -237,7 +238,36 @@ export class XConnector implements Connector {
   async findExisting(): Promise<{ platformPostId: string; permalink?: string } | null> {
     throw new Error('X is not searched for a post that may already be up');
   }
-  async fetchPostMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
+  /**
+   * GET /2/tweets?ids=…&tweet.fields=public_metrics, up to 100 posts a call. X bills each post returned, so the
+   * engine asks only when migration 0069 says a read is due. A post that is gone is simply missing from the answer.
+   */
+  async fetchPostMetrics(creds: AccountCredentials, platformPostIds: string[]): Promise<Record<string, MetricValue[]>> {
+    const out: Record<string, MetricValue[]> = {};
+    const ids = [...new Set(platformPostIds.filter((id) => /^\d{1,25}$/.test(id)))];
+    if (!ids.length) return out;
+    const s = await this.opts.sessions(creds.accountId);
+    const n = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+    for (let i = 0; i < ids.length; i += 100) {
+      const q = new URLSearchParams({ ids: ids.slice(i, i + 100).join(','), 'tweet.fields': 'public_metrics' });
+      const res = await xApi<{ data?: { id?: unknown; public_metrics?: Record<string, unknown> }[] }>(this.http, s.accessToken, `/2/tweets?${q}`, {}, this.now());
+      for (const t of res?.data ?? []) {
+        if (typeof t.id !== 'string' || !t.public_metrics) continue;
+        const m = t.public_metrics;
+        const reposts = n(m.retweet_count);
+        const quotes = n(m.quote_count);
+        out[t.id] = [
+          { metric: 'views', value: n(m.impression_count), sourceField: 'impression_count' },
+          { metric: 'likes', value: n(m.like_count), sourceField: 'like_count' },
+          { metric: 'comments', value: n(m.reply_count), sourceField: 'reply_count' },
+          // Both parts or nothing: one missing part would make the sum too small.
+          { metric: 'shares', value: reposts === null || quotes === null ? null : reposts + quotes, sourceField: 'retweet_count+quote_count' },
+          { metric: 'saves', value: n(m.bookmark_count), sourceField: 'bookmark_count' },
+        ];
+      }
+    }
+    return out;
+  }
   async fetchAccountMetrics(): Promise<Record<string, MetricValue[]>> { return {}; }
   /** DELETE /2/tweets/:id (tweet.write). Only ever one post per person's click; a post already gone counts as deleted. */
   async deletePost(creds: AccountCredentials, platformPostId: string): Promise<void> {
