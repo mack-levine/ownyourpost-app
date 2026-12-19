@@ -65,6 +65,7 @@ declare
   v_role member_role := actor_role(p_actor, p_workspace_id);
   v_body text := btrim(coalesce(p_body, ''));
   v_old post_follow_ups;
+  v_went_out boolean;
 begin
   if v_role is null or v_role not in ('owner', 'admin') then raise exception 'not_allowed'; end if;
   if not exists (select 1 from posts where id = p_post_id and workspace_id = p_workspace_id and deleted_at is null) then
@@ -72,7 +73,8 @@ begin
   end if;
   if p_delay_minutes is null or p_delay_minutes < 0 or p_delay_minutes > 10080 then raise exception 'bad_delay'; end if;
   select * into v_old from post_follow_ups where post_id = p_post_id for update;
-  if exists (select 1 from follow_up_sends where post_id = p_post_id and follow_up_went_out(status, reply_ids)) then
+  v_went_out := exists (select 1 from follow_up_sends where post_id = p_post_id and follow_up_went_out(status, reply_ids));
+  if v_went_out then
     -- Gone out (or maybe out, or on its way) somewhere: it can still be turned off for the rest, but not reworded or re-timed.
     if p_enabled and (v_old.post_id is null or v_body <> v_old.body or p_delay_minutes <> v_old.delay_minutes) then
       raise exception 'already_sent';
@@ -87,8 +89,9 @@ begin
     update post_follow_ups set
       body = case when length(v_body) between 1 and 5000 then v_body else body end,
       delay_minutes = p_delay_minutes, enabled = p_enabled, set_by = p_actor, updated_at = now(),
-      -- Turning it back on restarts the delay from now.
-      set_at = case when p_enabled and not v_old.enabled then now() else set_at end
+      -- Saving it on restarts the delay from now (the card says the delay counts from Save), unless it already went
+      -- out somewhere: then the rest keep the time the sent ones had.
+      set_at = case when p_enabled and (not v_old.enabled or not v_went_out) then now() else set_at end
       where post_id = p_post_id;
   end if;
   -- A waiting retry, or a refusal where nothing went out, sent nothing: drop it, so it is worked out again from the

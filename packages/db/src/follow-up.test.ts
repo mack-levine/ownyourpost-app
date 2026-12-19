@@ -111,6 +111,19 @@ describe('follow_up_claim / follow_up_finish', () => {
     expect((await claim()).map((r) => r.target_id)).not.toContain(t);
   });
 
+  it('restarts the delay from Save when an unsent follow-up is edited while on', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 120);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '2 hours' where post_id = $1`, [p]);
+    // Edited before it went out: the new 60 minutes count from now, so it isn't due straight away.
+    await set(OWNER, p, 'Hi again', 60);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    await svc(`update post_follow_ups set set_at = now() - interval '61 minutes' where post_id = $1`, [p]);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
+  });
+
   it('claims a due reply once, under the last part of a thread, and never twice', async () => {
     const x = await account('x');
     const p = await newPost();

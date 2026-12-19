@@ -107,9 +107,12 @@ export function extensionOf(key: string, mime: string): string {
   return ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov' } as Record<string, string>)[mime] ?? 'bin';
 }
 
+/** Rows the export's spreadsheet holds; past it, every post is still in posts/destinations.json. */
+const EXPORT_SENT_LIMIT = 100_000;
+
 /** Every post that went out, one row per account, with its latest numbers: the same columns as the Results spreadsheet. */
 export async function sentCsv(workspaceId: string, tz: string): Promise<{ csv: string; cutShort: boolean }> {
-  const { sent, results, error, cutShort } = await loadSent(workspaceId, 36_500);
+  const { sent, results, error, cutShort } = await loadSent(workspaceId, 36_500, EXPORT_SENT_LIMIT);
   // A failed read must never look like an empty business.
   if (error) throw new Error('loadSent failed');
   const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-CA', {
