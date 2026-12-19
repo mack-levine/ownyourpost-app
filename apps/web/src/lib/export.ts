@@ -3,8 +3,8 @@ import 'server-only';
 // the browser. Owners and admins only (the route checks). Nothing secret leaves: sign-ins, API keys, webhook
 // secrets, model keys and push subscriptions are never read here, and each table lists the columns it gives.
 import { PLATFORM_LABELS } from '@/lib/platforms';
-import { csvCell, RESULT_LABELS, RESULT_METRICS } from '@/lib/results';
-import { loadSent } from '@/lib/results-data';
+import { csvCell, latestResults, RESULT_LABELS, RESULT_METRICS, type Snapshot } from '@/lib/results';
+import { SENT_SELECT, sentRowOf, type Row as SentReadRow } from '@/lib/results-data';
 import { MEDIA_BUCKET } from '@/lib/media-server';
 import { adminClient } from '@/lib/supabase/admin';
 import { TABLE_PARTS, type Scope, type TablePart } from '@/lib/export-parts';
@@ -45,30 +45,48 @@ async function idsOf(db: Db, workspaceId: string, scope: Scope): Promise<string[
 
 const SCOPE_COLUMN: Record<Exclude<Scope, 'workspace' | 'key'>, string> = { post: 'post_id', target: 'target_id', account: 'account_id', link: 'link_id' };
 
-/** One page of one table. A table this database doesn't have yet (an optional feature) comes back empty, with a note. */
-export async function tablePage(workspaceId: string, part: TablePart, pageNo: number): Promise<{ rows: Row[]; more: boolean; missing?: boolean }> {
+/** Where the next page of a table starts: `<chunk of ids>:<row offset in it>`, or null when the table is done. */
+export type Cursor = string | null;
+const parseCursor = (c: string | null): [number, number] => {
+  const m = /^(\d{1,7}):(\d{1,9})$/.exec(c ?? '');
+  return m ? [Number(m[1]), Number(m[2])] : [0, 0];
+};
+/** Most reads one request makes while skipping chunks of ids that have no rows. */
+const MAX_READS = 40;
+
+/**
+ * One page (at most 1,000 rows) of one table, and the cursor for the next page. Each request reads only its own page,
+ * so a long table costs one read per page, not a reread of the whole table. A table this database doesn't have yet
+ * (an optional feature) comes back empty, with a note.
+ */
+export async function tablePage(workspaceId: string, part: TablePart, cursor: string | null): Promise<{ rows: Row[]; next: Cursor; missing?: boolean }> {
   const db = adminClient();
-  const all: Row[] = [];
   const read = async (apply: (q: Q) => Q, from: number, to: number): Promise<Answer> => apply(ordered(query(db, part.table, part.columns), part.order).range(from, to));
+  const fail = (error: { message: string; code?: string }) =>
+    missingTable(error) ? { rows: [], next: null, missing: true } : Promise.reject(new Error(`${part.table}: ${error.message}`));
+  let [chunk, from] = parseCursor(cursor);
   if (part.scope === 'workspace' || part.scope === 'key') {
     const col = part.scope === 'key' ? 'id' : 'workspace_id';
-    const { data, error } = await read((q) => q.eq(col, workspaceId), pageNo * PAGE_ROWS, pageNo * PAGE_ROWS + PAGE_ROWS - 1);
-    if (error) return missingTable(error) ? { rows: [], more: false, missing: true } : Promise.reject(new Error(`${part.table}: ${error.message}`));
+    const { data, error } = await read((q) => q.eq(col, workspaceId), from, from + PAGE_ROWS - 1);
+    if (error) return fail(error);
     const rows = data ?? [];
-    return { rows, more: rows.length === PAGE_ROWS };
+    return { rows, next: rows.length === PAGE_ROWS ? `0:${from + PAGE_ROWS}` : null };
   }
-  // Rows hanging off ids: read them all, chunk by chunk, then hand out the page asked for.
+  // Rows hanging off ids (a post's destinations, a destination's numbers): read in chunks of ids, one page at a time.
   const ids = await idsOf(db, workspaceId, part.scope);
   const col = SCOPE_COLUMN[part.scope];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await read((q) => q.in(col, ids.slice(i, i + CHUNK)), from, from + 999);
-      if (error) return missingTable(error) ? { rows: [], more: false, missing: true } : Promise.reject(new Error(`${part.table}: ${error.message}`));
-      all.push(...(data ?? []));
-      if ((data ?? []).length < 1000) break;
-    }
+  for (let reads = 0; chunk * CHUNK < ids.length; reads++) {
+    const { data, error } = await read((q) => q.in(col, ids.slice(chunk * CHUNK, (chunk + 1) * CHUNK)), from, from + PAGE_ROWS - 1);
+    if (error) return fail(error);
+    const rows = data ?? [];
+    if (rows.length === PAGE_ROWS) return { rows, next: `${chunk}:${from + PAGE_ROWS}` };
+    chunk += 1;
+    from = 0;
+    const next = chunk * CHUNK < ids.length ? `${chunk}:0` : null;
+    // An empty chunk: try the next one in this request, up to a limit, instead of sending back an empty page.
+    if (rows.length > 0 || !next || reads + 1 >= MAX_READS) return { rows, next };
   }
-  return { rows: all.slice(pageNo * PAGE_ROWS, (pageNo + 1) * PAGE_ROWS), more: all.length > (pageNo + 1) * PAGE_ROWS };
+  return { rows: [], next: null };
 }
 
 const missingTable = (e: { message: string; code?: string }) => e.code === '42P01' || e.code === 'PGRST205' || /does not exist|Could not find the table/i.test(e.message);
@@ -107,14 +125,46 @@ export function extensionOf(key: string, mime: string): string {
   return ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov' } as Record<string, string>)[mime] ?? 'bin';
 }
 
-/** Rows the export's spreadsheet holds; past it, every post is still in posts/destinations.json. */
-const EXPORT_SENT_LIMIT = 100_000;
+/** Destinations per spreadsheet page: each page is one request, with its own numbers. */
+export const CSV_PAGE = 500;
+/** Saved numbers read per 100 destinations at most (newest first, as on the Results page). */
+const SNAPSHOT_LIMIT = 20_000;
 
-/** Every post that went out, one row per account, with its latest numbers: the same columns as the Results spreadsheet. */
-export async function sentCsv(workspaceId: string, tz: string): Promise<{ csv: string; cutShort: boolean }> {
-  const { sent, results, error, cutShort } = await loadSent(workspaceId, 36_500, EXPORT_SENT_LIMIT);
-  // A failed read must never look like an empty business.
-  if (error) throw new Error('loadSent failed');
+/**
+ * One page of the posts spreadsheet: every post that went out, one row per account, newest first, with its latest
+ * numbers (the same columns as the Results spreadsheet). The first page carries the header. `next` is the offset of
+ * the next page, or null at the end. A failed read throws: it must never look like an empty business.
+ */
+export async function sentCsvPage(workspaceId: string, tz: string, from: number): Promise<{ csv: string; next: number | null }> {
+  const db = adminClient();
+  const { data, error } = await (db.from('post_targets').select(SENT_SELECT)
+    .eq('status', 'published').eq('posts.workspace_id', workspaceId)
+    .order('published_at', { ascending: false }).order('id', { ascending: false })
+    .range(from, from + CSV_PAGE - 1) as unknown as PromiseLike<{ data: SentReadRow[] | null; error: { message: string } | null }>);
+  if (error) throw new Error(`post_targets: ${error.message}`);
+  const read = data ?? [];
+  const sent = read.map((r) => sentRowOf(r, workspaceId)).filter((r) => r !== null);
+  // Only the newest saved value of each measure is kept as pages come in, so memory stays small.
+  const kept: Snapshot[] = [];
+  for (let i = 0; i < sent.length; i += 100) {
+    const ids = sent.slice(i, i + 100).map((s) => s.id);
+    const newest = new Map<string, string>();
+    for (let at = 0; at < SNAPSHOT_LIMIT; at += 1000) {
+      const { data: rows, error: e } = await (db.from('metrics_snapshots').select('target_id, metric, value, captured_at, source_field')
+        .in('target_id', ids).order('captured_at', { ascending: false }).order('id', { ascending: false })
+        .range(at, at + 999) as unknown as PromiseLike<{ data: Snapshot[] | null; error: { message: string } | null }>);
+      if (e) throw new Error(`metrics_snapshots: ${e.message}`);
+      for (const r of rows ?? []) {
+        const key = `${r.target_id}|${r.metric}`;
+        const seen = newest.get(key);
+        if (seen !== undefined && seen !== r.captured_at) continue;
+        kept.push(r);
+        if (seen === undefined && r.value !== null && Number.isFinite(Number(r.value))) newest.set(key, r.captured_at);
+      }
+      if ((rows ?? []).length < 1000) break;
+    }
+  }
+  const results = latestResults(kept);
   const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-CA', {
     timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(new Date(iso)).replace(',', '') : '');
@@ -126,10 +176,11 @@ export async function sentCsv(workspaceId: string, tz: string): Promise<{ csv: s
       s.hand ? 'by hand' : 'Own Your Post', s.campaign, s.caption, s.permalink, ...RESULT_METRICS.map((m) => r?.values[m]), r?.source, s.postId,
     ];
   });
-  return { csv: String.fromCharCode(0xfeff) + [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n', cutShort };
+  const lines = (from === 0 ? [head, ...rows] : rows).map((row) => row.map(csvCell).join(',') + '\r\n').join('');
+  return { csv: (from === 0 ? String.fromCharCode(0xfeff) : '') + lines, next: read.length === CSV_PAGE ? from + CSV_PAGE : null };
 }
 
-export function readme(business: string, at: string, missing: string[], cutShort = false): string {
+export function readme(business: string, at: string, missing: string[]): string {
   return [
     `Own Your Post export: ${business}`,
     `Made ${at}.`,
@@ -138,9 +189,7 @@ export function readme(business: string, at: string, missing: string[], cutShort
     'JSON files open in any text editor or code; the .csv opens in Excel, Numbers or Google Sheets.',
     'Ids tie the files together: a destination’s post_id is a post’s id, an account_id is an account’s id, and so on.',
     '',
-    cutShort
-      ? 'results/posts_sent.csv: the most recent posts that went out, one row per account, with their latest numbers. This business has more than the spreadsheet holds: every post is in posts/destinations.json and every number in results/post_numbers.json.'
-      : 'results/posts_sent.csv: every post that went out, one row per account, with its latest numbers.',
+    'results/posts_sent.csv: every post that went out, one row per account, with its latest numbers.',
     ...TABLE_PARTS.map((p) => `${p.file}: ${p.note}${missing.includes(p.file) ? ' (Not used in this business yet.)' : ''}`),
     '',
     'Not included, on purpose: sign-ins and tokens for your accounts, API keys, webhook secrets, AI model keys,',

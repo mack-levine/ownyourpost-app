@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { PermissionError, requireWorkspaceAction } from '@/lib/auth';
-import { mediaFiles, readme, sentCsv, TABLE_PARTS, tablePage } from '@/lib/export';
+import { mediaFiles, readme, sentCsvPage, TABLE_PARTS, tablePage } from '@/lib/export';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -23,18 +23,18 @@ export async function GET(request: Request, ctx: RouteContext<'/w/[workspaceId]/
     if (part === 'list') return NextResponse.json({ business: workspace.name, files: TABLE_PARTS.map((p, i) => ({ i, file: p.file })) }, { headers });
     if (part === 'media') return NextResponse.json(await mediaFiles(workspaceId), { headers });
     if (part === 'csv') {
-      const { csv, cutShort } = await sentCsv(workspaceId, workspace.timezone);
-      return new Response(csv, { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'x-export-cut-short': cutShort ? '1' : '0' } });
+      const from = Math.max(0, Math.min(100_000_000, Number(q.get('from') ?? 0) || 0));
+      const { csv, next } = await sentCsvPage(workspaceId, workspace.timezone, from);
+      return new Response(csv, { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'x-export-next': next === null ? '' : String(next) } });
     }
     if (part === 'readme') {
       const missing = (q.get('missing') ?? '').split(',').filter(Boolean);
-      return new Response(readme(workspace.name, new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', missing, q.get('cut') === '1'), { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+      return new Response(readme(workspace.name, new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', missing), { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
     }
     const i = Number(part);
     const def = Number.isInteger(i) ? TABLE_PARTS[i] : undefined;
-    const page = Math.max(0, Math.min(10_000, Number(q.get('page') ?? 0) || 0));
     if (!def) return NextResponse.json({ error: 'Unknown part.' }, { status: 400 });
-    return NextResponse.json({ file: def.file, ...(await tablePage(workspaceId, def, page)) }, { headers });
+    return NextResponse.json({ file: def.file, ...(await tablePage(workspaceId, def, q.get('c'))) }, { headers });
   } catch (e) {
     console.error(`export ${part}:`, e instanceof Error ? e.message : 'error');
     return NextResponse.json({ error: 'That part of the export could not be read. Try again.' }, { status: 500, headers });

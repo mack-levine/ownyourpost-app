@@ -143,6 +143,11 @@ describe('follow_up_claim / follow_up_finish', () => {
     // Sent: its words and time can't change any more, but it can be turned off.
     await expect(set(OWNER, p, 'Other words', 5)).rejects.toThrow(/already_sent/);
     await set(OWNER, p, 'Here is the link', 5, false);
+    // Turning it off with other words (a stale form) keeps what went out, so it can't be turned back on reworded.
+    await set(OWNER, p, 'Sneaky words', 60, false);
+    expect(await svc(`select body, delay_minutes, enabled from post_follow_ups where post_id = $1`, [p])).toEqual([{ body: 'Here is the link', delay_minutes: 5, enabled: false }]);
+    await expect(set(OWNER, p, 'Sneaky words', 60)).rejects.toThrow(/already_sent/);
+    await set(OWNER, p, 'Here is the link', 5);
   });
 
   it('skips hand-posted, unsupported, disconnected, removed, marked-by-hand and unpublished targets', async () => {

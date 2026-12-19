@@ -86,12 +86,15 @@ begin
     insert into post_follow_ups (post_id, workspace_id, body, delay_minutes, enabled, set_by)
       values (p_post_id, p_workspace_id, v_body, p_delay_minutes, true, p_actor);
   else
+    -- Once it went out anywhere its words and delay stay as sent, even when it is only being turned off (a stale form
+    -- must not rewrite what went out, and turning it back on must not bring other words).
     update post_follow_ups set
-      body = case when length(v_body) between 1 and 5000 then v_body else body end,
-      delay_minutes = p_delay_minutes, enabled = p_enabled, set_by = p_actor, updated_at = now(),
+      body = case when not v_went_out and length(v_body) between 1 and 5000 then v_body else body end,
+      delay_minutes = case when v_went_out then delay_minutes else p_delay_minutes end,
+      enabled = p_enabled, set_by = p_actor, updated_at = now(),
       -- Saving it on restarts the delay from now (the card says the delay counts from Save), unless it already went
       -- out somewhere: then the rest keep the time the sent ones had.
-      set_at = case when p_enabled and (not v_old.enabled or not v_went_out) then now() else set_at end
+      set_at = case when not v_went_out and p_enabled then now() else set_at end
       where post_id = p_post_id;
   end if;
   -- A waiting retry, or a refusal where nothing went out, sent nothing: drop it, so it is worked out again from the

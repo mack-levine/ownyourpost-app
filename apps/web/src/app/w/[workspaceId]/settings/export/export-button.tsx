@@ -39,20 +39,24 @@ export function ExportButton({ current, others }: { current: Business; others: B
     for (const f of files) {
       setStatus(`${b.name}: ${f.file}`);
       const rows: unknown[] = [];
-      for (let page = 0; ; page++) {
-        const r = await getJson<{ rows: unknown[]; more: boolean; missing?: boolean }>(`${base}?part=${f.i}&page=${page}`);
+      for (let c: string | null = '0:0'; c !== null; ) {
+        const r: { rows: unknown[]; next: string | null; missing?: boolean } = await getJson(`${base}?part=${f.i}&c=${encodeURIComponent(c)}`);
         rows.push(...r.rows);
         if (r.missing) missing.push(f.file);
-        if (!r.more) break;
+        c = r.next;
       }
       await zip.add(`${folder}${f.file}`, JSON.stringify(rows, null, 2));
     }
     setStatus(`${b.name}: results/posts_sent.csv`);
-    const csv = await fetch(`${base}?part=csv`, { cache: 'no-store' });
-    if (!csv.ok) throw new Error('The posts spreadsheet could not be read. Try again.');
-    await zip.add(`${folder}results/posts_sent.csv`, await csv.text());
-    const cut = csv.headers.get('x-export-cut-short') === '1' ? '&cut=1' : '';
-    await zip.add(`${folder}README.txt`, await getText(`${base}?part=readme&missing=${encodeURIComponent(missing.join(','))}${cut}`));
+    const sheet: string[] = [];
+    for (let from: string | null = '0'; from; ) {
+      const csv: Response = await fetch(`${base}?part=csv&from=${from}`, { cache: 'no-store' });
+      if (!csv.ok) throw new Error('The posts spreadsheet could not be read. Try again.');
+      sheet.push(await csv.text());
+      from = csv.headers.get('x-export-next') || null;
+    }
+    await zip.add(`${folder}results/posts_sent.csv`, sheet.join(''));
+    await zip.add(`${folder}README.txt`, await getText(`${base}?part=readme&missing=${encodeURIComponent(missing.join(','))}`));
     if (!media) return;
     const { media: list, failed: unsigned } = await getJson<{ media: { path: string; url: string; bytes: number | null }[]; failed: string[] }>(`${base}?part=media`);
     const failed: string[] = [...unsigned];
