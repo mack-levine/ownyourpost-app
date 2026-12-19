@@ -121,6 +121,8 @@ language sql stable set search_path = public as $$
     and pt.removed_at is null and pt.by_hand_at is null
     and coalesce(pt.confirmation, '') in ('read_back', 'accepted_only')
     and s.status = 'active' and coalesce(s.publish_mode, 'auto') = 'auto' and s.platform::text = any (follow_up_platforms())
+    -- never to a platform the business blocked ("Never post to")
+    and not exists (select 1 from workspace_holds h where h.workspace_id = f.workspace_id and s.platform = any (h.blocked_platforms))
     and greatest(pt.published_at, f.set_at) + make_interval(mins => f.delay_minutes) <= p_now
     and not exists (select 1 from follow_up_sends fs where fs.target_id = pt.id)
 $$;
@@ -149,6 +151,7 @@ begin
     join post_targets pt on pt.id = fs.target_id and pt.status = 'published' and pt.removed_at is null
     join social_accounts s on s.id = pt.account_id and s.status = 'active'
     where fs.status = 'waiting' and fs.due_at <= v_now
+      and not exists (select 1 from workspace_holds h where h.workspace_id = fs.workspace_id and s.platform = any (h.blocked_platforms))
       -- Still due by the follow-up as saved now (a save may have changed the delay since this row was made).
       and greatest(pt.published_at, f.set_at) + make_interval(mins => f.delay_minutes) <= v_now
     order by fs.due_at
@@ -227,6 +230,7 @@ language sql stable set search_path = public as $$
     join post_targets pt on pt.id = fs.target_id and pt.status = 'published' and pt.removed_at is null
     join social_accounts s on s.id = pt.account_id and s.status = 'active'
     where fs.status = 'waiting' and fs.due_at <= engine_now()
+      and not exists (select 1 from workspace_holds h where h.workspace_id = fs.workspace_id and s.platform = any (h.blocked_platforms))
   )
 $$;
 revoke all on function engine_sweep_needed() from public, anon, authenticated;

@@ -111,6 +111,25 @@ describe('follow_up_claim / follow_up_finish', () => {
     expect((await claim()).map((r) => r.target_id)).not.toContain(t);
   });
 
+  it('never replies on a platform the business blocked, new or retry', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 10);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    const ws = (await svc(`select workspace_id from post_follow_ups where post_id = $1`, [p]))[0]!.workspace_id;
+    await svc(`insert into workspace_holds (workspace_id, blocked_platforms) values ($1, '{bluesky}')
+      on conflict (workspace_id) do update set blocked_platforms = '{bluesky}'`, [ws]);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    // A retry made before the block isn't sent either.
+    await svc(`update workspace_holds set blocked_platforms = '{}' where workspace_id = $1`, [ws]);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
+    await finish(t, 'waiting', new Date(Date.now() - 1000).toISOString());
+    await svc(`update workspace_holds set blocked_platforms = '{bluesky}' where workspace_id = $1`, [ws]);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    await svc(`update workspace_holds set blocked_platforms = '{}' where workspace_id = $1`, [ws]);
+  });
+
   it('does not claim a waiting send that the saved follow-up no longer makes due', async () => {
     const b = await account('bluesky');
     const p = await newPost();
