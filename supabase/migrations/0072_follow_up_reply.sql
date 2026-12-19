@@ -86,6 +86,8 @@ begin
       set_at = case when p_enabled and not v_old.enabled then now() else set_at end
       where post_id = p_post_id;
   end if;
+  -- A retry that is waiting has sent nothing: drop it, so it is worked out again from the new words, time and delay.
+  delete from follow_up_sends where post_id = p_post_id and status = 'waiting';
   insert into audit_log (org_id, workspace_id, actor_kind, actor_id, action, subject_type, subject_id, after)
     select w.org_id, p_workspace_id, 'user', p_actor, 'post.follow_up', 'post', p_post_id,
       jsonb_build_object('enabled', p_enabled, 'delay_minutes', p_delay_minutes, 'body', v_body)

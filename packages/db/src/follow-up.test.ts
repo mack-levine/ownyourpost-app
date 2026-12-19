@@ -79,6 +79,20 @@ describe('set_follow_up', () => {
 });
 
 describe('follow_up_claim / follow_up_finish', () => {
+  it('works out a waiting retry again from the new delay when the follow-up is turned off and on', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 10);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
+    await finish(t, 'waiting', new Date(Date.now() - 1000).toISOString());
+    await set(OWNER, p, 'Hi', 0, false);
+    await set(OWNER, p, 'Hi', 1440);
+    expect(await sendOf(t)).toBeUndefined();
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+  });
+
   it('claims a due reply once, under the last part of a thread, and never twice', async () => {
     const x = await account('x');
     const p = await newPost();

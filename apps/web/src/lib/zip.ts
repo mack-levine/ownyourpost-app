@@ -48,6 +48,7 @@ export class ZipWriter {
   async add(path: string, data: Blob | Uint8Array | string): Promise<void> {
     const name = new TextEncoder().encode(path.replace(/^\/+/, ''));
     const blob = typeof data === 'string' ? new Blob([data]) : data instanceof Blob ? data : new Blob([data as BlobPart]);
+    if (!name.length || name.length > 0xffff) throw new Error(`A file name in the export is too long: ${path.slice(0, 80)}…`);
     if (this.entries.length >= ZIP_MAX_FILES) throw new Error('Too many files for one export.');
     if (this.offset + 30 + name.length + blob.size + 46 + name.length + 22 > ZIP_MAX_BYTES) throw new Error('The export is over 4 GB. Export one business at a time, or leave out photos and videos.');
     let crc = 0;

@@ -50,4 +50,9 @@ describe('ZipWriter', () => {
     expect(files.get('media/clip ü.mp4')).toEqual(bytes);
     expect(files.get('empty.txt')!.length).toBe(0);
   });
+
+  it('refuses a name too long for the format', async () => {
+    await expect(new ZipWriter().add('a'.repeat(65_536), 'x')).rejects.toThrow(/too long/);
+    await expect(new ZipWriter().add('', 'x')).rejects.toThrow(/too long/);
+  });
 });

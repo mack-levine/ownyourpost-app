@@ -22,10 +22,13 @@ export async function GET(request: Request, ctx: RouteContext<'/w/[workspaceId]/
   try {
     if (part === 'list') return NextResponse.json({ business: workspace.name, files: TABLE_PARTS.map((p, i) => ({ i, file: p.file })) }, { headers });
     if (part === 'media') return NextResponse.json({ media: await mediaFiles(workspaceId) }, { headers });
-    if (part === 'csv') return new Response(await sentCsv(workspaceId, workspace.timezone), { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8' } });
+    if (part === 'csv') {
+      const { csv, cutShort } = await sentCsv(workspaceId, workspace.timezone);
+      return new Response(csv, { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'x-export-cut-short': cutShort ? '1' : '0' } });
+    }
     if (part === 'readme') {
       const missing = (q.get('missing') ?? '').split(',').filter(Boolean);
-      return new Response(readme(workspace.name, new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', missing), { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+      return new Response(readme(workspace.name, new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', missing, q.get('cut') === '1'), { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
     }
     const i = Number(part);
     const def = Number.isInteger(i) ? TABLE_PARTS[i] : undefined;

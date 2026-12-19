@@ -62,11 +62,17 @@ export function followUpParts(body: string, account: Pick<EngineAccount, 'platfo
 
 const backoffMs = (attempts: number) => Math.min(60, 5 * 2 ** Math.max(0, attempts - 1)) * 60_000;
 
-/** Sends every follow-up that is due, one at a time. Returns how many it finished (sent, failed or unknown). */
-export async function runFollowUps(d: FollowUpDeps, opts: { limit?: number; leaseSeconds?: number } = {}): Promise<number> {
-  const jobs = await d.store.claim(opts.limit ?? 20, opts.leaseSeconds ?? 120);
+/**
+ * Sends every follow-up that is due, one at a time: each is claimed just before it is sent, so a run the host stops
+ * leaves nothing claimed but unsent. Stops claiming once `stopAt` (ms, the store's clock) has passed.
+ * Returns how many it finished (sent, failed or unknown).
+ */
+export async function runFollowUps(d: FollowUpDeps, opts: { limit?: number; leaseSeconds?: number; stopAt?: number } = {}): Promise<number> {
   let n = 0;
-  for (const job of jobs) {
+  for (let i = 0; i < (opts.limit ?? 20); i++) {
+    if (opts.stopAt !== undefined && (await d.store.now()) >= opts.stopAt) break;
+    const [job] = await d.store.claim(1, opts.leaseSeconds ?? 120);
+    if (!job) break;
     let outcome: FollowUpOutcome;
     try {
       outcome = await sendOne(d, job);

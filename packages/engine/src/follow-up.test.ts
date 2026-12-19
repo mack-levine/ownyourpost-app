@@ -24,15 +24,20 @@ function harness(results: (PublishResult | Error)[], opts: { account?: EngineAcc
     classifyError: (): PlatformError => ({ class: 'retryable', code: 'x.network', ownerMessage: 'X timed out.', ownerAction: '', mayHavePublished: true }),
   } as unknown as Connector;
   const jobs: FollowUpJob[] = [];
+  const claims: number[] = [];
+  let clock = 10_000;
   const store: FollowUpStore = {
-    now: async () => 10_000,
-    claim: async () => jobs.splice(0),
+    now: async () => clock,
+    claim: async (limit) => { claims.push(limit); return jobs.splice(0, limit); },
     finish: async (id, o) => { finished.push({ id, o }); return true; },
     getAccount: async () => (opts.account === undefined ? ACCOUNT : opts.account),
     takeTokens: async () => (tokens.length && !tokens.shift() ? { ok: false, waitMs: 5_000 } : { ok: true }),
   };
-  const run = (...j: FollowUpJob[]) => { jobs.push(...j); return runFollowUps({ store, connector: () => conn, credentials: () => ({ accountId: 'a1', accessToken: async () => '' }), limits: () => [] }); };
-  return { run, sent, finished };
+  const run = (j: FollowUpJob[] | FollowUpJob, stopAt?: number) => {
+    jobs.push(...(Array.isArray(j) ? j : [j]));
+    return runFollowUps({ store, connector: () => conn, credentials: () => ({ accountId: 'a1', accessToken: async () => '' }), limits: () => [] }, { stopAt });
+  };
+  return { run, sent, finished, claims, tick: (ms: number) => { clock += ms; } };
 }
 
 const ok = (id: string): PublishResult => ({ ok: true, platformPostId: id, permalink: `https://x.com/mack/status/${id}`, state: 'published' });
@@ -55,13 +60,13 @@ describe('runFollowUps', () => {
 
   it('never sends again when the platform may have posted it, or when sending threw', async () => {
     const h = harness([refused({ class: 'retryable', mayHavePublished: true }), new Error('socket hang up')]);
-    await h.run(job(), job({ targetId: 't2' }));
+    await h.run([job(), job({ targetId: 't2' })]);
     expect(h.finished.map((f) => f.o.status)).toEqual(['unknown', 'unknown']);
   });
 
   it('tries a definite, retryable refusal again later, up to the limit', async () => {
     const h = harness([refused({ class: 'retryable', code: 'x.rate_limited', retryAfterMs: 1_000 }), refused({ class: 'retryable' })]);
-    await h.run(job(), job({ targetId: 't2', attempts: 5 }));
+    await h.run([job(), job({ targetId: 't2', attempts: 5 })]);
     expect(h.finished[0]!.o).toMatchObject({ status: 'waiting', retryAt: 10_000 + 5 * 60_000 });
     expect(h.finished[1]!.o.status).toBe('failed');
   });
@@ -92,6 +97,17 @@ describe('runFollowUps', () => {
       expect(h.sent).toEqual([]);
       expect(h.finished[0]!.o.status).toBe('failed');
     }
+  });
+});
+
+describe('runFollowUps claiming', () => {
+  it('claims one reply at a time, and none once the run’s time is up', async () => {
+    const h = harness([ok('r1'), ok('r2')]);
+    expect(await h.run([job(), job({ targetId: 't2' })])).toBe(2);
+    expect(h.claims).toEqual([1, 1, 1]);
+    const late = harness([ok('r1')]);
+    expect(await late.run(job(), 10_000)).toBe(0);
+    expect(late.claims).toEqual([]);
   });
 });
 

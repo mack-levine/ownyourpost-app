@@ -13,7 +13,8 @@ import { hasTokenKey } from '@/lib/token-box';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-const BUDGET_MS = 230_000;        // stop starting new waits here; leaves room inside maxDuration
+const BUDGET_MS = 230_000;
+const FOLLOW_UPS_STOP_MS = 250_000;  // no new follow-up reply claimed after this; each send has its 120-second lease        // stop starting new waits here; leaves room inside maxDuration
 // Longer than maxDuration: the host stops a run at 300 seconds, so a run can never outlive its lock and
 // two runs can never hold the same single-use refresh token.
 const LOCK_SECONDS = 310;
@@ -32,6 +33,8 @@ export async function POST(request: Request) {
   after(async () => {
     try {
       const { engine, queue, store, followUps } = publisher();
+      // Follow-ups stop claiming well before the host's 300-second cutoff, so none is left claimed but unsent.
+      const followUpsStopAt = (await store.now()) + FOLLOW_UPS_STOP_MS;
       const result = await runInline(engine, queue, {
         now: () => store.now(),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -41,7 +44,7 @@ export async function POST(request: Request) {
       });
       if (result.outcomes.length || result.leftForNextWake) console.warn('publish run', JSON.stringify(result));
       // Follow-up replies go after the posts, so a post due now never waits behind a reply.
-      const replies = await followUps().catch((e) => { console.error('follow-ups failed:', e instanceof Error ? e.message : 'error'); return 0; });
+      const replies = await followUps(followUpsStopAt).catch((e) => { console.error('follow-ups failed:', e instanceof Error ? e.message : 'error'); return 0; });
       if (replies) console.warn('follow-up replies', replies);
     } catch (e) {
       console.error('publish run failed:', e instanceof Error ? e.message : 'error');

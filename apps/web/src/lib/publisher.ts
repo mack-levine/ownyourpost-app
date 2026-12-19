@@ -50,13 +50,13 @@ export function publisher() {
     hooks: { onError: (e, where) => console.error(`publish ${where}:`, e instanceof Error ? e.message : 'error') },
   });
   // Follow-up replies (migration 0072): sent after the posts, with the same connectors and posting limits.
-  const followUps = () => runFollowUps({
+  const followUps = (stopAt?: number) => runFollowUps({
     store: pgFollowUpStore(supabaseRpc(db), store),
     connector: (platform) => connectorFor(platform),
     credentials: (account) => ({ accountId: account.id, accessToken: async () => { throw new Error('not used'); } }),
     limits: (conn, accountId) => engine.cfg.limits(conn.capabilities(), accountId),
     onError: (e, targetId) => console.error(`follow-up ${targetId}:`, e instanceof Error ? e.message : 'error'),
-  });
+  }, { stopAt });
   return { engine, queue, store, followUps };
 }
 

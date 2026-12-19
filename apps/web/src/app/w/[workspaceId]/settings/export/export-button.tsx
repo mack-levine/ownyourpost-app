@@ -46,8 +46,11 @@ export function ExportButton({ current, others }: { current: Business; others: B
       await zip.add(`${folder}${f.file}`, JSON.stringify(rows, null, 2));
     }
     setStatus(`${b.name}: results/posts_sent.csv`);
-    await zip.add(`${folder}results/posts_sent.csv`, await getText(`${base}?part=csv`));
-    await zip.add(`${folder}README.txt`, await getText(`${base}?part=readme&missing=${encodeURIComponent(missing.join(','))}`));
+    const csv = await fetch(`${base}?part=csv`, { cache: 'no-store' });
+    if (!csv.ok) throw new Error('The posts spreadsheet could not be read. Try again.');
+    await zip.add(`${folder}results/posts_sent.csv`, await csv.text());
+    const cut = csv.headers.get('x-export-cut-short') === '1' ? '&cut=1' : '';
+    await zip.add(`${folder}README.txt`, await getText(`${base}?part=readme&missing=${encodeURIComponent(missing.join(','))}${cut}`));
     if (!media) return;
     const { media: list } = await getJson<{ media: { path: string; url: string; bytes: number | null }[] }>(`${base}?part=media`);
     const failed: string[] = [];
@@ -70,7 +73,7 @@ export function ExportButton({ current, others }: { current: Business; others: B
     try {
       const zip = new ZipWriter();
       const list = all ? [current, ...others] : [current];
-      for (const b of list) await addBusiness(zip, b, list.length > 1 ? `${slug(b.name)}/` : '');
+      for (const b of list) await addBusiness(zip, b, list.length > 1 ? `${slug(b.name)}-${b.id.slice(0, 8)}/` : '');
       setStatus('Finishing the file');
       const blob = zip.finish();
       const name = `own-your-post-${list.length > 1 ? 'all-businesses' : slug(current.name)}-${new Date().toISOString().slice(0, 10)}.zip`;

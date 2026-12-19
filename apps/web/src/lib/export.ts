@@ -103,8 +103,10 @@ export function extensionOf(key: string, mime: string): string {
 }
 
 /** Every post that went out, one row per account, with its latest numbers: the same columns as the Results spreadsheet. */
-export async function sentCsv(workspaceId: string, tz: string): Promise<string> {
-  const { sent, results } = await loadSent(workspaceId, 36_500);
+export async function sentCsv(workspaceId: string, tz: string): Promise<{ csv: string; cutShort: boolean }> {
+  const { sent, results, error, cutShort } = await loadSent(workspaceId, 36_500);
+  // A failed read must never look like an empty business.
+  if (error) throw new Error('loadSent failed');
   const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-CA', {
     timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(new Date(iso)).replace(',', '') : '');
@@ -116,10 +118,10 @@ export async function sentCsv(workspaceId: string, tz: string): Promise<string> 
       s.hand ? 'by hand' : 'Own Your Post', s.campaign, s.caption, s.permalink, ...RESULT_METRICS.map((m) => r?.values[m]), r?.source, s.postId,
     ];
   });
-  return String.fromCharCode(0xfeff) + [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return { csv: String.fromCharCode(0xfeff) + [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n', cutShort };
 }
 
-export function readme(business: string, at: string, missing: string[]): string {
+export function readme(business: string, at: string, missing: string[], cutShort = false): string {
   return [
     `Own Your Post export: ${business}`,
     `Made ${at}.`,
@@ -128,7 +130,9 @@ export function readme(business: string, at: string, missing: string[]): string 
     'JSON files open in any text editor or code; the .csv opens in Excel, Numbers or Google Sheets.',
     'Ids tie the files together: a destination’s post_id is a post’s id, an account_id is an account’s id, and so on.',
     '',
-    'results/posts_sent.csv: every post that went out, one row per account, with its latest numbers.',
+    cutShort
+      ? 'results/posts_sent.csv: the most recent posts that went out, one row per account, with their latest numbers. This business has more than the spreadsheet holds: every post is in posts/destinations.json and every number in results/post_numbers.json.'
+      : 'results/posts_sent.csv: every post that went out, one row per account, with its latest numbers.',
     ...TABLE_PARTS.map((p) => `${p.file}: ${p.note}${missing.includes(p.file) ? ' (Not used in this business yet.)' : ''}`),
     '',
     'Not included, on purpose: sign-ins and tokens for your accounts, API keys, webhook secrets, AI model keys,',
