@@ -149,9 +149,15 @@ begin
     join post_targets pt on pt.id = fs.target_id and pt.status = 'published' and pt.removed_at is null
     join social_accounts s on s.id = pt.account_id and s.status = 'active'
     where fs.status = 'waiting' and fs.due_at <= v_now
+      -- Still due by the follow-up as saved now (a save may have changed the delay since this row was made).
+      and greatest(pt.published_at, f.set_at) + make_interval(mins => f.delay_minutes) <= v_now
     order by fs.due_at
     limit greatest(p_limit, 0)
+    -- The follow-up row is held (shared) until this claim commits, so a save can't change its words in between:
+    -- a save that is under way is skipped (it is claimed next run, with the new words), and a save that comes after
+    -- waits, then sees the send under way and refuses to reword it.
     for update of fs skip locked
+    for share of f skip locked
   ), claimed as (
     update follow_up_sends fs set status = 'sending', attempts = fs.attempts + 1,
       lease_until = v_now + make_interval(secs => p_lease_seconds), updated_at = v_now

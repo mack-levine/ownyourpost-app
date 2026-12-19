@@ -111,6 +111,20 @@ describe('follow_up_claim / follow_up_finish', () => {
     expect((await claim()).map((r) => r.target_id)).not.toContain(t);
   });
 
+  it('does not claim a waiting send that the saved follow-up no longer makes due', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 10);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    await claim();
+    await finish(t, 'waiting', new Date(Date.now() - 1000).toISOString());
+    // As if a save changed the delay while this retry row was being made.
+    await svc(`update post_follow_ups set set_at = now(), delay_minutes = 60 where post_id = $1`, [p]);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    expect(await sendOf(t)).toBe('waiting');
+  });
+
   it('restarts the delay from Save when an unsent follow-up is edited while on', async () => {
     const b = await account('bluesky');
     const p = await newPost();

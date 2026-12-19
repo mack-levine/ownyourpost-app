@@ -21,26 +21,20 @@ const ordered = (q: Q, order: string) => order.split(',').reduce((acc, c) => acc
 export const PAGE_ROWS = 1000;
 const CHUNK = 150;
 
-/** Every row's id under a scope, read once per request. */
-async function idsOf(db: Db, workspaceId: string, scope: Scope): Promise<string[]> {
-  const page = async (table: string, col: string, filter: (q: Q) => Q) => {
-    const out: string[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await filter(query(db, table, col).order(col).range(from, from + 999));
-      if (error) throw new Error(`${table}: ${error.message}`);
-      out.push(...(data ?? []).map((r) => String(r[col])));
-      if ((data ?? []).length < 1000) return out;
-    }
-  };
-  if (scope === 'post') return page('posts', 'id', (q) => q.eq('workspace_id', workspaceId));
-  if (scope === 'account') return page('social_accounts', 'id', (q) => q.eq('workspace_id', workspaceId));
-  const posts = await page('posts', 'id', (q) => q.eq('workspace_id', workspaceId));
-  const targets: string[] = [];
-  for (let i = 0; i < posts.length; i += CHUNK) targets.push(...(await page('post_targets', 'id', (q) => q.in('post_id', posts.slice(i, i + CHUNK)))));
-  if (scope === 'target') return targets;
-  const links: string[] = [];
-  for (let i = 0; i < targets.length; i += CHUNK) links.push(...(await page('links', 'id', (q) => q.in('target_id', targets.slice(i, i + CHUNK)))));
-  return links;
+/**
+ * The ids of one chunk (at most CHUNK) of the rows a scope hangs off, in id order: one read, whatever the size of the
+ * business. Destinations and links are tied to the business through their post (an inner join), not a list of ids.
+ */
+async function idsChunk(db: Db, workspaceId: string, scope: Exclude<Scope, 'workspace' | 'key'>, chunk: number): Promise<string[]> {
+  const [table, select, filter] = ({
+    post: ['posts', 'id', 'workspace_id'],
+    account: ['social_accounts', 'id', 'workspace_id'],
+    target: ['post_targets', 'id, posts!inner(workspace_id)', 'posts.workspace_id'],
+    link: ['links', 'id, post_targets!inner(posts!inner(workspace_id))', 'post_targets.posts.workspace_id'],
+  } satisfies Record<typeof scope, [string, string, string]>)[scope];
+  const { data, error } = await query(db, table, select).eq(filter, workspaceId).order('id').range(chunk * CHUNK, chunk * CHUNK + CHUNK - 1);
+  if (error) throw new Error(`${table}: ${error.message}`);
+  return (data ?? []).map((r) => String(r.id));
 }
 
 const SCOPE_COLUMN: Record<Exclude<Scope, 'workspace' | 'key'>, string> = { post: 'post_id', target: 'target_id', account: 'account_id', link: 'link_id' };
@@ -72,21 +66,24 @@ export async function tablePage(workspaceId: string, part: TablePart, cursor: st
     const rows = data ?? [];
     return { rows, next: rows.length === PAGE_ROWS ? `0:${from + PAGE_ROWS}` : null };
   }
-  // Rows hanging off ids (a post's destinations, a destination's numbers): read in chunks of ids, one page at a time.
-  const ids = await idsOf(db, workspaceId, part.scope);
+  // Rows hanging off ids (a post's destinations, a destination's numbers): one chunk of ids, one page of rows. Every
+  // read counts toward MAX_READS, the ids' reads too.
   const col = SCOPE_COLUMN[part.scope];
-  for (let reads = 0; chunk * CHUNK < ids.length; reads++) {
-    const { data, error } = await read((q) => q.in(col, ids.slice(chunk * CHUNK, (chunk + 1) * CHUNK)), from, from + PAGE_ROWS - 1);
+  for (let reads = 0; reads < MAX_READS; reads += 2) {
+    const ids = await idsChunk(db, workspaceId, part.scope, chunk);
+    if (ids.length === 0) return { rows: [], next: null };
+    const { data, error } = await read((q) => q.in(col, ids), from, from + PAGE_ROWS - 1);
     if (error) return fail(error);
     const rows = data ?? [];
     if (rows.length === PAGE_ROWS) return { rows, next: `${chunk}:${from + PAGE_ROWS}` };
+    // This chunk is done. A short chunk of ids was the last one.
+    const next = ids.length === CHUNK ? `${chunk + 1}:0` : null;
+    if (rows.length > 0 || !next) return { rows, next };
+    // An empty chunk: try the next one in this request, up to the limit, instead of sending back an empty page.
     chunk += 1;
     from = 0;
-    const next = chunk * CHUNK < ids.length ? `${chunk}:0` : null;
-    // An empty chunk: try the next one in this request, up to a limit, instead of sending back an empty page.
-    if (rows.length > 0 || !next || reads + 1 >= MAX_READS) return { rows, next };
   }
-  return { rows: [], next: null };
+  return { rows: [], next: `${chunk}:0` };
 }
 
 const missingTable = (e: { message: string; code?: string }) => e.code === '42P01' || e.code === 'PGRST205' || /does not exist|Could not find the table/i.test(e.message);

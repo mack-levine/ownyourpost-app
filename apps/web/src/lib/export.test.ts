@@ -54,7 +54,7 @@ beforeEach(() => {
 describe('tablePage', () => {
   it('walks a long child table one read per page, every row once', async () => {
     tables.posts = Array.from({ length: 400 }, (_, i) => ({ id: `p${pad(i)}`, workspace_id: W }));
-    tables.post_targets = tables.posts.map((p, i) => ({ id: `t${pad(i)}`, post_id: p.id }));
+    tables.post_targets = tables.posts.map((p, i) => ({ id: `t${pad(i)}`, post_id: p.id, posts: { workspace_id: W } }));
     // 2,500 numbers on the first destination, 1 on each other.
     tables.metrics_snapshots = [
       ...Array.from({ length: 2500 }, (_, i) => ({ id: pad(i), target_id: 't000000' })),
@@ -66,7 +66,8 @@ describe('tablePage', () => {
     for (let c: string | null = '0:0'; c !== null; pages++) {
       reads = [];
       const r = await tablePage(W, part, c);
-      expect(reads.filter((t) => t === 'metrics_snapshots').length).toBeLessThanOrEqual(1 + 3);
+      // One read for the chunk's ids and one for its rows: no rereading of the whole business per page.
+      expect(reads.length).toBeLessThanOrEqual(4);
       seen.push(...r.rows.map((x) => x.id));
       c = r.next;
     }
