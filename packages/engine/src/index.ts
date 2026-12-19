@@ -10,3 +10,4 @@ export * from './target';
 export * from './pg-store';
 export * from './inline';
 export * from './results';
+export * from './follow-up';

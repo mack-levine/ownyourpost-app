@@ -15,6 +15,8 @@ import { AUTO_THREADS, COMPOSER_ACCOUNT_COLUMNS } from '@/lib/composer-accounts'
 import { offerFromForm, wantsOffer } from '@/lib/replies/offer-form';
 import { explain, repliesOn, saveLinkOffer } from '@/lib/replies/service';
 import { instagramDestinations } from '@/lib/replies/store';
+import { readFollowUp } from '@/lib/follow-up-shared';
+import { saveFollowUp } from '@/lib/follow-up';
 
 export interface ComposeState { errors: string[] }
 
@@ -302,7 +304,7 @@ const targetsOf = (d: Draft) => d.accounts.map((a) => {
 });
 
 export async function createPostAction(workspaceId: string, _prev: ComposeState, form: FormData): Promise<ComposeState> {
-  const { userId, workspace } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { userId, workspace, role } = await requireWorkspaceAction(workspaceId, 'post.draft');
   // This form was already saved (the page never moved on): open that post, before any check or photo
   // description change, so a resend can't fail on a time that has since passed or undo a later edit.
   const sent = String(form.get('submission') ?? '');
@@ -320,6 +322,9 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
   const rule = readRepeat(form, d.scheduledAt ? String(form.get('date') ?? '') : null, errors);
   if (rule && d.threads.size) errors.push('A repeating post can’t be split into a thread yet. Write a shorter version, or turn off the repeat.');
   if (rule && d.trialReel) errors.push('A repeating post can’t be a trial reel yet. Pick “Normal reel”, or turn off the repeat.');
+  // Follow-up reply (migration 0072): owners and admins only, since it goes out on its own.
+  const follow = role === 'owner' || role === 'admin' ? readFollowUp(form, errors) : null;
+  if (rule && follow?.enabled) errors.push('A repeating post can’t carry a follow-up reply yet. Turn off the repeat, or add the reply on the post’s page later.');
   // Own Your Replies: an offer for the post's Instagram destination, checked before anything is saved.
   const ask = repliesOn(workspaceId) && wantsOffer(form) ? offerFromForm(form) : null;
   if (ask) {
@@ -354,7 +359,14 @@ export async function createPostAction(workspaceId: string, _prev: ComposeState,
   if (error || typeof postId !== 'string') return saveError(error?.message);
   if (d.label) await db.rpc('set_post_label', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_label: d.label });
   const replies = ask ? await attachOffer(userId, workspaceId, postId, ask.offer) : '';
-  redirect(`/w/${workspaceId}/posts/${postId}?notice=${d.scheduledAt ? 'created' : 'draft'}${replies}`);
+  const followUp = follow?.enabled ? await followUpNote(userId, workspaceId, postId, follow) : '';
+  redirect(`/w/${workspaceId}/posts/${postId}?notice=${d.scheduledAt ? 'created' : 'draft'}${followUp}${replies}`);
+}
+
+// The post is saved whatever happens here; the post's Follow-up card says if the reply wasn't.
+async function followUpNote(userId: string, workspaceId: string, postId: string, ask: NonNullable<ReturnType<typeof readFollowUp>>): Promise<string> {
+  const problem = await saveFollowUp(userId, workspaceId, postId, ask);
+  return problem ? `&follow_up_problem=${encodeURIComponent(`The post is saved, but the follow-up reply isn’t: ${problem}`)}` : '';
 }
 
 // The post is saved whatever happens here; the post's Replies card says what still needs doing.
@@ -372,12 +384,13 @@ async function attachOffer(userId: string, workspaceId: string, postId: string, 
 
 // Changes a post that has not gone out: its words, each account's own wording, its accounts, photos, label and time.
 export async function revisePostAction(workspaceId: string, postId: string, _prev: ComposeState, form: FormData): Promise<ComposeState> {
-  const { userId, workspace } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  const { userId, workspace, role } = await requireWorkspaceAction(workspaceId, 'post.draft');
   const db = adminClient();
   const { data: post } = await db.from('posts').select('id, scheduled_at').eq('id', postId).eq('workspace_id', workspaceId).is('deleted_at', null).maybeSingle();
   if (!post) return { errors: ['That post is no longer here.'] };
   const errors: string[] = [];
   const d = await readDraft(workspaceId, workspace.timezone, form, errors, post.scheduled_at);
+  const follow = role === 'owner' || role === 'admin' ? readFollowUp(form, errors) : null;
   if (errors.length) return { errors };
 
   await saveDescriptions(workspaceId, userId, form, d.mediaIds);
@@ -387,5 +400,6 @@ export async function revisePostAction(workspaceId: string, postId: string, _pre
   });
   if (error) return saveError(error.message);
   await db.rpc('set_post_label', { p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_label: d.label });
-  redirect(`/w/${workspaceId}/posts/${postId}?notice=${d.scheduledAt ? 'updated' : 'draft'}`);
+  const followUp = follow ? await followUpNote(userId, workspaceId, postId, follow) : '';
+  redirect(`/w/${workspaceId}/posts/${postId}?notice=${d.scheduledAt ? 'updated' : 'draft'}${followUp}`);
 }

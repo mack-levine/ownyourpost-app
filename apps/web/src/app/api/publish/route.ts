@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
   after(async () => {
     try {
-      const { engine, queue, store } = publisher();
+      const { engine, queue, store, followUps } = publisher();
       const result = await runInline(engine, queue, {
         now: () => store.now(),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -40,6 +40,9 @@ export async function POST(request: Request) {
         onError: (e, job) => console.error(`publish job ${job.targetId}:`, e instanceof Error ? e.message : 'error'),
       });
       if (result.outcomes.length || result.leftForNextWake) console.warn('publish run', JSON.stringify(result));
+      // Follow-up replies go after the posts, so a post due now never waits behind a reply.
+      const replies = await followUps().catch((e) => { console.error('follow-ups failed:', e instanceof Error ? e.message : 'error'); return 0; });
+      if (replies) console.warn('follow-up replies', replies);
     } catch (e) {
       console.error('publish run failed:', e instanceof Error ? e.message : 'error');
     } finally {

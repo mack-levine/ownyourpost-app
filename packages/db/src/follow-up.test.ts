@@ -1,0 +1,156 @@
+// Migration 0072: a post's follow-up reply. Who may set it, when it is due, and that a send is never handed out twice.
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { asService, asUser, createTestDb, type TestDb } from './testing.ts';
+
+const OWNER = randomUUID();
+const ADMIN = randomUUID();
+const EDITOR = randomUUID();
+const STRANGER = randomUUID();
+let db: TestDb;
+let ws: string;
+let other: string;
+
+async function svc<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+  return asService(db, async (tx) => (await tx.query<T>(sql, params)).rows);
+}
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+
+async function account(platform: string, mode = 'auto', status = 'active', workspace = ws) {
+  return (await svc<{ id: string }>(
+    `insert into social_accounts (workspace_id, platform, platform_account_id, handle, account_type, token_ref, publish_mode, status)
+     values ($1::uuid, $2::platform, $3, 'zip', 'business', 'vault:test', $4, $5::account_status) returning id`,
+    [workspace, platform, randomUUID(), mode, status]))[0]!.id;
+}
+async function newPost(workspace = ws, owner = OWNER) {
+  return (await svc<{ id: string }>(`insert into posts (workspace_id, author_kind, author_id, base_caption) values ($1, 'user', $2, 'Words') returning id`, [workspace, owner]))[0]!.id;
+}
+async function published(postId: string, accountId: string, minutesAgo: number, extra: { confirmation?: string; overrides?: unknown; status?: string } = {}) {
+  return (await svc<{ id: string }>(
+    `insert into post_targets (post_id, account_id, status, post_type, platform_post_id, published_at, confirmation, overrides)
+     values ($1, $2, $3::target_status, 'text', $4, $5::timestamptz, $6, $7::jsonb) returning id`,
+    [postId, accountId, extra.status ?? 'published', `root-${randomUUID()}`, ago(minutesAgo), extra.confirmation ?? 'read_back', JSON.stringify(extra.overrides ?? {})]))[0]!.id;
+}
+const set = (actor: string, postId: string, body: string, delay: number, enabled = true, workspace = ws) =>
+  svc(`select set_follow_up($1, $2, $3, $4, $5, $6)`, [actor, workspace, postId, body, delay, enabled]);
+const claim = async () => svc<{ target_id: string; parent_id: string; root_id: string; body: string; attempts: number; platform: string }>(`select * from follow_up_claim(50, 120)`);
+const finish = async (target: string, status: string, retryAt: string | null = null) =>
+  (await svc<{ ok: boolean }>(`select follow_up_finish($1, $2, '["r1"]'::jsonb, 'https://x.com/r1', $3, $4::timestamptz) as ok`, [target, status, status === 'sent' ? null : 'why', retryAt]))[0]!.ok;
+const needed = async () => (await svc<{ n: boolean }>(`select engine_sweep_needed() as n`))[0]!.n;
+const sendOf = async (target: string) => (await svc<{ status: string }>(`select status from follow_up_sends where target_id = $1`, [target]))[0]?.status;
+
+beforeAll(async () => {
+  db = await createTestDb();
+  await db.exec(`insert into auth.users (id, email) values ('${OWNER}', 'o@example.test'), ('${ADMIN}', 'a@example.test'), ('${EDITOR}', 'e@example.test'), ('${STRANGER}', 's@example.test')`);
+  ws = (await svc<{ id: string }>(`select create_workspace($1, null, 'Founder Co', 'Pine Hill Pottery', 'America/New_York', null) as id`, [OWNER]))[0]!.id;
+  other = (await svc<{ id: string }>(`select create_workspace($1, null, 'Other Co', 'Other Shop', 'America/New_York', null) as id`, [STRANGER]))[0]!.id;
+  await svc(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'editor')`, [ws, ADMIN, EDITOR]);
+});
+afterAll(async () => db.close());
+
+describe('set_follow_up', () => {
+  it('lets owners and admins set it, records it, and refuses everyone else', async () => {
+    const p = await newPost();
+    await set(ADMIN, p, '  Link: https://example.com  ', 15);
+    expect(await svc(`select body, delay_minutes, enabled from post_follow_ups where post_id = $1`, [p])).toEqual([{ body: 'Link: https://example.com', delay_minutes: 15, enabled: true }]);
+    expect((await svc(`select action from audit_log where subject_id = $1`, [p])).map((r) => r.action)).toEqual(['post.follow_up']);
+    await expect(set(EDITOR, p, 'x', 0)).rejects.toThrow(/not_allowed/);
+    await expect(set(STRANGER, p, 'x', 0)).rejects.toThrow(/not_allowed/);
+    await expect(set(STRANGER, p, 'x', 0, true, other)).rejects.toThrow(/unknown_post/);
+    await expect(set(OWNER, p, '   ', 0)).rejects.toThrow(/bad_body/);
+    await expect(set(OWNER, p, 'x', -1)).rejects.toThrow(/bad_delay/);
+    await expect(set(OWNER, p, 'x', 10081)).rejects.toThrow(/bad_delay/);
+    await expect(asUser(db, OWNER, (tx) => tx.query(`select set_follow_up($1, $2, $3, 'x', 0, true)`, [OWNER, ws, p]))).rejects.toThrow(/permission denied/);
+    // Turning off a post that never had one saves nothing.
+    const q = await newPost();
+    await set(OWNER, q, '', 0, false);
+    expect(await svc(`select 1 from post_follow_ups where post_id = $1`, [q])).toEqual([]);
+  });
+
+  it('lets members of the business read it, and nobody else', async () => {
+    const p = await newPost();
+    await set(OWNER, p, 'Read me', 0);
+    const mine = await asUser(db, EDITOR, async (tx) => (await tx.query(`select body from post_follow_ups where post_id = $1`, [p])).rows);
+    expect(mine).toEqual([{ body: 'Read me' }]);
+    const theirs = await asUser(db, STRANGER, async (tx) => (await tx.query(`select body from post_follow_ups where post_id = $1`, [p])).rows);
+    expect(theirs).toEqual([]);
+    await expect(asUser(db, OWNER, (tx) => tx.query(`update post_follow_ups set body = 'x' where post_id = $1`, [p]))).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('follow_up_claim / follow_up_finish', () => {
+  it('claims a due reply once, under the last part of a thread, and never twice', async () => {
+    const x = await account('x');
+    const p = await newPost();
+    const t = await published(p, x, 20, { overrides: { threadPosted: [{ id: 'part-1' }, { id: 'part-2' }] } });
+    await set(OWNER, p, 'Here is the link', 5);
+    // set_at is now: the delay counts from saving, not from when the post went out 20 minutes ago.
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    await svc(`update post_follow_ups set set_at = now() - interval '6 minutes' where post_id = $1`, [p]);
+    expect(await needed()).toBe(true);
+    const got = (await claim()).filter((r) => r.target_id === t);
+    expect(got).toEqual([expect.objectContaining({ parent_id: 'part-2', root_id: 'part-1', body: 'Here is the link', attempts: 1, platform: 'x' })]);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    expect(await finish(t, 'sent')).toBe(true);
+    expect(await finish(t, 'sent')).toBe(false);
+    expect(await svc(`select status, reply_ids, permalink from follow_up_sends where target_id = $1`, [t])).toEqual([{ status: 'sent', reply_ids: ['r1'], permalink: 'https://x.com/r1' }]);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    // Sent: its words and time can't change any more, but it can be turned off.
+    await expect(set(OWNER, p, 'Other words', 5)).rejects.toThrow(/already_sent/);
+    await set(OWNER, p, 'Here is the link', 5, false);
+  });
+
+  it('skips hand-posted, unsupported, disconnected, removed, marked-by-hand and unpublished targets', async () => {
+    const p = await newPost();
+    const skipped = [
+      await published(p, await account('x', 'assisted'), 30),
+      await published(p, await account('threads'), 30),
+      await published(p, await account('bluesky', 'auto', 'needs_reauth'), 30),
+      await published(p, await account('mastodon'), 30, { confirmation: 'owner_marked' }),
+      await published(p, await account('bluesky'), 30, { status: 'failed' }),
+    ];
+    const removed = await published(p, await account('mastodon'), 30);
+    await svc(`update post_targets set removed_at = now() where id = $1`, [removed]);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    const got = (await claim()).map((r) => r.target_id);
+    for (const s of [...skipped, removed]) expect(got).not.toContain(s);
+  });
+
+  it('retries a waiting send at its time, and marks a send whose lease ran out as unknown', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 10);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
+    expect(await finish(t, 'waiting', new Date(Date.now() + 3_600_000).toISOString())).toBe(true);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    await svc(`update follow_up_sends set due_at = now() - interval '1 second' where target_id = $1`, [t]);
+    const again = (await claim()).find((r) => r.target_id === t);
+    expect(again?.attempts).toBe(2);
+    // The run stopped mid-send: the lease runs out and it is never handed out again.
+    await svc(`update follow_up_sends set lease_until = now() - interval '1 second' where target_id = $1`, [t]);
+    expect(await needed()).toBe(true);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    expect(await sendOf(t)).toBe('unknown');
+    expect(await finish(t, 'sent')).toBe(false);
+  });
+
+  it('does not wake the run for a retry whose follow-up was turned off', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 10);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    await claim();
+    await finish(t, 'waiting', new Date(Date.now() - 1000).toISOString());
+    await set(OWNER, p, 'Hi', 0, false);
+    // Clear everything else that could be due in this database.
+    await svc(`update follow_up_sends set status = 'sent', lease_until = null where target_id <> $1`, [t]);
+    await svc(`update post_follow_ups set enabled = false`);
+    await svc(`update post_targets set alerted_at = now()`);
+    expect(await needed()).toBe(false);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+  });
+});

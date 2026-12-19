@@ -42,6 +42,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<'
           {repliesOn(workspaceId) && <Link className="button secondary" href={`/w/${workspaceId}/settings/replies`}><Icon name="link" /> Own Your Replies</Link>}
           {can(role, 'api_keys.manage') && <Link className="button secondary" href={`/w/${workspaceId}/settings/api`}>API and webhooks</Link>}
           {can(role, 'members.manage') && <Link className="button secondary" href={`/w/${workspaceId}/activity`}><Icon name="activity" /> Activity log</Link>}
+          {can(role, 'members.manage') && <Link className="button secondary" href={`/w/${workspaceId}/settings/export`}>Export everything</Link>}
         </div>
       </div>
       {n && <p className={`notice ${n.kind}`} role="status">{n.text}</p>}

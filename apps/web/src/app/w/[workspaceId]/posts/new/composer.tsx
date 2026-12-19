@@ -12,6 +12,8 @@ import { TAG_RE, handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson
 import { AUTO, editPart, resolveSplit, savedSplit, setNumbered, type SplitState } from '@/lib/auto-split';
 import { startingAccounts } from '@/lib/starting-accounts';
 import { RepliesPanel, type ComposerReplies } from './replies-panel';
+import { FollowUpPanel } from './follow-up-panel';
+import type { FollowUpAsk } from '@/lib/follow-up-shared';
 import { createPostAction, revisePostAction, type ComposeState } from './actions';
 import { MusicDialog, type MusicResult, type MusicSettings } from './music-panel';
 
@@ -100,7 +102,7 @@ function clock(tz: string, plusMinutes: number): { date: string; time: string } 
 }
 const plusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey, boards = {}, replies, people = NO_PEOPLE }: {
+export function Composer({ workspaceId, business, color, accounts, library, labels, today, start, timezone, childConsent, needsApproval, initial, edit, submissionKey, boards = {}, replies, people = NO_PEOPLE, followUp }: {
   workspaceId: string; business: string; color: string; accounts: ComposerAccount[]; library: LibraryPhoto[]; labels: string[];
   /** The business's People list: who can be tagged as @[Name], with each one's handle per platform. */
   people?: TaggedPerson[];
@@ -117,6 +119,8 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   submissionKey?: string;
   /** Own Your Replies, when it is switched on (new posts only; an offer is changed on the post's page). */
   replies?: ComposerReplies;
+  /** Follow-up reply (migration 0072), for owners and admins only: what is saved on the post so far. */
+  followUp?: { initial: FollowUpAsk | null };
 }) {
   const save = useMemo(
     () => (edit ? revisePostAction.bind(null, workspaceId, edit.postId) : createPostAction.bind(null, workspaceId)),
@@ -611,6 +615,8 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           <RepliesPanel replies={replies} business={business} caption={caption}
             onInsertCaption={(line) => setCaption((c) => (c.includes(line) ? c : `${c.trimEnd()}${c.trim() ? '\n\n' : ''}${line}`))} />
         )}
+
+        {followUp && <FollowUpPanel initial={followUp.initial} accounts={chosen} />}
 
         <section className="card">
           <h2>When</h2>

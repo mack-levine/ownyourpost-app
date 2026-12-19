@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import type { Connector, PlatformError, PublishResult, TargetInput } from '@sentstamp/connectors';
+import { followUpParts, runFollowUps, type FollowUpJob, type FollowUpOutcome, type FollowUpStore } from './follow-up';
+import type { EngineAccount } from './types';
+
+const ACCOUNT: EngineAccount = { id: 'a1', workspaceId: 'w', workspaceName: 'W', platform: 'x', handle: 'mack', status: 'active', tokenExpiresAt: null, publishMode: 'auto' };
+const job = (over: Partial<FollowUpJob> = {}): FollowUpJob => ({
+  targetId: 't1', accountId: 'a1', platform: 'x', parentId: 'p2', rootId: 'p1', body: 'Link: https://example.com', attempts: 1, firstDueAt: 1_000, ...over,
+});
+
+function harness(results: (PublishResult | Error)[], opts: { account?: EngineAccount | null; tokens?: boolean[] } = {}) {
+  const sent: { input: TargetInput; key: string }[] = [];
+  const finished: { id: string; o: FollowUpOutcome }[] = [];
+  const tokens = [...(opts.tokens ?? [])];
+  const conn = {
+    capabilities: () => ({ platform: 'x' }),
+    publish: async (_c: unknown, input: TargetInput, key: string) => {
+      sent.push({ input, key });
+      const r = results.shift();
+      if (!r) throw new Error('no more answers');
+      if (r instanceof Error) throw r;
+      return r;
+    },
+    classifyError: (): PlatformError => ({ class: 'retryable', code: 'x.network', ownerMessage: 'X timed out.', ownerAction: '', mayHavePublished: true }),
+  } as unknown as Connector;
+  const jobs: FollowUpJob[] = [];
+  const store: FollowUpStore = {
+    now: async () => 10_000,
+    claim: async () => jobs.splice(0),
+    finish: async (id, o) => { finished.push({ id, o }); return true; },
+    getAccount: async () => (opts.account === undefined ? ACCOUNT : opts.account),
+    takeTokens: async () => (tokens.length && !tokens.shift() ? { ok: false, waitMs: 5_000 } : { ok: true }),
+  };
+  const run = (...j: FollowUpJob[]) => { jobs.push(...j); return runFollowUps({ store, connector: () => conn, credentials: () => ({ accountId: 'a1', accessToken: async () => '' }), limits: () => [] }); };
+  return { run, sent, finished };
+}
+
+const ok = (id: string): PublishResult => ({ ok: true, platformPostId: id, permalink: `https://x.com/mack/status/${id}`, state: 'published' });
+const refused = (e: Partial<PlatformError>): PublishResult => ({ ok: false, error: { class: 'user_fixable', code: 'x.forbidden', ownerMessage: 'X said no.', ownerAction: 'Reconnect X.', mayHavePublished: false, ...e } });
+
+describe('runFollowUps', () => {
+  it('replies under the last part, as a text post, with a key of its own', async () => {
+    const h = harness([ok('r1')]);
+    expect(await h.run(job())).toBe(1);
+    expect(h.sent).toEqual([{ key: 'followup:t1:0', input: expect.objectContaining({ caption: 'Link: https://example.com', postType: 'text', media: [], overrides: { replyTo: { id: 'p2', rootId: 'p1' } } }) }]);
+    expect(h.finished).toEqual([{ id: 't1', o: { status: 'sent', replyIds: ['r1'], permalink: 'https://x.com/mack/status/r1' } }]);
+  });
+
+  it('chains a long reply, each part under the one before', async () => {
+    const h = harness([ok('r1'), ok('r2')]);
+    await h.run(job({ body: `${'a'.repeat(250)}. ${'b'.repeat(250)}.` }));
+    expect(h.sent.map((s) => s.input.overrides.replyTo)).toEqual([{ id: 'p2', rootId: 'p1' }, { id: 'r1', rootId: 'p1' }]);
+    expect(h.finished[0]!.o).toMatchObject({ status: 'sent', replyIds: ['r1', 'r2'] });
+  });
+
+  it('never sends again when the platform may have posted it, or when sending threw', async () => {
+    const h = harness([refused({ class: 'retryable', mayHavePublished: true }), new Error('socket hang up')]);
+    await h.run(job(), job({ targetId: 't2' }));
+    expect(h.finished.map((f) => f.o.status)).toEqual(['unknown', 'unknown']);
+  });
+
+  it('tries a definite, retryable refusal again later, up to the limit', async () => {
+    const h = harness([refused({ class: 'retryable', code: 'x.rate_limited', retryAfterMs: 1_000 }), refused({ class: 'retryable' })]);
+    await h.run(job(), job({ targetId: 't2', attempts: 5 }));
+    expect(h.finished[0]!.o).toMatchObject({ status: 'waiting', retryAt: 10_000 + 5 * 60_000 });
+    expect(h.finished[1]!.o.status).toBe('failed');
+  });
+
+  it('fails with the platform’s words on a refusal, and says which parts went out', async () => {
+    const h = harness([ok('r1'), refused({})]);
+    await h.run(job({ body: `${'a'.repeat(250)}. ${'b'.repeat(250)}.` }));
+    expect(h.finished[0]!.o).toMatchObject({ status: 'failed', replyIds: ['r1'], error: expect.stringMatching(/^Reply 1 of 2 went out\. Reply 2 did not\. X said no\./) });
+  });
+
+  it('waits for the posting limit without counting it as a try', async () => {
+    const h = harness([], { tokens: [false] });
+    await h.run(job());
+    expect(h.sent).toEqual([]);
+    expect(h.finished[0]!.o).toMatchObject({ status: 'waiting', retryAt: 16_000 });
+  });
+
+  it('refuses unsupported platforms, broken or hand-posted accounts, and words that are far too long', async () => {
+    const h1 = harness([]);
+    await h1.run(job({ platform: 'threads' }));
+    const h2 = harness([], { account: { ...ACCOUNT, status: 'needs_reauth' } });
+    await h2.run(job());
+    const h3 = harness([], { account: { ...ACCOUNT, publishMode: 'assisted' } });
+    await h3.run(job());
+    const h4 = harness([]);
+    await h4.run(job({ body: 'word '.repeat(400) }));
+    for (const h of [h1, h2, h3, h4]) {
+      expect(h.sent).toEqual([]);
+      expect(h.finished[0]!.o.status).toBe('failed');
+    }
+  });
+});
+
+describe('followUpParts', () => {
+  it('resolves tagged people and splits to the account’s own limit', () => {
+    expect(followUpParts('Thanks @[Jane Doe]!', { platform: 'x', tags: { 'jane doe': 'janedoe' } })).toEqual(['Thanks @janedoe!']);
+    expect(followUpParts('a '.repeat(200), { platform: 'x', captionMax: 25_000 })).toHaveLength(1);
+    expect(followUpParts('   ', { platform: 'x' })).toBeNull();
+  });
+});

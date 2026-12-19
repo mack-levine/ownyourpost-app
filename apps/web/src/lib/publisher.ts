@@ -4,7 +4,7 @@ import {
   BlueskyConnector, DiscordConnector, FacebookPageConnector, InstagramConnector, LinkedInConnector, MastodonConnector, PinterestConnector, PLATFORM_LABELS, SlackConnector,
   TelegramConnector, ThreadsConnector, TikTokConnector, XConnector, YouTubeConnector, type Connector, type Platform,
 } from '@sentstamp/connectors';
-import { InlineQueue, PgStore, PublishEngine, supabaseRpc } from '@sentstamp/engine';
+import { InlineQueue, PgStore, PublishEngine, pgFollowUpStore, runFollowUps, supabaseRpc } from '@sentstamp/engine';
 import { blueskySessions, type SecretStore } from '@/lib/bluesky-sessions';
 import { facebookSessions } from '@/lib/facebook-sessions';
 import { discordSessions, mastodonSessions, slackSessions, telegramSessions } from '@/lib/free-sessions';
@@ -33,13 +33,14 @@ export function publisher() {
   const connector = liveConnectors(db);
   const store = new PgStore(supabaseRpc(db));
   const queue = new InlineQueue();
+  const connectorFor = (platform: Platform): Connector => {
+    const c = connector(platform);
+    if (!c) throw new Error(`Own Your Post does not post to ${PLATFORM_LABELS[platform]} itself yet.`);
+    return c;
+  };
   const engine = new PublishEngine({
     store, queue,
-    connector: (platform: Platform): Connector => {
-      const c = connector(platform);
-      if (!c) throw new Error(`Own Your Post does not post to ${PLATFORM_LABELS[platform]} itself yet.`);
-      return c;
-    },
+    connector: connectorFor,
     // The connectors sign in through their session providers; no bare access token is handed around.
     credentials: (account) => ({ accountId: account.id, accessToken: async () => { throw new Error('not used'); } }),
     // Alerts are pushed by /api/notify, which the same every-minute wake calls.
@@ -48,7 +49,15 @@ export function publisher() {
     newToken: randomUUID,
     hooks: { onError: (e, where) => console.error(`publish ${where}:`, e instanceof Error ? e.message : 'error') },
   });
-  return { engine, queue, store };
+  // Follow-up replies (migration 0072): sent after the posts, with the same connectors and posting limits.
+  const followUps = () => runFollowUps({
+    store: pgFollowUpStore(supabaseRpc(db), store),
+    connector: (platform) => connectorFor(platform),
+    credentials: (account) => ({ accountId: account.id, accessToken: async () => { throw new Error('not used'); } }),
+    limits: (conn, accountId) => engine.cfg.limits(conn.capabilities(), accountId),
+    onError: (e, targetId) => console.error(`follow-up ${targetId}:`, e instanceof Error ? e.message : 'error'),
+  });
+  return { engine, queue, store, followUps };
 }
 
 /** The saved, sealed sign-ins, read and renewed through the service role. */

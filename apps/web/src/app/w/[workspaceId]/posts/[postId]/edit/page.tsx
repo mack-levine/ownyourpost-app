@@ -11,6 +11,7 @@ import { EDITABLE } from '@/lib/status';
 import { loadPeople } from '@/lib/people';
 import { userClient } from '@/lib/supabase/server';
 import { Composer } from '../../new/composer';
+import { loadFollowUp } from '@/lib/follow-up';
 
 export const metadata: Metadata = { title: 'Edit post' };
 
@@ -72,7 +73,13 @@ export default async function EditPostPage({ params }: PageProps<'/w/[workspaceI
         timezone={workspace.timezone} childConsent={c.childConsent} needsApproval={!direct}
         initial={await composerInitial(source, new Set(c.accounts.map((a) => a.id)))}
         edit={{ postId, hasTime: !!source.scheduled_at, waiting: live.some((t) => t.status === 'pending_approval') }}
+        followUp={role === 'owner' || role === 'admin' ? { initial: await followUpInitial(workspaceId, postId) } : undefined}
       />
     </>
   );
+}
+
+async function followUpInitial(workspaceId: string, postId: string) {
+  const { followUp } = await loadFollowUp(workspaceId, postId);
+  return followUp ? { enabled: followUp.enabled, body: followUp.body, delay: followUp.delay_minutes } : null;
 }

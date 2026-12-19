@@ -23,6 +23,7 @@ import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTim
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
 import { RepliesCard } from './replies-card';
+import { FollowUpCard } from './follow-up-card';
 
 export const metadata: Metadata = { title: 'Post' };
 
@@ -113,7 +114,7 @@ interface Target {
 // The proof page: every account's state, its link once live, its numbers, and what to do when it needs you.
 export default async function PostPage({ params, searchParams }: PageProps<'/w/[workspaceId]/posts/[postId]'>) {
   const { workspaceId, postId } = await params;
-  const { notice, replies_notice, replies_problem } = await searchParams;
+  const { notice, replies_notice, replies_problem, follow_up_notice, follow_up_problem } = await searchParams;
   const { workspace, role } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const supabase = await userClient();
   const { data: post } = await supabase.from('posts')
@@ -722,6 +723,12 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
               </section>
             );
           })}
+          {!deleted && live.length > 0 && (
+            <FollowUpCard workspaceId={workspaceId} postId={postId} tz={tz} mayChange={can(role, 'post.schedule_without_approval')}
+              targets={live.map((t) => ({ id: t.id, platform: t.social_accounts?.platform ?? 'x', handle: t.social_accounts?.handle ?? '',
+                auto: t.social_accounts?.publish_mode === 'auto' && !t.by_hand_at, status: t.status }))}
+              notice={typeof follow_up_notice === 'string' ? follow_up_notice : undefined} problem={typeof follow_up_problem === 'string' ? follow_up_problem : undefined} />
+          )}
           {!deleted && (
             <RepliesCard workspaceId={workspaceId} postId={postId} business={workspace.name} role={role} tz={tz}
               notice={typeof replies_notice === 'string' ? replies_notice : undefined} problem={typeof replies_problem === 'string' ? replies_problem : undefined} />
