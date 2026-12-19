@@ -17,6 +17,7 @@ type Answer = { data: Row[] | null; error: { message: string; code?: string } | 
 /** The few query-builder calls used here, without supabase-js's deep generic types (no schema types in this app). */
 interface Q extends PromiseLike<Answer> { eq(c: string, v: unknown): Q; in(c: string, v: readonly unknown[]): Q; order(c: string): Q; range(a: number, b: number): Q }
 const query = (db: Db, table: string, columns: string) => db.from(table).select(columns) as unknown as Q;
+const ordered = (q: Q, order: string) => order.split(',').reduce((acc, c) => acc.order(c.trim()), q);
 export const PAGE_ROWS = 1000;
 const CHUNK = 150;
 
@@ -48,7 +49,7 @@ const SCOPE_COLUMN: Record<Exclude<Scope, 'workspace' | 'key'>, string> = { post
 export async function tablePage(workspaceId: string, part: TablePart, pageNo: number): Promise<{ rows: Row[]; more: boolean; missing?: boolean }> {
   const db = adminClient();
   const all: Row[] = [];
-  const read = async (apply: (q: Q) => Q, from: number, to: number): Promise<Answer> => apply(query(db, part.table, part.columns).order(part.order).range(from, to));
+  const read = async (apply: (q: Q) => Q, from: number, to: number): Promise<Answer> => apply(ordered(query(db, part.table, part.columns), part.order).range(from, to));
   if (part.scope === 'workspace' || part.scope === 'key') {
     const col = part.scope === 'key' ? 'id' : 'workspace_id';
     const { data, error } = await read((q) => q.eq(col, workspaceId), pageNo * PAGE_ROWS, pageNo * PAGE_ROWS + PAGE_ROWS - 1);
@@ -73,27 +74,31 @@ export async function tablePage(workspaceId: string, part: TablePart, pageNo: nu
 const missingTable = (e: { message: string; code?: string }) => e.code === '42P01' || e.code === 'PGRST205' || /does not exist|Could not find the table/i.test(e.message);
 
 /** Each photo and video with a one-hour download address, named media/<id>.<ext>. */
-export async function mediaFiles(workspaceId: string): Promise<{ path: string; url: string; bytes: number | null }[]> {
+export async function mediaFiles(workspaceId: string): Promise<{ media: { path: string; url: string; bytes: number | null }[]; failed: string[] }> {
   const db = adminClient();
   const rows: { id: string; r2_key: string; mime: string; bytes: number | null }[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('media_assets').select('id, r2_key, mime, bytes').eq('workspace_id', workspaceId).order('created_at').range(from, from + 999);
+    const { data, error } = await db.from('media_assets').select('id, r2_key, mime, bytes').eq('workspace_id', workspaceId).order('created_at').order('id').range(from, from + 999);
     if (error) throw new Error(`media_assets: ${error.message}`);
     rows.push(...((data ?? []) as typeof rows));
     if ((data ?? []).length < 1000) break;
   }
   const out: { path: string; url: string; bytes: number | null }[] = [];
+  // A file whose link could not be made is named, so the export lists it as not included instead of dropping it.
+  const failed: string[] = [];
   for (let i = 0; i < rows.length; i += 100) {
     const batch = rows.slice(i, i + 100);
     const { data, error } = await db.storage.from(MEDIA_BUCKET).createSignedUrls(batch.map((r) => r.r2_key), 3600);
     if (error) throw new Error(`storage: ${error.message}`);
-    const byKey = new Map((data ?? []).filter((s) => s.path && s.signedUrl).map((s) => [s.path!, s.signedUrl]));
+    const byKey = new Map((data ?? []).filter((s) => s.path && s.signedUrl && !s.error).map((s) => [s.path!, s.signedUrl]));
     for (const r of batch) {
+      const path = `media/${r.id}.${extensionOf(r.r2_key, r.mime)}`;
       const url = byKey.get(r.r2_key);
-      if (url) out.push({ path: `media/${r.id}.${extensionOf(r.r2_key, r.mime)}`, url, bytes: r.bytes });
+      if (url) out.push({ path, url, bytes: r.bytes });
+      else failed.push(path);
     }
   }
-  return out;
+  return { media: out, failed };
 }
 
 export function extensionOf(key: string, mime: string): string {

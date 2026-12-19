@@ -81,7 +81,7 @@ describe('runFollowUps', () => {
     const h = harness([], { tokens: [false] });
     await h.run(job());
     expect(h.sent).toEqual([]);
-    expect(h.finished[0]!.o).toMatchObject({ status: 'waiting', retryAt: 16_000 });
+    expect(h.finished[0]!.o).toMatchObject({ status: 'waiting', retryAt: 16_000, notTried: true });
   });
 
   it('refuses unsupported platforms, broken or hand-posted accounts, and words that are far too long', async () => {

@@ -21,7 +21,7 @@ export async function GET(request: Request, ctx: RouteContext<'/w/[workspaceId]/
   const headers = { 'cache-control': 'no-store' };
   try {
     if (part === 'list') return NextResponse.json({ business: workspace.name, files: TABLE_PARTS.map((p, i) => ({ i, file: p.file })) }, { headers });
-    if (part === 'media') return NextResponse.json({ media: await mediaFiles(workspaceId) }, { headers });
+    if (part === 'media') return NextResponse.json(await mediaFiles(workspaceId), { headers });
     if (part === 'csv') {
       const { csv, cutShort } = await sentCsv(workspaceId, workspace.timezone);
       return new Response(csv, { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'x-export-cut-short': cutShort ? '1' : '0' } });

@@ -33,7 +33,7 @@ export interface FollowUpJob {
 export type FollowUpOutcome =
   | { status: 'sent'; replyIds: string[]; permalink: string | null }
   | { status: 'failed' | 'unknown'; replyIds: string[]; permalink: string | null; error: string }
-  | { status: 'waiting'; retryAt: number; error: string };
+  | { status: 'waiting'; retryAt: number; error: string; /** Nothing reached the platform: this claim isn't a try. */ notTried?: boolean };
 
 export interface FollowUpStore {
   now(): Promise<number>;
@@ -102,7 +102,7 @@ async function sendOne(d: FollowUpDeps, job: FollowUpJob): Promise<FollowUpOutco
   for (const [i, words] of parts.entries()) {
     const take = await d.store.takeTokens(d.limits(conn, account.id));
     if (!take.ok) {
-      if (i === 0) return { status: 'waiting', retryAt: (await d.store.now()) + take.waitMs + 1000, error: 'Waiting for the platform’s posting limit.' };
+      if (i === 0) return { status: 'waiting', retryAt: (await d.store.now()) + take.waitMs + 1000, error: 'Waiting for the platform’s posting limit.', notTried: true };
       return partial(ids, permalink, i, parts.length, 'The platform’s posting limit was reached.');
     }
     const input: TargetInput = {
@@ -162,6 +162,7 @@ export function pgFollowUpStore(rpc: Rpc, base: Pick<FollowUpStore, 'now' | 'get
         p_target_id: targetId, p_status: o.status,
         p_reply_ids: o.status === 'waiting' ? [] : o.replyIds, p_permalink: o.status === 'waiting' ? null : o.permalink,
         p_error: o.status === 'sent' ? null : o.error, p_retry_at: o.status === 'waiting' ? new Date(o.retryAt).toISOString() : null,
+        p_not_tried: o.status === 'waiting' && o.notTried === true,
       });
       return rows[0] === true;
     },

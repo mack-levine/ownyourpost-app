@@ -34,8 +34,8 @@ async function published(postId: string, accountId: string, minutesAgo: number, 
 const set = (actor: string, postId: string, body: string, delay: number, enabled = true, workspace = ws) =>
   svc(`select set_follow_up($1, $2, $3, $4, $5, $6)`, [actor, workspace, postId, body, delay, enabled]);
 const claim = async () => svc<{ target_id: string; parent_id: string; root_id: string; body: string; attempts: number; platform: string }>(`select * from follow_up_claim(50, 120)`);
-const finish = async (target: string, status: string, retryAt: string | null = null) =>
-  (await svc<{ ok: boolean }>(`select follow_up_finish($1, $2, '["r1"]'::jsonb, 'https://x.com/r1', $3, $4::timestamptz) as ok`, [target, status, status === 'sent' ? null : 'why', retryAt]))[0]!.ok;
+const finish = async (target: string, status: string, retryAt: string | null = null, ids = '["r1"]', notTried = false) =>
+  (await svc<{ ok: boolean }>(`select follow_up_finish($1, $2, $5::jsonb, 'https://x.com/r1', $3, $4::timestamptz, $6) as ok`, [target, status, status === 'sent' ? null : 'why', retryAt, ids, notTried]))[0]!.ok;
 const needed = async () => (await svc<{ n: boolean }>(`select engine_sweep_needed() as n`))[0]!.n;
 const sendOf = async (target: string) => (await svc<{ status: string }>(`select status from follow_up_sends where target_id = $1`, [target]))[0]?.status;
 
@@ -79,6 +79,24 @@ describe('set_follow_up', () => {
 });
 
 describe('follow_up_claim / follow_up_finish', () => {
+  it('lets a refusal where nothing went out be fixed, keeps a partial one locked, and does not count local waits as tries', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 10);
+    await set(OWNER, p, 'Far too long', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
+    await finish(t, 'waiting', new Date(Date.now() - 1000).toISOString(), '[]', true);
+    expect((await claim()).find((r) => r.target_id === t)?.attempts).toBe(1);
+    await finish(t, 'failed', null, '[]');
+    await set(OWNER, p, 'Short', 0);
+    expect(await sendOf(t)).toBeUndefined();
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    expect((await claim()).find((r) => r.target_id === t)?.body).toBe('Short');
+    await finish(t, 'failed', null, '["r1"]');
+    await expect(set(OWNER, p, 'Other', 0)).rejects.toThrow(/already_sent/);
+  });
+
   it('works out a waiting retry again from the new delay when the follow-up is turned off and on', async () => {
     const b = await account('bluesky');
     const p = await newPost();

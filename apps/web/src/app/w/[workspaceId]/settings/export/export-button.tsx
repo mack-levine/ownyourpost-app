@@ -30,6 +30,8 @@ export function ExportButton({ current, others }: { current: Business; others: B
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  let missed = 0;
+
   async function addBusiness(zip: ZipWriter, b: Business, folder: string) {
     const base = `/w/${b.id}/settings/export/data`;
     const { files } = await getJson<{ files: { i: number; file: string }[] }>(`${base}?part=list`);
@@ -52,8 +54,8 @@ export function ExportButton({ current, others }: { current: Business; others: B
     const cut = csv.headers.get('x-export-cut-short') === '1' ? '&cut=1' : '';
     await zip.add(`${folder}README.txt`, await getText(`${base}?part=readme&missing=${encodeURIComponent(missing.join(','))}${cut}`));
     if (!media) return;
-    const { media: list } = await getJson<{ media: { path: string; url: string; bytes: number | null }[] }>(`${base}?part=media`);
-    const failed: string[] = [];
+    const { media: list, failed: unsigned } = await getJson<{ media: { path: string; url: string; bytes: number | null }[]; failed: string[] }>(`${base}?part=media`);
+    const failed: string[] = [...unsigned];
     for (const [i, m] of list.entries()) {
       setStatus(`${b.name}: photos and videos, ${i + 1} of ${list.length} (${mb(zip.bytes)} so far)`);
       try {
@@ -64,6 +66,7 @@ export function ExportButton({ current, others }: { current: Business; others: B
         failed.push(m.path);
       }
     }
+    missed += failed.length;
     if (failed.length) await zip.add(`${folder}media/NOT_INCLUDED.txt`, `These files could not be downloaded this time. Export again to try them again.\r\n${failed.join('\r\n')}\r\n`);
   }
 
@@ -72,6 +75,7 @@ export function ExportButton({ current, others }: { current: Business; others: B
     setError(null);
     try {
       const zip = new ZipWriter();
+      missed = 0;
       const list = all ? [current, ...others] : [current];
       for (const b of list) await addBusiness(zip, b, list.length > 1 ? `${slug(b.name)}-${b.id.slice(0, 8)}/` : '');
       setStatus('Finishing the file');
@@ -85,7 +89,7 @@ export function ExportButton({ current, others }: { current: Business; others: B
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setStatus(`Done: ${name} (${mb(blob.size)}). Check your downloads.`);
+      setStatus(`Done: ${name} (${mb(blob.size)}). Check your downloads.${missed ? ` ${missed} photo or video file${missed === 1 ? '' : 's'} could not be included; media/NOT_INCLUDED.txt in the file lists them.` : ''}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The export stopped. Try again.');
       setStatus(null);

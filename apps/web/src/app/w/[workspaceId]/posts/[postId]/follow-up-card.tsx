@@ -17,7 +17,8 @@ export async function FollowUpCard({ workspaceId, postId, targets, mayChange, tz
 }) {
   const { followUp, sends } = await loadFollowUp(workspaceId, postId);
   if (!followUp && !mayChange) return null;
-  const started = sends.some((s) => s.status !== 'waiting');
+  // Mirrors follow_up_went_out() in migration 0072: only then are the words and time locked.
+  const started = sends.some((s) => ['sending', 'sent', 'unknown'].includes(s.status) || (s.status === 'failed' && (s.reply_ids?.length ?? 0) > 0));
   const delayLabel = FOLLOW_UP_DELAYS.find((d) => d.minutes === followUp?.delay_minutes)?.label ?? `${followUp?.delay_minutes} minutes later`;
   const live = targets.filter((t) => t.status !== 'cancelled');
   const action = setFollowUp.bind(null, workspaceId, postId);
@@ -74,7 +75,7 @@ export async function FollowUpCard({ workspaceId, postId, targets, mayChange, tz
                   {FOLLOW_UP_DELAYS.map((d) => <option key={d.minutes} value={d.minutes}>{d.label}</option>)}
                 </select>
               </label>
-              <span className="muted">If the post is already out, the time counts from when you save.</span>
+              <span className="muted">If the post is already out, the time counts from when you save. Saving also tries again where it didn’t go out.</span>
               <div className="row"><button type="submit">Save follow-up</button></div>
             </>
           )}

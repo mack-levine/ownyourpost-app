@@ -53,6 +53,11 @@ create function follow_up_platforms() returns text[] language sql immutable as $
   select array['x', 'bluesky', 'mastodon']
 $$;
 
+-- True when a send may have put something on the platform: sent, maybe sent, being sent, or failed partway.
+create function follow_up_went_out(p_status text, p_reply_ids jsonb) returns boolean language sql immutable as $$
+  select p_status in ('sending', 'sent', 'unknown') or (p_status = 'failed' and jsonb_array_length(coalesce(p_reply_ids, '[]')) > 0)
+$$;
+
 -- Turns the follow-up on or off, or changes it. Its words can't change once it went out anywhere.
 create function set_follow_up(p_actor uuid, p_workspace_id uuid, p_post_id uuid, p_body text, p_delay_minutes integer, p_enabled boolean)
 returns void language plpgsql security definer set search_path = public as $$
@@ -67,8 +72,8 @@ begin
   end if;
   if p_delay_minutes is null or p_delay_minutes < 0 or p_delay_minutes > 10080 then raise exception 'bad_delay'; end if;
   select * into v_old from post_follow_ups where post_id = p_post_id for update;
-  if exists (select 1 from follow_up_sends where post_id = p_post_id and status <> 'waiting') then
-    -- Gone out (or on its way) somewhere: it can still be turned off for the rest, but not reworded or re-timed.
+  if exists (select 1 from follow_up_sends where post_id = p_post_id and follow_up_went_out(status, reply_ids)) then
+    -- Gone out (or maybe out, or on its way) somewhere: it can still be turned off for the rest, but not reworded or re-timed.
     if p_enabled and (v_old.post_id is null or v_body <> v_old.body or p_delay_minutes <> v_old.delay_minutes) then
       raise exception 'already_sent';
     end if;
@@ -86,8 +91,9 @@ begin
       set_at = case when p_enabled and not v_old.enabled then now() else set_at end
       where post_id = p_post_id;
   end if;
-  -- A retry that is waiting has sent nothing: drop it, so it is worked out again from the new words, time and delay.
-  delete from follow_up_sends where post_id = p_post_id and status = 'waiting';
+  -- A waiting retry, or a refusal where nothing went out, sent nothing: drop it, so it is worked out again from the
+  -- new words, time and delay (a reply refused as too long goes out once it is shortened).
+  delete from follow_up_sends where post_id = p_post_id and not follow_up_went_out(status, reply_ids);
   insert into audit_log (org_id, workspace_id, actor_kind, actor_id, action, subject_type, subject_id, after)
     select w.org_id, p_workspace_id, 'user', p_actor, 'post.follow_up', 'post', p_post_id,
       jsonb_build_object('enabled', p_enabled, 'delay_minutes', p_delay_minutes, 'body', v_body)
@@ -157,7 +163,8 @@ revoke all on function follow_up_claim(integer, integer) from public, anon, auth
 grant execute on function follow_up_claim(integer, integer) to service_role;
 
 -- Records how a claimed send ended. p_status: sent, failed, unknown, or waiting (try again at p_retry_at).
-create function follow_up_finish(p_target_id uuid, p_status text, p_reply_ids jsonb, p_permalink text, p_error text, p_retry_at timestamptz)
+-- p_not_tried: the claim never reached the platform (our own posting-limit wait), so it doesn't count as a try.
+create function follow_up_finish(p_target_id uuid, p_status text, p_reply_ids jsonb, p_permalink text, p_error text, p_retry_at timestamptz, p_not_tried boolean default false)
 returns boolean language plpgsql security definer set search_path = public as $$
 declare
   v_ok boolean;
@@ -165,13 +172,14 @@ begin
   if p_status not in ('sent', 'failed', 'unknown', 'waiting') then raise exception 'bad_status'; end if;
   update follow_up_sends set status = p_status, lease_until = null, updated_at = engine_now(),
     reply_ids = coalesce(p_reply_ids, '[]'), permalink = p_permalink, error = left(p_error, 500),
+    attempts = case when p_status = 'waiting' and p_not_tried then greatest(attempts - 1, 0) else attempts end,
     due_at = case when p_status = 'waiting' then coalesce(p_retry_at, engine_now() + interval '5 minutes') else due_at end
     where target_id = p_target_id and status = 'sending'
     returning true into v_ok;
   return coalesce(v_ok, false);
 end $$;
-revoke all on function follow_up_finish(uuid, text, jsonb, text, text, timestamptz) from public, anon, authenticated;
-grant execute on function follow_up_finish(uuid, text, jsonb, text, text, timestamptz) to service_role;
+revoke all on function follow_up_finish(uuid, text, jsonb, text, text, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function follow_up_finish(uuid, text, jsonb, text, text, timestamptz, boolean) to service_role;
 
 -- The every-minute wake also calls the publishing run when a follow-up is due (or a send's lease ran out).
 create or replace function engine_sweep_needed() returns boolean
