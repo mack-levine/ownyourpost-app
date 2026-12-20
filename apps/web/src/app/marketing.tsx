@@ -25,7 +25,7 @@ export function marketingMetadata(name: string, site: string): Metadata {
     title: { absolute: `${name}: write it once, post it everywhere` },
     description: DESCRIPTION,
     robots: { index: true, follow: true },
-    openGraph: { title: name, description: DESCRIPTION, type: 'website', url: '/', images: [SHARE_IMAGE] },
+    openGraph: { title: name, siteName: name, description: DESCRIPTION, type: 'website', url: '/', images: [SHARE_IMAGE] },
     twitter: { card: 'summary_large_image', title: name, description: DESCRIPTION, images: [SHARE_IMAGE] },
   };
 }
