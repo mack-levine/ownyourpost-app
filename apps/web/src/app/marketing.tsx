@@ -11,12 +11,15 @@ const DESCRIPTION =
   'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
   'Open source, with an MCP server so your agent can draft posts for you to approve.';
 
-export function marketingMetadata(name: string): Metadata {
+/** site: the address people use (appOrigin), so share previews point at the real domain, not a preview build. */
+export function marketingMetadata(name: string, site: string): Metadata {
+  const image = { url: `${site}/og.png`, width: 1200, height: 630, alt: `${name}: write it once, post it everywhere.` };
   return {
     title: { absolute: `${name}: write it once, post it everywhere` },
     description: DESCRIPTION,
     robots: { index: true, follow: true },
-    openGraph: { title: name, description: DESCRIPTION, type: 'website' },
+    openGraph: { title: name, description: DESCRIPTION, type: 'website', siteName: name, url: `${site}/`, images: [image] },
+    twitter: { card: 'summary_large_image', title: name, description: DESCRIPTION, images: [image] },
   };
 }
 
