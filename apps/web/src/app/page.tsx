@@ -19,6 +19,7 @@ import { AppShell, loadBusinesses } from './ui/shell';
 import { Todo } from './ui/todo';
 import { brand } from '@/lib/brand';
 import { Marketing, marketingMetadata } from './marketing';
+import { appOrigin } from '@/lib/platform-apps';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,8 @@ async function signedIn(): Promise<boolean> {
 
 export async function generateMetadata(): Promise<Metadata> {
   if (await signedIn()) return {};
-  return marketingMetadata(brand().name);
+  const { name, origin } = brand();
+  return marketingMetadata(name, await appOrigin().catch(() => origin));
 }
 
 const DAY = 86_400_000;

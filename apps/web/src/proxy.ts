@@ -16,8 +16,8 @@ import { notWebSignIn } from '@/lib/app-token';
 // Icons, fonts and the manifest are fetched by the browser without the session.
 const PUBLIC_PATHS = ['/login', '/waitlist', '/auth/', '/privacy', '/terms', '/api/notify', '/api/publish', '/api/results', '/api/rss', '/api/connect/threads/removed', '/api/connect/instagram/removed', '/api/connect/facebook/removed', '/api/desk/media', '/api/desk/video', '/api/feed/schedule', '/api/mcp/studio', '/api/v1/', '/api/webhooks/deliver', '/api/webhooks/instagram-replies', '/api/replies/worker', '/api/media/tiktok', '/sw.js', '/manifest.webmanifest', '/icon', '/fonts/', '/.well-known/'];
 // Exact match only. startsWith('/') would make the whole site public.
-// /llms.txt is the guide for agents (public/llms.txt).
-const PUBLIC_EXACT = new Set(['/', '/mcp', '/logo.svg', '/llms.txt']);
+// /llms.txt is the guide for agents (public/llms.txt). /og.png is the share picture that X, LinkedIn and others fetch.
+const PUBLIC_EXACT = new Set(['/', '/mcp', '/logo.svg', '/llms.txt', '/og.png']);
 
 // Refreshes the session cookie and sends signed-out visitors to /login.
 // An optimistic check only: every page and action re-checks on the server.

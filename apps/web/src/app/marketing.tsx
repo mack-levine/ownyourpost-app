@@ -11,12 +11,22 @@ const DESCRIPTION =
   'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
   'Open source, with an MCP server so your agent can draft posts for you to approve.';
 
-export function marketingMetadata(name: string): Metadata {
+// The picture shown when someone shares the home page (public/og.png, drawn by scripts/share-image.mjs).
+const SHARE_IMAGE = { url: '/og.png', width: 1200, height: 630, alt: 'Own Your Post: write it once, post it everywhere.' };
+
+/**
+ * site is the address people use (appOrigin()), so the share picture's absolute URL points at the real domain. A live
+ * deploy is a preview build aliased to that domain, and the preview's own address asks for a Vercel sign-in that
+ * X, LinkedIn and the others can't pass.
+ */
+export function marketingMetadata(name: string, site: string): Metadata {
   return {
+    metadataBase: new URL(site),
     title: { absolute: `${name}: write it once, post it everywhere` },
     description: DESCRIPTION,
     robots: { index: true, follow: true },
-    openGraph: { title: name, description: DESCRIPTION, type: 'website' },
+    openGraph: { title: name, description: DESCRIPTION, type: 'website', url: '/', images: [SHARE_IMAGE] },
+    twitter: { card: 'summary_large_image', title: name, description: DESCRIPTION, images: [SHARE_IMAGE] },
   };
 }
 
