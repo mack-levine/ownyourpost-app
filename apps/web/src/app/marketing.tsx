@@ -41,6 +41,9 @@ export async function Marketing() {
   // preview address. Falls back to brand().origin if the setting can't be read.
   const site = await appOrigin().catch(() => origin);
   const mcpUrl = `${site}/mcp`;
+  // "Instagram, Threads, …, Discord and Slack", from the same list as Where it posts, so the two can't disagree.
+  const autoNames = POSTS_ITSELF.map((p) => platformLabel(p));
+  const autoList = `${autoNames.slice(0, -1).join(', ')} and ${autoNames.at(-1)}`;
   const onGitHub = /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+$/.test(sourceUrl);
   const start = closed
     ? <Link className="oy-btn" href="/waitlist">Join the waitlist</Link>
@@ -66,7 +69,7 @@ export async function Marketing() {
         <section className="oy-wrap oy-hero">
           <p className="oy-eyebrow">Open source · Free while it’s new</p>
           <h1>Write it once.<br /> <span className="oy-hl">Post it everywhere.</span></h1>
-          <p className="oy-lede">Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else, we remind you and copy the words.</p>
+          <p className="oy-lede">{autoList} post by themselves at the time you pick. Everywhere else, we remind you and copy the words.</p>
           <div className="oy-actions">{start}</div>
           <p className="oy-trust">
             {closed ? 'Not open yet. I’m using it for my own businesses first.' : 'No card needed.'}
@@ -104,7 +107,7 @@ export async function Marketing() {
               <h3>{name}</h3>
               <ul>
                 <li>Write it once and pick a time</li>
-                <li>Instagram, Threads, YouTube, X and Bluesky post by themselves</li>
+                <li>{autoList} post by themselves</li>
                 <li>One calendar shows what went where</li>
               </ul>
             </div>
@@ -141,6 +144,7 @@ export async function Marketing() {
             <li><strong>Slideshows built in</strong>Photo slideshows for TikTok and the feed.</li>
             <li><strong>Your accounts stay yours</strong>Official sign-ins only. No “made with” labels.</li>
             <li><strong>API and webhooks</strong>Hook it into your own tools.</li>
+            <li><strong>Export everything</strong>Posts, drafts, photos, videos and numbers in one .zip you keep.</li>
           </ul>
         </section>
 
@@ -183,6 +187,10 @@ export async function Marketing() {
           <details>
             <summary>Can I run it myself?</summary>
             <p>Yes. It’s open source under AGPL-3.0. <a href={sourceUrl}>Get the code</a>.</p>
+          </details>
+          <details>
+            <summary>Can I take my stuff and leave?</summary>
+            <p>Yes. Export everything gives you every post, draft, photo, video and number in one .zip, readable anywhere. Social sign-ins and keys are left out so nobody holding the file can post as you.</p>
           </details>
           <details>
             <summary>Does it need my passwords?</summary>
