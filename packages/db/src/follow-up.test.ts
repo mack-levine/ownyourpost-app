@@ -37,6 +37,10 @@ const claim = async () => svc<{ target_id: string; parent_id: string; root_id: s
 const finish = async (target: string, status: string, retryAt: string | null = null, ids = '["r1"]', notTried = false) =>
   (await svc<{ ok: boolean }>(`select follow_up_finish($1, $2, $5::jsonb, 'https://x.com/r1', $3, $4::timestamptz, $6) as ok`, [target, status, status === 'sent' ? null : 'why', retryAt, ids, notTried]))[0]!.ok;
 const needed = async () => (await svc<{ n: boolean }>(`select engine_sweep_needed() as n`))[0]!.n;
+const switchTo = async (value: string | null) => {
+  await svc(`delete from engine_config where key = 'follow_up.enabled'`);
+  if (value !== null) await svc(`insert into engine_config (key, value) values ('follow_up.enabled', $1)`, [value]);
+};
 const sendOf = async (target: string) => (await svc<{ status: string }>(`select status from follow_up_sends where target_id = $1`, [target]))[0]?.status;
 
 beforeAll(async () => {
@@ -45,6 +49,8 @@ beforeAll(async () => {
   ws = (await svc<{ id: string }>(`select create_workspace($1, null, 'Founder Co', 'Pine Hill Pottery', 'America/New_York', null) as id`, [OWNER]))[0]!.id;
   other = (await svc<{ id: string }>(`select create_workspace($1, null, 'Other Co', 'Other Shop', 'America/New_York', null) as id`, [STRANGER]))[0]!.id;
   await svc(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'editor')`, [ws, ADMIN, EDITOR]);
+  // Most tests here are about sending, so the master switch is on; 'the master switch' below turns it off.
+  await switchTo('on');
 });
 afterAll(async () => db.close());
 
@@ -59,7 +65,8 @@ describe('set_follow_up', () => {
     await expect(set(STRANGER, p, 'x', 0, true, other)).rejects.toThrow(/unknown_post/);
     await expect(set(OWNER, p, '   ', 0)).rejects.toThrow(/bad_body/);
     await expect(set(OWNER, p, 'x', -1)).rejects.toThrow(/bad_delay/);
-    await expect(set(OWNER, p, 'x', 10081)).rejects.toThrow(/bad_delay/);
+    await expect(set(OWNER, p, 'x', 1441)).rejects.toThrow(/bad_delay/);
+    await set(OWNER, p, 'x', 1440, false);
     await expect(asUser(db, OWNER, (tx) => tx.query(`select set_follow_up($1, $2, $3, 'x', 0, true)`, [OWNER, ws, p]))).rejects.toThrow(/permission denied/);
     // Turning off a post that never had one saves nothing.
     const q = await newPost();
@@ -234,6 +241,68 @@ describe('follow_up_claim / follow_up_finish', () => {
     await svc(`update post_follow_ups set enabled = false`);
     await svc(`update post_targets set alerted_at = now()`);
     expect(await needed()).toBe(false);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+  });
+});
+
+describe('the master switch', () => {
+  it('is off in a fresh database: nothing is due, claimed or woken for, though saving still works', async () => {
+    const fresh = await createTestDb();
+    try {
+      const rows = await asService(fresh, async (tx) => (await tx.query<{ v: string | null; on: boolean; due: number }>(
+        `select (select value from engine_config where key = 'follow_up.enabled') as v, follow_up_sending_on() as on,
+          (select count(*)::int from follow_up_due_rows(now() + interval '30 days')) as due`)).rows);
+      expect(rows).toEqual([{ v: null, on: false, due: 0 }]);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  it('holds every follow-up while off or set to anything but on, and sends each once after it is turned on', async () => {
+    const b = await account('bluesky');
+    const p = await newPost();
+    const t = await published(p, b, 30);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    for (const value of [null, 'off', 'ON', 'true', '']) {
+      await switchTo(value);
+      expect(await svc(`select follow_up_sending_on() as on`)).toEqual([{ on: false }]);
+      expect((await svc<{ target_id: string }>(`select target_id from follow_up_due_rows(now())`)).map((r) => r.target_id)).not.toContain(t);
+      expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+      expect(await sendOf(t)).toBeUndefined();
+    }
+    await switchTo('on');
+    expect((await claim()).filter((r) => r.target_id === t)).toHaveLength(1);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    expect(await finish(t, 'sent')).toBe(true);
+  });
+
+  it('holds a waiting retry and does not wake the run for it while off', async () => {
+    const b = await account('mastodon');
+    const p = await newPost();
+    const t = await published(p, b, 30);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
+    await finish(t, 'waiting', new Date(Date.now() - 1000).toISOString());
+    await switchTo(null);
+    // Clear everything else that could wake the run in this database.
+    await svc(`update follow_up_sends set status = 'sent', lease_until = null where target_id <> $1`, [t]);
+    await svc(`update post_targets set alerted_at = now()`);
+    expect(await needed()).toBe(false);
+    expect((await claim()).map((r) => r.target_id)).not.toContain(t);
+    expect(await sendOf(t)).toBe('waiting');
+    await switchTo('on');
+    expect(await needed()).toBe(true);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
+  });
+
+  it('gives a new post no follow-up, and published posts from before 0072 never become due', async () => {
+    const b = await account('x');
+    const p = await newPost();
+    const t = await published(p, b, 600);
+    expect(await svc(`select * from post_follow_ups where post_id = $1`, [p])).toEqual([]);
+    expect((await svc<{ target_id: string }>(`select target_id from follow_up_due_rows(now() + interval '30 days')`)).map((r) => r.target_id)).not.toContain(t);
     expect((await claim()).map((r) => r.target_id)).not.toContain(t);
   });
 });

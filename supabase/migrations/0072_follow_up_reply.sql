@@ -1,17 +1,19 @@
 -- Follow-up reply (2026-12-19). A post can carry one follow-up: words Own Your Post posts as a reply under the post
 -- itself, a set time after the post goes out, on each account where it can (FOLLOW_UP_PLATFORMS below). Same words on
 -- every account; words longer than a platform takes go out as a short chain of replies. Off unless a person turns it
--- on for that post.
+-- on for that post, and nothing goes out at all until the master switch is on (engine_config follow_up.enabled =
+-- 'on'; missing or anything else = off).
 --
 -- Only an owner or admin sets it: the words go out on their own, like a post scheduled without approval.
 -- A reply is never sent twice: a send whose answer was lost is marked "unknown" and left for a person to look at.
--- Removing it: drop the two tables and the four functions, and put engine_sweep_needed back as it was (0008).
+-- Removing it: supabase/rollbacks/0072_follow_up_reply_down.sql (drops the tables and functions and puts
+-- engine_sweep_needed back as it was before 0072).
 
 create table post_follow_ups (
   post_id uuid primary key references posts(id) on delete cascade,
   workspace_id uuid not null references workspaces(id),
   body text not null check (length(btrim(body)) between 1 and 5000),
-  delay_minutes integer not null default 0 check (delay_minutes between 0 and 10080),   -- at most 7 days
+  delay_minutes integer not null default 0 check (delay_minutes between 0 and 1440),   -- at most 1 day (the longest choice on screen)
   enabled boolean not null default true,
   -- The delay counts from the later of the post going out and this time, so turning it on for a post that is
   -- already out never sends it at once without the delay.
@@ -53,6 +55,13 @@ create function follow_up_platforms() returns text[] language sql immutable as $
   select array['x', 'bluesky', 'mastodon']
 $$;
 
+-- The master switch. Off unless an operator sets engine_config follow_up.enabled to 'on'. While off nothing is due,
+-- claimed or woken for; per-post settings are kept and saving still works.
+create function follow_up_sending_on() returns boolean language sql stable set search_path = public as $$
+  select coalesce((select value from engine_config where key = 'follow_up.enabled'), '') = 'on'
+$$;
+revoke all on function follow_up_sending_on() from public, anon, authenticated;
+
 -- True when a send may have put something on the platform: sent, maybe sent, being sent, or failed partway.
 create function follow_up_went_out(p_status text, p_reply_ids jsonb) returns boolean language sql immutable as $$
   select p_status in ('sending', 'sent', 'unknown') or (p_status = 'failed' and jsonb_array_length(coalesce(p_reply_ids, '[]')) > 0)
@@ -71,7 +80,7 @@ begin
   if not exists (select 1 from posts where id = p_post_id and workspace_id = p_workspace_id and deleted_at is null) then
     raise exception 'unknown_post';
   end if;
-  if p_delay_minutes is null or p_delay_minutes < 0 or p_delay_minutes > 10080 then raise exception 'bad_delay'; end if;
+  if p_delay_minutes is null or p_delay_minutes < 0 or p_delay_minutes > 1440 then raise exception 'bad_delay'; end if;
   select * into v_old from post_follow_ups where post_id = p_post_id for update;
   v_went_out := exists (select 1 from follow_up_sends where post_id = p_post_id and follow_up_went_out(status, reply_ids));
   if v_went_out then
@@ -123,6 +132,7 @@ language sql stable set search_path = public as $$
     and s.status = 'active' and coalesce(s.publish_mode, 'auto') = 'auto' and s.platform::text = any (follow_up_platforms())
     -- never to a platform the business blocked ("Never post to")
     and not exists (select 1 from workspace_holds h where h.workspace_id = f.workspace_id and s.platform = any (h.blocked_platforms))
+    and follow_up_sending_on()
     and greatest(pt.published_at, f.set_at) + make_interval(mins => f.delay_minutes) <= p_now
     and not exists (select 1 from follow_up_sends fs where fs.target_id = pt.id)
 $$;
@@ -151,6 +161,7 @@ begin
     join post_targets pt on pt.id = fs.target_id and pt.status = 'published' and pt.removed_at is null
     join social_accounts s on s.id = pt.account_id and s.status = 'active'
     where fs.status = 'waiting' and fs.due_at <= v_now
+      and follow_up_sending_on()
       and not exists (select 1 from workspace_holds h where h.workspace_id = fs.workspace_id and s.platform = any (h.blocked_platforms))
       -- Still due by the follow-up as saved now (a save may have changed the delay since this row was made).
       and greatest(pt.published_at, f.set_at) + make_interval(mins => f.delay_minutes) <= v_now
@@ -230,6 +241,7 @@ language sql stable set search_path = public as $$
     join post_targets pt on pt.id = fs.target_id and pt.status = 'published' and pt.removed_at is null
     join social_accounts s on s.id = pt.account_id and s.status = 'active'
     where fs.status = 'waiting' and fs.due_at <= engine_now()
+      and follow_up_sending_on()
       and not exists (select 1 from workspace_holds h where h.workspace_id = fs.workspace_id and s.platform = any (h.blocked_platforms))
   )
 $$;

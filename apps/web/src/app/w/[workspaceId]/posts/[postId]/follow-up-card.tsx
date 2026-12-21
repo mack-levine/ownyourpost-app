@@ -15,7 +15,7 @@ const SEND: Record<FollowUpSend['status'], [string, string]> = {
 export async function FollowUpCard({ workspaceId, postId, targets, mayChange, tz, notice, problem }: {
   workspaceId: string; postId: string; targets: FollowUpTarget[]; mayChange: boolean; tz: string; notice?: string; problem?: string;
 }) {
-  const { followUp, sends } = await loadFollowUp(workspaceId, postId);
+  const { followUp, sends, sendingOn } = await loadFollowUp(workspaceId, postId);
   if (!followUp && !mayChange) return null;
   // Mirrors follow_up_went_out() in migration 0072: only then are the words and time locked.
   const started = sends.some((s) => ['sending', 'sent', 'unknown'].includes(s.status) || (s.status === 'failed' && (s.reply_ids?.length ?? 0) > 0));
@@ -29,6 +29,7 @@ export async function FollowUpCard({ workspaceId, postId, targets, mayChange, tz
       {notice === 'saved' && <p className="notice ok" role="status">Saved. The reply goes out {delayLabel.toLowerCase()} on each account that can take it.</p>}
       {notice === 'off' && <p className="notice ok" role="status">Turned off. Nothing more goes out.</p>}
       {problem && <p className="notice bad" role="alert">{problem.slice(0, 400)}</p>}
+      {!sendingOn && <p className="notice warn" role="status">Follow-up replies are switched off for now, so none goes out. What you save here waits until they are switched on.</p>}
       {followUp && <p style={{ whiteSpace: 'pre-wrap' }}>{followUp.body}</p>}
       {followUp && (
         <ul className="stack" style={{ listStyle: 'none', padding: 0 }}>
@@ -46,7 +47,7 @@ export async function FollowUpCard({ workspaceId, postId, targets, mayChange, tz
                     {s.error && s.status !== 'sent' && <span className="muted"> {s.error}</span>}
                   </>
                 ) : why ? <span className="muted">not here ({why})</span>
-                  : <span className="muted">{followUp.enabled ? (t.status === 'published' ? 'goes out soon' : 'goes out after the post') : 'off'}</span>}
+                  : <span className="muted">{!followUp.enabled ? 'off' : !sendingOn ? 'waits until follow-ups are switched on' : t.status === 'published' ? 'goes out soon' : 'goes out after the post'}</span>}
               </li>
             );
           })}

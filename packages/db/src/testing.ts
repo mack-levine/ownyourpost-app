@@ -8,11 +8,12 @@ const SHIM = new URL('./shim.sql', import.meta.url);
 export type TestDb = PGlite;
 export type Tx = Transaction;
 
-export async function createTestDb(): Promise<TestDb> {
+/** `before`: apply only the migrations whose file name sorts before it (e.g. '0072' for the database as it was before 0072). */
+export async function createTestDb(opts: { before?: string } = {}): Promise<TestDb> {
   const db = new PGlite();
   await db.exec(readFileSync(SHIM, 'utf8'));
   const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql'))
+    .filter((f) => f.endsWith('.sql') && (opts.before === undefined || f < opts.before))
     .sort();
   for (const f of files) {
     try {

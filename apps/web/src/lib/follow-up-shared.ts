@@ -39,3 +39,7 @@ export function readFollowUp(form: FormData, errors: string[]): FollowUpAsk | nu
   }
   return { enabled, body, delay: FOLLOW_UP_DELAYS.some((d) => d.minutes === delay) ? delay : 0 };
 }
+
+/** The master switch's engine_config key. Follow-ups send only while its value is exactly 'on' (see 0072). */
+export const FOLLOW_UP_SWITCH = 'follow_up.enabled';
+export const isSendingOn = (value: unknown): boolean => value === 'on';

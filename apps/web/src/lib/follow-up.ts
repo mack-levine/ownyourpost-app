@@ -1,6 +1,6 @@
 import 'server-only';
 import { adminClient } from '@/lib/supabase/admin';
-import type { FollowUpAsk } from '@/lib/follow-up-shared';
+import { FOLLOW_UP_SWITCH, isSendingOn, type FollowUpAsk } from '@/lib/follow-up-shared';
 
 export interface FollowUp { body: string; delay_minutes: number; enabled: boolean }
 export interface FollowUpSend { target_id: string; status: 'waiting' | 'sending' | 'sent' | 'failed' | 'unknown'; due_at: string; permalink: string | null; error: string | null; reply_ids: string[] }
@@ -23,11 +23,16 @@ export async function saveFollowUp(userId: string, workspaceId: string, postId: 
   return code ? PROBLEMS[code]! : 'The follow-up reply could not be saved. Try again.';
 }
 
-export async function loadFollowUp(workspaceId: string, postId: string): Promise<{ followUp: FollowUp | null; sends: FollowUpSend[] }> {
+/**
+ * The follow-up for a post, its sends, and whether follow-up sending is switched on at all (the master switch,
+ * engine_config follow_up.enabled = 'on'; anything else, or a failed read, counts as off).
+ */
+export async function loadFollowUp(workspaceId: string, postId: string): Promise<{ followUp: FollowUp | null; sends: FollowUpSend[]; sendingOn: boolean }> {
   const db = adminClient();
-  const [{ data: f }, { data: s }] = await Promise.all([
+  const [{ data: f }, { data: s }, { data: c }] = await Promise.all([
     db.from('post_follow_ups').select('body, delay_minutes, enabled').eq('post_id', postId).eq('workspace_id', workspaceId).maybeSingle(),
     db.from('follow_up_sends').select('target_id, status, due_at, permalink, error, reply_ids').eq('post_id', postId).eq('workspace_id', workspaceId),
+    db.from('engine_config').select('value').eq('key', FOLLOW_UP_SWITCH).maybeSingle(),
   ]);
-  return { followUp: (f as FollowUp | null) ?? null, sends: (s ?? []) as FollowUpSend[] };
+  return { followUp: (f as FollowUp | null) ?? null, sends: (s ?? []) as FollowUpSend[], sendingOn: isSendingOn((c as { value?: unknown } | null)?.value) };
 }
