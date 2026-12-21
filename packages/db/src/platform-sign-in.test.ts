@@ -166,9 +166,9 @@ describe('what an automatic account may carry', () => {
     await expect(post(facebook, [await asset('video/quicktime', 1080, 1920)])).rejects.toThrow('video_type_auto');
   });
 
-  it('Threads is as it was: photos only, under a megabyte', async () => {
+  it('Threads: photos under a megabyte, or one video by itself (0061)', async () => {
     expect(await post(threads, [await asset('image/png', 1080, 1920)])).toMatchObject({ post_type: 'feed_image' });
-    await expect(post(threads, [await asset('video/mp4', 1080, 1920)])).rejects.toThrow('photo_type_auto');
+    expect(await post(threads, [await asset('video/mp4', 1080, 1920)])).toMatchObject({ post_type: 'video' });
     await expect(post(threads, [await asset('image/jpeg', 1080, 1080, { bytes: 2_000_000 })])).rejects.toThrow('photo_too_big_auto');
   });
 });
