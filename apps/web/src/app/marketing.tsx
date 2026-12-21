@@ -5,10 +5,11 @@ import { Mark } from './ui/icons';
 import { Pf, platformLabel } from './ui/platform';
 import { signupsClosed } from '@/lib/signups';
 import { appOrigin } from '@/lib/platform-apps';
+import { homeJsonLd } from '@/lib/discovery';
 import './marketing.css';
 
 const DESCRIPTION =
-  'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
+  'Write a post once. Instagram, Threads, YouTube, X, Bluesky, Telegram, Discord and Slack post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
   'Open source, with an MCP server so your agent can draft posts for you to approve.';
 
 /** site: the address people use (appOrigin), so share previews point at the real domain, not a preview build. */
@@ -18,6 +19,8 @@ export function marketingMetadata(name: string, site: string): Metadata {
     title: { absolute: `${name}: write it once, post it everywhere` },
     description: DESCRIPTION,
     robots: { index: true, follow: true },
+    // One address for the home page, so shared copies like /?v=2 or /?ref=x count as the same page in search.
+    alternates: { canonical: `${site}/` },
     openGraph: { title: name, description: DESCRIPTION, type: 'website', siteName: name, url: `${site}/`, images: [image] },
     twitter: { card: 'summary_large_image', title: name, description: DESCRIPTION, images: [image] },
   };
@@ -59,6 +62,7 @@ export async function Marketing() {
       </header>
 
       <main id="main">
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: homeJsonLd({ name, site, description: DESCRIPTION, sourceUrl }) }} />
         <section className="oy-wrap oy-hero">
           <p className="oy-eyebrow">Open source · Free while it’s new</p>
           <h1>Write it once.<br /> <span className="oy-hl">Post it everywhere.</span></h1>

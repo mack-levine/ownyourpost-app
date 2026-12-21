@@ -4,11 +4,27 @@ import { redirect } from 'next/navigation';
 import { brand } from '@/lib/brand';
 import { PLATFORM_LABELS } from '@/lib/platforms';
 import { signupsClosed } from '@/lib/signups';
+import { appOrigin } from '@/lib/platform-apps';
 import { Mark } from '../ui/icons';
 import { SiteFooter } from '../site-footer';
 import { WaitlistForm } from './waitlist-form';
 
-export const metadata: Metadata = { title: 'Join the waitlist' };
+const DESCRIPTION = 'Write a post once. Instagram, Threads, YouTube, X, Bluesky, Telegram, Discord and Slack post by themselves; everywhere else, we remind you. Join the waitlist to hear when it opens.';
+
+// Kept out of search (the home page is the page to find), but a shared link to it still shows a card with the share image.
+export async function generateMetadata(): Promise<Metadata> {
+  const { name, origin } = brand();
+  const site = await appOrigin().catch(() => origin);
+  const image = { url: `${site}/og.png`, width: 1200, height: 630, alt: `${name}: write it once, post it everywhere.` };
+  const title = `Join the ${name} waitlist`;
+  return {
+    title: 'Join the waitlist',
+    description: DESCRIPTION,
+    openGraph: { title, description: DESCRIPTION, type: 'website', siteName: name, url: `${site}/waitlist`, images: [image] },
+    twitter: { card: 'summary_large_image', title, description: DESCRIPTION, images: [image] },
+  };
+}
+
 export const dynamic = 'force-dynamic';
 
 const PLATFORMS = Object.entries(PLATFORM_LABELS).map(([id, label]) => ({ id, label }));

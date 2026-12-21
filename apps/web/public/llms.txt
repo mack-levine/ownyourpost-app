@@ -2,6 +2,12 @@
 
 > Own Your Post schedules and publishes social media posts for people who run more than one small business or product, from one calendar, and checks posts after they publish wherever the platform lets it. Agents can read a business's accounts and posts and save posts through an MCP server or a REST API. Nothing an agent saves is published until a person approves it in Own Your Post.
 
+## What it posts to
+
+- Posts by itself at the time you pick: Instagram, Threads, YouTube, X, Bluesky, Telegram, Discord and Slack.
+- Reminds you and copies the words, and you post it: Facebook Page, TikTok, LinkedIn, Pinterest, Google Business Profile, Substack and Reddit.
+- Free while it's new, with no card. Sign-up is by waitlist for now: https://ownyourpost.io/waitlist
+
 The hosted version runs at https://ownyourpost.io. The same app is open source under AGPL-3.0 for anyone who wants to run it themselves.
 
 ## Connect an agent
@@ -21,6 +27,9 @@ The hosted version runs at https://ownyourpost.io. The same app is open source u
 - `cancel_post` (write, `postId`): cancels whatever is still waiting on a post. Anything already published stays up. It is refused while any part is going out or its result is not known yet, and, where the business asks its owner to approve posts, while a part is approved or scheduled.
 
 - `add_photo_from_url` (write, `url`, `altText`, `accountId`): copies one JPEG or PNG, up to 4 MB, from a public https address that opens the photo itself (no redirect) and returns its media id for `create_post`. Refused with `photo_not_fetched` when the address gives back anything else. The photo goes into the business of `accountId` (an account it will be posted to), and only that business's posts can use it; `accountId` is needed when the connection covers more than one business (`pick_business` otherwise).
+
+- `add_video_from_url` (write, `url`, `accountId`, `altText`, `width`, `height`, `durationMs`): copies one MP4 or MOV video, up to 50 MB, from a public https address that opens the file itself (no redirect) and returns its media id for `create_post`. Pass `width`, `height` and `durationMs` when known so each platform's rules can be checked.
+- `start_upload` (write, `filename`, `mime`, `bytes`, `accountId`) and `finish_upload` (write, `ticket`, `altText`, `width`, `height`, `durationMs`): upload a file from the agent's own disk in three steps so its bytes never pass through a tool call. `start_upload` returns a one-time `upload.url` and a `ticket`; `PUT` the bytes to the url with the file's content-type; then `finish_upload` with the ticket returns the media id. MP4 or MOV videos up to 50 MB, JPEG or PNG photos up to 4,000,000 bytes. The ticket lasts an hour.
 
 Photos can also be uploaded through the REST API (`POST /api/v1/media`) with a key for the same business, which returns a media id for `create_post`.
 
