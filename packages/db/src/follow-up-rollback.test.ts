@@ -35,5 +35,6 @@ describe('0072 rollback', () => {
       await before.close();
       await after.close();
     }
-  });
+    // Builds two whole databases, so give it room on a busy machine.
+  }, 120_000);
 });
