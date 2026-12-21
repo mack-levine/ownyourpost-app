@@ -9,7 +9,7 @@ import { Mark } from '../ui/icons';
 import { SiteFooter } from '../site-footer';
 import { WaitlistForm } from './waitlist-form';
 
-const DESCRIPTION = 'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves; everywhere else, we remind you. Join the waitlist to hear when it opens.';
+const DESCRIPTION = 'Write a post once. Instagram, Threads, YouTube, X, Bluesky, Telegram, Discord and Slack post by themselves; everywhere else, we remind you. Join the waitlist to hear when it opens.';
 
 // Kept out of search (the home page is the page to find), but a shared link to it still shows a card with the share image.
 export async function generateMetadata(): Promise<Metadata> {

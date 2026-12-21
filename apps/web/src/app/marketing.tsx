@@ -9,7 +9,7 @@ import { homeJsonLd } from '@/lib/discovery';
 import './marketing.css';
 
 const DESCRIPTION =
-  'Write a post once. Instagram, Threads, YouTube, X and Bluesky post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
+  'Write a post once. Instagram, Threads, YouTube, X, Bluesky, Telegram, Discord and Slack post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
   'Open source, with an MCP server so your agent can draft posts for you to approve.';
 
 /** site: the address people use (appOrigin), so share previews point at the real domain, not a preview build. */
