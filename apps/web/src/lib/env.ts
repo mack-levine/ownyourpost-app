@@ -18,8 +18,9 @@ export function publicEnv() {
 }
 
 export function serverEnv() {
-  // Sign-in links: APP_URL, else this deployment's own Vercel address. Never the staging fallback in brand.ts,
-  // which would send another installation's sign-in links to staging.
+  // APP_URL, else this deployment's own Vercel address. Never the staging fallback in brand.ts, which would
+  // send another installation's links to staging. Sign-in links prefer engine_config app_url (appOrigin) and
+  // use this value only when that setting can't be read.
   const vercelUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined;
   return serverSchema.parse({ ...process.env, APP_URL: process.env.APP_URL || vercelUrl });
 }
