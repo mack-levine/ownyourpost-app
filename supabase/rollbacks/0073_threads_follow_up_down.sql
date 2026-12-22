@@ -2,6 +2,11 @@
 -- A Threads reply still waiting for a retry is closed as failed first, because the 0072 claim doesn't check the
 -- platform. The start time (engine_config follow_up.since.threads) is kept on purpose: if 0073 runs again it keeps
 -- the first start time, so posts from before then still get no reply.
+-- Run it as ONE transaction (one script). Safest: switch follow_up.enabled off and let runs finish first.
+-- The lock waits for any claim in progress (it inserts and updates follow_up_sends) and holds new ones off until
+-- this is done, so no Threads send is created or handed out unseen while it runs.
+lock table follow_up_sends in share row exclusive mode;
+
 update follow_up_sends fs set status = 'failed', lease_until = null, updated_at = engine_now(),
     error = 'Threads replies were turned off before this reply went out, so Own Your Post did not send it.'
   from post_targets pt join social_accounts s on s.id = pt.account_id
@@ -126,4 +131,5 @@ revoke all on function engine_sweep_needed() from public, anon, authenticated;
 drop function if exists follow_up_too_early(uuid, uuid);
 drop function if exists follow_up_target_ok(uuid);
 drop function if exists follow_up_platform_since(text);
-drop index if exists publish_attempts_by_target;
+drop function if exists follow_up_first_out(uuid);
+drop index if exists state_transitions_went_out;

@@ -225,11 +225,12 @@ describe('follow_up_claim / follow_up_finish', () => {
       const after = await newPost();
       const newThreads = await published(after, th, 5);
       await svc(`update post_targets set first_attempt_at = now() - interval '6 minutes' where id = $1`, [newThreads]);
-      // Tried 25 minutes ago, then a manual Retry wiped first_attempt_at and it was confirmed 4 minutes ago: the
-      // publish_attempts log still shows the early try, so no reply.
+      // Started 25 minutes ago, the run crashed before logging the try, a manual Retry wiped first_attempt_at, and it
+      // was confirmed 4 minutes ago: the status log still shows it moving to publishing early, so no reply.
       const retried = await newPost();
       const retriedThreads = await published(retried, th, 4);
-      await svc(`insert into publish_attempts (target_id, generation, idempotency_key, started_at) values ($1, 0, 'k', now() - interval '25 minutes')`, [retriedThreads]);
+      await svc(`insert into state_transitions (target_id, from_status, to_status, reason, actor_kind, at)
+                 values ($1, 'scheduled', 'publishing', 'publish job started', 'system', now() - interval '25 minutes')`, [retriedThreads]);
       await svc(`update post_targets set first_attempt_at = now() - interval '4 minutes' where id = $1`, [retriedThreads]);
       for (const p of [before, late, after, retried]) {
         await set(OWNER, p, 'Hi', 0);

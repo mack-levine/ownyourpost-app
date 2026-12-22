@@ -9,7 +9,12 @@
 -- Threads is engine_config follow_up.since.threads, written the first time this runs and kept if it already exists
 -- (the rollback leaves it, so undoing and redoing 0073 doesn't move it). Platforms with no start time reply as before.
 -- The rule holds for first sends and for retries alike.
--- Removing it: supabase/rollbacks/0073_threads_follow_up_down.sql.
+--
+-- ORDER (Codex): put the app that knows Threads replies live FIRST, let runs of the old app finish (a few minutes),
+-- THEN apply this. Applied while the old app still runs, the old app would mark a due Threads reply failed ("can't
+-- reply on this platform yet"), and it stays failed until it is saved again. The new app works without this applied:
+-- the database hands out no Threads replies and the post page's check comes back empty.
+-- Removing it: supabase/rollbacks/0073_threads_follow_up_down.sql (switch follow_up.enabled off first and let runs finish).
 create or replace function follow_up_platforms() returns text[] language sql immutable as $$
   select array['x', 'bluesky', 'mastodon', 'threads']
 $$;
@@ -20,16 +25,23 @@ create or replace function follow_up_platform_since(p_platform text) returns tim
 $$;
 revoke all on function follow_up_platform_since(text) from public, anon, authenticated;
 
--- The earliest moment this post may have been out: the first try to publish it (kept in the append-only
--- publish_attempts, which a manual Retry can't wipe, and in first_attempt_at) or its confirmation, whichever is first.
-create index if not exists publish_attempts_by_target on publish_attempts (target_id, started_at);
+-- The earliest moment this post may have been out: the first time it moved toward the platform (the append-only
+-- state_transitions log, written in the same step that starts a try and before the platform is called, so neither a
+-- crash nor a manual Retry can lose it), first_attempt_at, or its confirmation, whichever is first.
+create index if not exists state_transitions_went_out on state_transitions (target_id, at)
+  where to_status in ('publishing', 'outcome_unknown', 'platform_processing', 'published');
+create or replace function follow_up_first_out(p_target_id uuid) returns timestamptz language sql stable set search_path = public as $$
+  select min(st.at) from state_transitions st
+  where st.target_id = p_target_id and st.to_status in ('publishing', 'outcome_unknown', 'platform_processing', 'published')
+$$;
+revoke all on function follow_up_first_out(uuid) from public, anon, authenticated;
 
 -- True when a reply may go out under this post target: its platform can reply, and the post can't have been out
 -- before replies began there.
 create or replace function follow_up_target_ok(p_target_id uuid) returns boolean language sql stable set search_path = public as $$
   select coalesce((
     select s.platform::text = any (follow_up_platforms()) and pt.published_at is not null
-      and least(pt.first_attempt_at, pt.published_at, (select min(a.started_at) from publish_attempts a where a.target_id = pt.id))
+      and least(pt.first_attempt_at, pt.published_at, follow_up_first_out(pt.id))
           >= follow_up_platform_since(s.platform::text)
     from post_targets pt join social_accounts s on s.id = pt.account_id
     where pt.id = p_target_id), false)
@@ -42,7 +54,7 @@ create or replace function follow_up_too_early(p_workspace_id uuid, p_post_id uu
   select pt.id from post_targets pt join posts p on p.id = pt.post_id and p.workspace_id = p_workspace_id
     join social_accounts s on s.id = pt.account_id
   where pt.post_id = p_post_id and s.platform::text = any (follow_up_platforms())
-    and least(pt.first_attempt_at, pt.published_at, (select min(a.started_at) from publish_attempts a where a.target_id = pt.id))
+    and least(pt.first_attempt_at, pt.published_at, follow_up_first_out(pt.id))
         < follow_up_platform_since(s.platform::text)
 $$;
 revoke all on function follow_up_too_early(uuid, uuid) from public, anon, authenticated;
