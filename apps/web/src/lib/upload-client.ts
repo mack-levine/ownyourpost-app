@@ -18,11 +18,20 @@ const JPEG_QUALITIES = [0.88, 0.8, 0.72, 0.64];
 // Under 1 MB, so Bluesky and Threads take the photo when Own Your Post publishes it itself (migration 0015).
 const MAX_BYTES = 950_000;
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Upload failed. Try again.');
-  return data as T;
+const COMPLETE_RETRIES = 3;
+
+/** Posts JSON; a 502 (storage stumbled, nothing saved) is tried again up to `retries` more times, a second apart. */
+export async function postJson<T>(url: string, body: unknown, retries = 0): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 502 && attempt < retries) {
+      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      continue;
+    }
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Upload failed. Try again.');
+    return data as T;
+  }
 }
 
 async function putWithRetry(url: string, blob: Blob, headers: Record<string, string> = {}): Promise<Response> {
@@ -140,6 +149,9 @@ export async function uploadMedia(workspaceId: string, f: ReadyFile, onProgress?
       }
     }
   }
-  const done = await postJson<{ assetId: string }>(`${base}/complete`, { ticket: plan.ticket, parts, width: f.width, height: f.height, durationMs: f.durationMs });
+  // Completing reads the whole file back; if storage stumbles (502) the same ticket is tried again, so a hiccup doesn't
+  // leave the uploaded file behind under a second upload.
+  const body = { ticket: plan.ticket, parts, width: f.width, height: f.height, durationMs: f.durationMs };
+  const done = await postJson<{ assetId: string }>(`${base}/complete`, body, COMPLETE_RETRIES);
   return done.assetId;
 }

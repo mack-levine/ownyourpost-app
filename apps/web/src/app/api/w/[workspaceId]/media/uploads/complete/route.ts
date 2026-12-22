@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { tasks } from '@trigger.dev/sdk';
 import { z } from 'zod';
-import { readStored } from '@sentstamp/media/fingerprint';
+import { readUpload } from '@sentstamp/media/fingerprint';
 import { checkFileType } from '@sentstamp/media/upload';
 import { guardMediaUpload, jsonError, mediaStore, specKeysFor, uploadSecret } from '@/lib/media-server';
 import { adminClient } from '@/lib/supabase/admin';
@@ -44,12 +44,10 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspac
     return jsonError(422, 'The file did not arrive complete. Upload it again.');
   }
   // One read of the whole file: its first bytes for the type check and its SHA-256 for the media row.
-  const got = await readStored(store, t.key, t.bytes, async () => {
-    const { data, error } = await adminClient().from('media_assets').select('id').eq('r2_key', t.key).limit(1);
-    if (error) throw new Error(error.message);
-    return (data ?? []).length > 0;
-  });
-  if (!got) return jsonError(502, 'We could not read the file back to check it. Upload it again.');
+  // A storage hiccup partway through leaves the file as it is (another call for the same upload may be saving it):
+  // the same ticket can complete it again.
+  const got = await store.get(t.key).then((s) => readUpload(s, t.bytes)).catch(() => null);
+  if (!got) return jsonError(502, 'We could not read the file back to check it. Try again.');
   if (got.bytes !== t.bytes) {
     await store.delete(t.key).catch(() => undefined);
     return jsonError(422, 'The file did not arrive complete. Upload it again.');
