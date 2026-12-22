@@ -9,7 +9,7 @@ import { homeJsonLd } from '@/lib/discovery';
 import './marketing.css';
 
 const DESCRIPTION =
-  'Write a post once. Instagram, Threads, YouTube, X, Bluesky, Telegram, Discord and Slack post by themselves at the time you pick. Everywhere else, we remind you and copy the words. ' +
+  'Write a post once. Instagram, Threads, YouTube, X, Bluesky, Telegram, Discord and Slack post by themselves at the time you pick. On TikTok, Facebook, LinkedIn and others, we remind you and copy the words. ' +
   'Open source, with an MCP server so your agent can draft posts for you to approve.';
 
 /** site: the address people use (appOrigin), so share previews point at the real domain, not a preview build. */
@@ -69,7 +69,7 @@ export async function Marketing() {
         <section className="oy-wrap oy-hero">
           <p className="oy-eyebrow">Open source · Free while it’s new</p>
           <h1>Write it once.<br /> <span className="oy-hl">Post it everywhere.</span></h1>
-          <p className="oy-lede">{autoList} post by themselves at the time you pick. Everywhere else, we remind you and copy the words.</p>
+          <p className="oy-lede">{autoList} post by themselves at the time you pick. On TikTok, Facebook, LinkedIn and others, we remind you and copy the words.</p>
           <div className="oy-actions">{start}</div>
           <p className="oy-trust">
             {closed ? 'Not open yet. I’m using it for my own businesses first.' : 'No card needed.'}
@@ -190,7 +190,7 @@ export async function Marketing() {
           </details>
           <details>
             <summary>Can I take my stuff and leave?</summary>
-            <p>Yes. Export everything puts your posts, drafts, photos, videos and numbers in one .zip, up to 4 GB, readable anywhere. If a photo or video can’t be downloaded, the file lists it. Social sign-ins and keys are left out so nobody holding the file can post as you.</p>
+            <p>Yes. Export everything puts your posts, drafts, photos, videos and numbers in one .zip, up to 4 GB, readable anywhere. If a photo or video can’t be included, the file lists it. Social sign-ins and keys are left out so nobody holding the file can post as you.</p>
           </details>
           <details>
             <summary>Does it need my passwords?</summary>
