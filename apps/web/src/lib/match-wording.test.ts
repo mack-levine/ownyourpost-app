@@ -20,6 +20,7 @@ describe('leaving links out', () => {
   it('knows any real web address, not only the common endings', () => {
     expect(withoutLinks('Kiln day\nSee pinehill.art')).toBe('Kiln day');
     expect(withoutLinks('Kiln day\nWant in? pinehill.studio/join')).toBe('Kiln day');
+    for (const url of ['café.fr', 'pinehill.xn--p1ai', 'пример.рф/a', 'Pinehill.ART']) expect(withoutLinks(`Kiln day\nSee ${url}`)).toBe('Kiln day');
     for (const s of ['Sunday sweat szn..who else', 'Version 2.10 is out', 'Mail me: ana@pinehill.art', 'Runs on node.js']) expect(withoutLinks(s)).toBe(s);
   });
   it('changes nothing without a link, and keeps a licensed track’s credit whole', () => {

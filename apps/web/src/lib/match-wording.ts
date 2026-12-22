@@ -12,14 +12,15 @@ const LEAD_END = /(?:[\s:\-–—>→➡👉👇]|\uFE0F)+$/u;
 /** A licensed track's credit (lib/music.ts) needs its links wherever the video goes. */
 const CREDIT = /^Music: ".*\bCC BY\b/;
 
-const BARE = /(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24})\b(?:\/[^\s<>"]*)?/gi;
+const BARE = /(?<![@\p{L}\p{M}\p{N}_.-])(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+(xn--[a-z0-9-]*[a-z0-9]|[\p{L}\p{M}]{2,24})(?![\p{L}\p{M}\p{N}_-])(?:\/[^\s<>"]*)?/giu;
 /** Every link in a line as X sees them: findUrls, and bare addresses with any real ending ("pinehill.art"). */
 function linksIn(line: string): { start: number; end: number }[] {
   const out: { start: number; end: number }[] = findUrls(line);
   for (const m of line.matchAll(BARE)) {
     const start = m.index;
     const end = start + m[0].replace(/[.,;:!?)\]'"]+$/, '').length;
-    if (TLDS.has(m[1]!.toLowerCase()) && !out.some((u) => start < u.end && u.start < end)) out.push({ start, end });
+    const ending = m[1]!.normalize('NFC').toLowerCase();
+    if ((ending.startsWith('xn--') || TLDS.has(ending)) && !out.some((u) => start < u.end && u.start < end)) out.push({ start, end });
   }
   return out.sort((a, b) => a.start - b.start);
 }
