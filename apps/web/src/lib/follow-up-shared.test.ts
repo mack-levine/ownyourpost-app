@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOLLOW_UP_DELAYS, isSendingOn, readFollowUp } from './follow-up-shared';
+import { FOLLOW_UP_DELAYS, followUpWhyNot, isSendingOn, readFollowUp } from './follow-up-shared';
 
 const form = (fields: Record<string, string>) => {
   const f = new FormData();
@@ -24,5 +24,10 @@ describe('follow-up form', () => {
   });
   it('counts the master switch as on only for exactly "on"', () => {
     expect([isSendingOn('on'), isSendingOn('ON'), isSendingOn('true'), isSendingOn(null), isSendingOn(undefined), isSendingOn('')]).toEqual([true, false, false, false, false, false]);
+  });
+  it('replies on Threads, X, Bluesky and Mastodon, but not Instagram or hand-posted accounts', () => {
+    expect(['threads', 'x', 'bluesky', 'mastodon'].map((p) => followUpWhyNot(p, true))).toEqual([null, null, null, null]);
+    expect(followUpWhyNot('instagram', true)).toMatch(/comments permission/);
+    expect(followUpWhyNot('threads', false)).toMatch(/by hand/);
   });
 });

@@ -1,13 +1,12 @@
 // Follow-up reply (migration 0072): what the composer and the post page share. Safe in the browser.
 
 /** Where Own Your Post replies under its own post by itself. Mirrors follow_up_platforms() in SQL. */
-export const FOLLOW_UP_PLATFORMS: ReadonlySet<string> = new Set(['x', 'bluesky', 'mastodon']);
+export const FOLLOW_UP_PLATFORMS: ReadonlySet<string> = new Set(['x', 'bluesky', 'mastodon', 'threads']);
 
 /** Why a platform can't take a follow-up yet, in plain words. */
 export function followUpWhyNot(platform: string, auto: boolean): string | null {
   if (!auto) return 'you post to this account by hand';
   if (FOLLOW_UP_PLATFORMS.has(platform)) return null;
-  if (platform === 'threads') return 'Threads needs a reply permission Own Your Post doesn’t ask for yet';
   if (platform === 'instagram' || platform === 'facebook_page') return 'needs a comments permission Own Your Post doesn’t ask for yet';
   return 'Own Your Post can’t reply there yet';
 }

@@ -10,7 +10,7 @@ import {
 import type { BucketRule } from './limiter';
 import type { EngineAccount } from './types';
 
-export const FOLLOW_UP_PLATFORMS: ReadonlySet<string> = new Set(['x', 'bluesky', 'mastodon']);
+export const FOLLOW_UP_PLATFORMS: ReadonlySet<string> = new Set(['x', 'bluesky', 'mastodon', 'threads']);
 /** Our own cap on how many replies one follow-up becomes after splitting. */
 export const MAX_FOLLOW_UP_PARTS = 5;
 export const MAX_ATTEMPTS = 5;
@@ -94,6 +94,11 @@ async function sendOne(d: FollowUpDeps, job: FollowUpJob): Promise<FollowUpOutco
   if (account.publishMode === 'assisted') return fail('You post to this account by hand, so Own Your Post did not reply.');
   const parts = followUpParts(job.body, account);
   if (!parts) return fail(`The reply is too long for ${account.platform === 'x' ? 'X' : account.platform}. Shorten it, then turn it on again.`);
+  // A Threads video can be recorded by its container id when Threads said "published" without naming the post.
+  // A reply needs the post's own id, so say so rather than send something Threads would refuse.
+  if (account.platform === 'threads' && (job.parentId.startsWith('container:') || job.rootId.startsWith('container:'))) {
+    return fail('Threads didn’t tell Own Your Post which post this was, so it can’t reply under it. Reply in the Threads app.');
+  }
   const conn = d.connector(account.platform);
 
   const ids: string[] = [];
@@ -118,7 +123,10 @@ async function sendOne(d: FollowUpDeps, job: FollowUpJob): Promise<FollowUpOutco
     }
     if (!r.ok) {
       const e: PlatformError = r.error;
-      const said = `${e.ownerMessage} ${e.ownerAction}`.trim();
+      const said = e.code === 'threads.permission_missing'
+        // Accounts connected before replies were allowed have no reply permission: Threads refuses, nothing went out.
+        ? 'Threads hasn’t let Own Your Post reply on this account yet. Connect Threads again on the Accounts page (it now asks to reply), then turn the reply on again.'
+        : `${e.ownerMessage} ${e.ownerAction}`.trim();
       if (e.mayHavePublished) {
         return { status: 'unknown', replyIds: ids, permalink, error: `${progress(i, parts.length)}The platform didn’t answer clearly, so the reply may be up. Own Your Post did not send it again. Look under the post.` };
       }

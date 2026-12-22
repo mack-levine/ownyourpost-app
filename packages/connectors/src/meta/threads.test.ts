@@ -36,7 +36,7 @@ describe('Threads sign-in', () => {
     const u = new URL(threadsAuthorizeUrl('123456', REDIRECT, 'state-1'));
     expect(u.origin + u.pathname).toBe('https://threads.com/oauth/authorize');
     expect(Object.fromEntries(u.searchParams)).toEqual({
-      client_id: '123456', redirect_uri: REDIRECT, scope: 'threads_basic,threads_content_publish,threads_manage_insights', response_type: 'code', state: 'state-1',
+      client_id: '123456', redirect_uri: REDIRECT, scope: 'threads_basic,threads_content_publish,threads_manage_replies,threads_manage_insights', response_type: 'code', state: 'state-1',
     });
   });
 

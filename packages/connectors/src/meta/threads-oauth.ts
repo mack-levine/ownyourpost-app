@@ -5,8 +5,8 @@ import type { Fetch } from '../bluesky/xrpc';
 import { graph, THREADS_GRAPH, THREADS_VERSION } from './graph';
 
 export const THREADS_AUTHORIZE = 'https://threads.com/oauth/authorize';
-/** Posting, and reading each post's numbers (insights). */
-export const THREADS_SCOPES = ['threads_basic', 'threads_content_publish', 'threads_manage_insights'] as const;
+/** Posting, replying under its own posts (follow-up replies), and reading each post's numbers (insights). */
+export const THREADS_SCOPES = ['threads_basic', 'threads_content_publish', 'threads_manage_replies', 'threads_manage_insights'] as const;
 
 const DAY_MS = 86_400_000;
 /** Renew when less than this is left. Tokens last 60 days, so an account that posts monthly stays connected. */

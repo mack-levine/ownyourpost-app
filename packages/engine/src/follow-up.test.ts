@@ -86,7 +86,7 @@ describe('runFollowUps', () => {
 
   it('refuses unsupported platforms, broken or hand-posted accounts, and words that are far too long', async () => {
     const h1 = harness([]);
-    await h1.run(job({ platform: 'threads' }));
+    await h1.run(job({ platform: 'instagram' }));
     const h2 = harness([], { account: { ...ACCOUNT, status: 'needs_reauth' } });
     await h2.run(job());
     const h3 = harness([], { account: { ...ACCOUNT, publishMode: 'assisted' } });
@@ -116,5 +116,27 @@ describe('followUpParts', () => {
     expect(followUpParts('Thanks @[Jane Doe]!', { platform: 'x', tags: { 'jane doe': 'janedoe' } })).toEqual(['Thanks @janedoe!']);
     expect(followUpParts('a '.repeat(200), { platform: 'x', captionMax: 25_000 })).toHaveLength(1);
     expect(followUpParts('   ', { platform: 'x' })).toBeNull();
+  });
+});
+
+describe('Threads follow-ups', () => {
+  const THREADS: EngineAccount = { ...ACCOUNT, platform: 'threads' };
+  it('replies under the Threads post', async () => {
+    const h = harness([ok('r1')], { account: THREADS });
+    await h.run(job({ platform: 'threads' }));
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]!.input.overrides).toEqual({ replyTo: { id: 'p2', rootId: 'p1' } });
+    expect(h.finished[0]!.o.status).toBe('sent');
+  });
+  it('says to connect Threads again when the account has no reply permission yet', async () => {
+    const h = harness([refused({ code: 'threads.permission_missing', ownerMessage: 'Threads says Own Your Post is not allowed to post to this account.' })], { account: THREADS });
+    await h.run(job({ platform: 'threads' }));
+    expect(h.finished[0]!.o).toEqual({ status: 'failed', replyIds: [], permalink: null, error: expect.stringMatching(/Connect Threads again on the Accounts page/) });
+  });
+  it('sends nothing when only the Threads container id is known', async () => {
+    const h = harness([], { account: THREADS });
+    await h.run(job({ platform: 'threads', parentId: 'container:c9', rootId: 'container:c9' }));
+    expect(h.sent).toEqual([]);
+    expect(h.finished[0]!.o).toEqual({ status: 'failed', replyIds: [], permalink: null, error: expect.stringMatching(/Reply in the Threads app/) });
   });
 });

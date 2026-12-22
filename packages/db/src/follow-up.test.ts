@@ -194,7 +194,7 @@ describe('follow_up_claim / follow_up_finish', () => {
     const p = await newPost();
     const skipped = [
       await published(p, await account('x', 'assisted'), 30),
-      await published(p, await account('threads'), 30),
+      await published(p, await account('instagram'), 30),
       await published(p, await account('bluesky', 'auto', 'needs_reauth'), 30),
       await published(p, await account('mastodon'), 30, { confirmation: 'owner_marked' }),
       await published(p, await account('bluesky'), 30, { status: 'failed' }),
@@ -205,6 +205,14 @@ describe('follow_up_claim / follow_up_finish', () => {
     await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
     const got = (await claim()).map((r) => r.target_id);
     for (const s of [...skipped, removed]) expect(got).not.toContain(s);
+  });
+
+  it('replies on Threads too (0073)', async () => {
+    const p = await newPost();
+    const t = await published(p, await account('threads'), 30);
+    await set(OWNER, p, 'Hi', 0);
+    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+    expect((await claim()).map((r) => r.target_id)).toContain(t);
   });
 
   it('retries a waiting send at its time, and marks a send whose lease ran out as unknown', async () => {
