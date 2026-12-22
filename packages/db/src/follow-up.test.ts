@@ -207,29 +207,43 @@ describe('follow_up_claim / follow_up_finish', () => {
     for (const s of [...skipped, removed]) expect(got).not.toContain(s);
   });
 
-  it('replies on Threads (0073), but never under a post that was out before Threads replies began', async () => {
+  it('replies on Threads (0073), but never under a post that may have been out before Threads replies began', async () => {
     const since = (await svc<{ value: string }>(`select value from engine_config where key = 'follow_up.since.threads'`))[0]!.value;
     expect(Number.isNaN(Date.parse(since))).toBe(false);
     const th = await account('threads');
     const b = await account('bluesky');
-    // Threads replies began 10 minutes ago: one post went out 30 minutes ago (before), one 5 minutes ago (after).
+    // Threads replies began 10 minutes ago.
     await svc(`update engine_config set value = (now() - interval '10 minutes')::text where key = 'follow_up.since.threads'`);
     try {
       const before = await newPost();
       const oldThreads = await published(before, th, 30);
       const oldBluesky = await published(before, b, 30);
+      // Tried 20 minutes ago (before the start), confirmed 5 minutes ago (after): it may have been out before, so no reply.
+      const late = await newPost();
+      const lateThreads = await published(late, th, 5);
+      await svc(`update post_targets set first_attempt_at = now() - interval '20 minutes' where id = $1`, [lateThreads]);
       const after = await newPost();
       const newThreads = await published(after, th, 5);
-      for (const p of [before, after]) {
+      await svc(`update post_targets set first_attempt_at = now() - interval '6 minutes' where id = $1`, [newThreads]);
+      for (const p of [before, late, after]) {
         await set(OWNER, p, 'Hi', 0);
         await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
       }
       const got = (await claim()).map((r) => r.target_id);
       expect(got).toContain(newThreads);
       expect(got).not.toContain(oldThreads);
+      expect(got).not.toContain(lateThreads);
       // Other platforms keep replying as before: no start time is kept for them.
       expect(got).toContain(oldBluesky);
-      expect(await svc(`select 1 from follow_up_sends where target_id = $1`, [oldThreads])).toEqual([]);
+      expect(await svc(`select 1 from follow_up_sends where target_id = any($1::uuid[])`, [[oldThreads, lateThreads]])).toEqual([]);
+
+      // A retry is held to the same rule: a waiting row under an old Threads post (however it got there) isn't claimed or woken for.
+      await svc(`insert into follow_up_sends (target_id, post_id, workspace_id, status, first_due_at, due_at)
+                 values ($1, $2, $3, 'waiting', now() - interval '1 minute', now() - interval '1 minute')`, [oldThreads, before, ws]);
+      expect((await claim()).map((r) => r.target_id)).not.toContain(oldThreads);
+      // The every-minute wake applies the same rule to retries.
+      expect((await svc<{ d: string }>(`select pg_get_functiondef('engine_sweep_needed()'::regprocedure) as d`))[0]!.d).toMatch(/fs\.status = 'waiting'[\s\S]*follow_up_after_start/);
+      await svc(`delete from follow_up_sends where target_id = $1`, [oldThreads]);
     } finally {
       await svc(`update engine_config set value = $1 where key = 'follow_up.since.threads'`, [since]);
     }
