@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { fillPendingFingerprints, readUpload, type PendingAsset } from './fingerprint';
+import { fillPendingFingerprints, readStored, readUpload, type PendingAsset } from './fingerprint';
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 async function* chunks(b: Uint8Array, size: number) {
@@ -81,5 +81,48 @@ describe('fillPendingFingerprints', () => {
     expect(r.skipped.map((s) => s.id)).toEqual(['id1', 'id2', 'id3', 'id4']);
     expect(r.skipped[1]!.why).toContain('row says 999');
     expect(r.skipped[2]!.why).toContain('bigger than');
+  });
+});
+
+describe('readStored', () => {
+  const f = file(500);
+  const store = (opts: { failAfter?: number; failGet?: boolean } = {}) => {
+    const deleted: string[] = [];
+    return {
+      deleted,
+      async get(_key: string) {
+        if (opts.failGet) throw new Error('storage down');
+        async function* s() {
+          let sent = 0;
+          for (let i = 0; i < f.length; i += 100) {
+            if (opts.failAfter !== undefined && sent >= opts.failAfter) throw new Error('connection reset');
+            sent += 100;
+            yield f.subarray(i, i + 100);
+          }
+        }
+        return s();
+      },
+      async delete(key: string) { deleted.push(key); },
+    };
+  };
+
+  it('reads the whole file when storage works, and deletes nothing', async () => {
+    const s = store();
+    expect(await readStored(s, 'k', 1000, async () => false)).toEqual({ start: f.subarray(0, 64), sha256: sha(f), bytes: 500 });
+    expect(s.deleted).toEqual([]);
+  });
+  it('removes the unrecorded file when storage fails after the first chunk, or at once', async () => {
+    for (const s of [store({ failAfter: 100 }), store({ failGet: true })]) {
+      expect(await readStored(s, 'k', 1000, async () => false)).toBeNull();
+      expect(s.deleted).toEqual(['k']);
+    }
+  });
+  it('keeps the file when a media row already holds it, or when that can’t be checked', async () => {
+    const recorded = store({ failAfter: 100 });
+    expect(await readStored(recorded, 'k', 1000, async () => true)).toBeNull();
+    expect(recorded.deleted).toEqual([]);
+    const unknown = store({ failAfter: 100 });
+    expect(await readStored(unknown, 'k', 1000, async () => { throw new Error('db down'); })).toBeNull();
+    expect(unknown.deleted).toEqual([]);
   });
 });

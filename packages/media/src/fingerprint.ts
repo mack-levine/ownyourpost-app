@@ -63,3 +63,24 @@ export async function fillPendingFingerprints(deps: FillDeps, opts: { maxBytes: 
     after = rows[rows.length - 1]!.id;
   }
 }
+
+/** The two storage calls `readStored` needs. */
+export interface StoredFiles {
+  get(key: string): Promise<AsyncIterable<Buffer | Uint8Array | string>>;
+  delete(key: string): Promise<void>;
+}
+
+/**
+ * Reads an uploaded file that just landed in storage (see readUpload). If storage fails partway, the file is removed so
+ * it isn't left behind unrecorded (a retry makes a new upload), unless `recorded()` says a media row already holds it:
+ * then another completion of the same upload saved it, and it stays. Returns null after a failed read.
+ */
+export async function readStored(store: StoredFiles, key: string, maxBytes: number, recorded: () => Promise<boolean>): Promise<UploadRead | null> {
+  try {
+    return await readUpload(await store.get(key), maxBytes);
+  } catch {
+    const keep = await recorded().catch(() => true);   // can't tell: keep the file rather than risk a saved one
+    if (!keep) await store.delete(key).catch(() => undefined);
+    return null;
+  }
+}

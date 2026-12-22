@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { readUpload } from '@sentstamp/media/fingerprint';
+import { readStored } from '@sentstamp/media/fingerprint';
 import { checkFileType } from '@sentstamp/media/upload';
 import { jsonError, mediaStore, TICKET_TTL_SEC, uploadSecret } from '@/lib/media-server';
 import { adminClient } from '@/lib/supabase/admin';
@@ -89,7 +89,12 @@ export async function POST(request: Request) {
     return jsonError(422, 'The video did not arrive complete. Nothing was kept.');
   }
   // One read of the whole file: its first bytes for the type check and its SHA-256 for the media row.
-  const got = await readUpload(await store.get(t.key), t.bytes);
+  const got = await readStored(store, t.key, t.bytes, async () => {
+    const { data, error } = await db.from('media_assets').select('id').eq('r2_key', t.key).limit(1);
+    if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  });
+  if (!got) return jsonError(502, 'The video could not be read back to check it. Nothing was kept; upload it again.');
   if (got.bytes !== t.bytes) {
     await store.delete(t.key).catch(() => undefined);
     return jsonError(422, 'The video did not arrive complete. Nothing was kept.');
