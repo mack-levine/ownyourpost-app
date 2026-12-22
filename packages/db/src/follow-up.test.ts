@@ -207,12 +207,32 @@ describe('follow_up_claim / follow_up_finish', () => {
     for (const s of [...skipped, removed]) expect(got).not.toContain(s);
   });
 
-  it('replies on Threads too (0073)', async () => {
-    const p = await newPost();
-    const t = await published(p, await account('threads'), 30);
-    await set(OWNER, p, 'Hi', 0);
-    await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
-    expect((await claim()).map((r) => r.target_id)).toContain(t);
+  it('replies on Threads (0073), but never under a post that was out before Threads replies began', async () => {
+    const since = (await svc<{ value: string }>(`select value from engine_config where key = 'follow_up.since.threads'`))[0]!.value;
+    expect(Number.isNaN(Date.parse(since))).toBe(false);
+    const th = await account('threads');
+    const b = await account('bluesky');
+    // Threads replies began 10 minutes ago: one post went out 30 minutes ago (before), one 5 minutes ago (after).
+    await svc(`update engine_config set value = (now() - interval '10 minutes')::text where key = 'follow_up.since.threads'`);
+    try {
+      const before = await newPost();
+      const oldThreads = await published(before, th, 30);
+      const oldBluesky = await published(before, b, 30);
+      const after = await newPost();
+      const newThreads = await published(after, th, 5);
+      for (const p of [before, after]) {
+        await set(OWNER, p, 'Hi', 0);
+        await svc(`update post_follow_ups set set_at = now() - interval '1 minute' where post_id = $1`, [p]);
+      }
+      const got = (await claim()).map((r) => r.target_id);
+      expect(got).toContain(newThreads);
+      expect(got).not.toContain(oldThreads);
+      // Other platforms keep replying as before: no start time is kept for them.
+      expect(got).toContain(oldBluesky);
+      expect(await svc(`select 1 from follow_up_sends where target_id = $1`, [oldThreads])).toEqual([]);
+    } finally {
+      await svc(`update engine_config set value = $1 where key = 'follow_up.since.threads'`, [since]);
+    }
   });
 
   it('retries a waiting send at its time, and marks a send whose lease ran out as unknown', async () => {
