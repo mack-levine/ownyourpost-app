@@ -27,12 +27,15 @@ export async function saveFollowUp(userId: string, workspaceId: string, postId: 
  * The follow-up for a post, its sends, and whether follow-up sending is switched on at all (the master switch,
  * engine_config follow_up.enabled = 'on'; anything else, or a failed read, counts as off).
  */
-export async function loadFollowUp(workspaceId: string, postId: string): Promise<{ followUp: FollowUp | null; sends: FollowUpSend[]; sendingOn: boolean }> {
+export async function loadFollowUp(workspaceId: string, postId: string): Promise<{ followUp: FollowUp | null; sends: FollowUpSend[]; sendingOn: boolean; tooEarly: Set<string> }> {
   const db = adminClient();
-  const [{ data: f }, { data: s }, { data: c }] = await Promise.all([
+  const [{ data: f }, { data: s }, { data: c }, { data: e }] = await Promise.all([
     db.from('post_follow_ups').select('body, delay_minutes, enabled').eq('post_id', postId).eq('workspace_id', workspaceId).maybeSingle(),
     db.from('follow_up_sends').select('target_id, status, due_at, permalink, error, reply_ids').eq('post_id', postId).eq('workspace_id', workspaceId),
     db.from('engine_config').select('value').eq('key', FOLLOW_UP_SWITCH).maybeSingle(),
+    // Accounts where this post was already out before replies began there (0073): no reply ever goes out on them.
+    db.rpc('follow_up_too_early', { p_workspace_id: workspaceId, p_post_id: postId }),
   ]);
-  return { followUp: (f as FollowUp | null) ?? null, sends: (s ?? []) as FollowUpSend[], sendingOn: isSendingOn((c as { value?: unknown } | null)?.value) };
+  const tooEarly = new Set(((e ?? []) as unknown[]).map((r) => String(typeof r === 'string' ? r : (r as Record<string, unknown>)?.follow_up_too_early ?? '')));
+  return { followUp: (f as FollowUp | null) ?? null, sends: (s ?? []) as FollowUpSend[], sendingOn: isSendingOn((c as { value?: unknown } | null)?.value), tooEarly };
 }

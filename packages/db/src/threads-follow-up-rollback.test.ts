@@ -31,12 +31,13 @@ describe('0073 rollback', () => {
       const ws = (await q<{ id: string }>(after, `insert into workspaces (org_id, name, timezone) values ($1, 'W', 'UTC') returning id`, [org]))[0]!.id;
       const post = (await q<{ id: string }>(after, `insert into posts (workspace_id, author_kind, author_id, base_caption) values ($1, 'user', $2, 'Hi') returning id`, [ws, randomUUID()]))[0]!.id;
       const sends: Record<string, string> = {};
-      for (const platform of ['threads', 'bluesky']) {
+      for (const platform of ['threads', 'bluesky', 'threads-sending']) {
         const acct = (await q<{ id: string }>(after, `insert into social_accounts (workspace_id, platform, platform_account_id, handle, account_type, token_ref)
-          values ($1, $2::platform, $3, 'h', 'business', 'vault:t') returning id`, [ws, platform, randomUUID()]))[0]!.id;
+          values ($1, $2::platform, $3, 'h', 'business', 'vault:t') returning id`, [ws, platform.replace('-sending', ''), randomUUID()]))[0]!.id;
         const t = (await q<{ id: string }>(after, `insert into post_targets (post_id, account_id, status, post_type, platform_post_id, published_at, confirmation)
           values ($1, $2, 'published', 'text', 'p1', now(), 'read_back') returning id`, [post, acct]))[0]!.id;
-        await q(after, `insert into follow_up_sends (target_id, post_id, workspace_id, status, first_due_at, due_at) values ($1, $2, $3, 'waiting', now(), now())`, [t, post, ws]);
+        await q(after, `insert into follow_up_sends (target_id, post_id, workspace_id, status, first_due_at, due_at, lease_until)
+          values ($1, $2, $3, $4, now(), now(), now() + interval '2 minutes')`, [t, post, ws, platform.endsWith('-sending') ? 'sending' : 'waiting']);
         sends[platform] = t;
       }
 
@@ -47,6 +48,10 @@ describe('0073 rollback', () => {
       const status = async (t: string) => (await q<{ status: string; error: string | null }>(after, `select status, error from follow_up_sends where target_id = $1`, [t]))[0]!;
       expect(await status(sends.threads!)).toEqual({ status: 'failed', error: expect.stringMatching(/Threads replies were turned off/) });
       expect((await status(sends.bluesky!)).status).toBe('waiting');
+      // One being sent when replies were turned off is "check it", and its run's late answer can't put it back to waiting.
+      expect((await status(sends['threads-sending']!)).status).toBe('unknown');
+      expect(await q(after, `select follow_up_finish($1, 'waiting', '[]'::jsonb, null, 'slow down', now(), false) as ok`, [sends['threads-sending']])).toEqual([{ ok: false }]);
+      expect((await status(sends['threads-sending']!)).status).toBe('unknown');
       expect(await q(after, `select value from engine_config where key = 'follow_up.since.threads'`)).toEqual([{ value: since }]);
 
       // Running 0073 again keeps the first start time.

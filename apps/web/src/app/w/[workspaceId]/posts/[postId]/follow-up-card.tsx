@@ -15,7 +15,7 @@ const SEND: Record<FollowUpSend['status'], [string, string]> = {
 export async function FollowUpCard({ workspaceId, postId, targets, mayChange, tz, notice, problem }: {
   workspaceId: string; postId: string; targets: FollowUpTarget[]; mayChange: boolean; tz: string; notice?: string; problem?: string;
 }) {
-  const { followUp, sends, sendingOn } = await loadFollowUp(workspaceId, postId);
+  const { followUp, sends, sendingOn, tooEarly } = await loadFollowUp(workspaceId, postId);
   if (!followUp && !mayChange) return null;
   // Mirrors follow_up_went_out() in migration 0072: only then are the words and time locked.
   const started = sends.some((s) => ['sending', 'sent', 'unknown'].includes(s.status) || (s.status === 'failed' && (s.reply_ids?.length ?? 0) > 0));
@@ -47,6 +47,7 @@ export async function FollowUpCard({ workspaceId, postId, targets, mayChange, tz
                     {s.error && s.status !== 'sent' && <span className="muted"> {s.error}</span>}
                   </>
                 ) : why ? <span className="muted">not here ({why})</span>
+                  : tooEarly.has(t.id) ? <span className="muted">not here (this post was already out before replies began on {platformLabel(t.platform)})</span>
                   : <span className="muted">{!followUp.enabled ? 'off' : !sendingOn ? 'waits until follow-ups are switched on' : t.status === 'published' ? 'goes out soon' : 'goes out after the post'}</span>}
               </li>
             );

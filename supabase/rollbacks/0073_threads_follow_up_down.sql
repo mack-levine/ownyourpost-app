@@ -6,6 +6,12 @@ update follow_up_sends fs set status = 'failed', lease_until = null, updated_at 
     error = 'Threads replies were turned off before this reply went out, so Own Your Post did not send it.'
   from post_targets pt join social_accounts s on s.id = pt.account_id
   where pt.id = fs.target_id and s.platform::text = 'threads' and fs.status = 'waiting';
+-- One being sent right now is marked "check it" (unknown): never tried again, and its run's late answer changes
+-- nothing, because follow_up_finish only updates a row still marked sending.
+update follow_up_sends fs set status = 'unknown', lease_until = null, updated_at = engine_now(),
+    error = 'Threads replies were turned off while this reply was being sent, so it may or may not have gone out. Own Your Post did not send it again. Look under the post.'
+  from post_targets pt join social_accounts s on s.id = pt.account_id
+  where pt.id = fs.target_id and s.platform::text = 'threads' and fs.status = 'sending';
 
 create or replace function follow_up_platforms() returns text[] language sql immutable as $$
   select array['x', 'bluesky', 'mastodon']
@@ -117,5 +123,7 @@ language sql stable set search_path = public as $$
 $$;
 revoke all on function engine_sweep_needed() from public, anon, authenticated;
 
-drop function if exists follow_up_after_start(text, timestamptz, timestamptz);
+drop function if exists follow_up_too_early(uuid, uuid);
+drop function if exists follow_up_target_ok(uuid);
 drop function if exists follow_up_platform_since(text);
+drop index if exists publish_attempts_by_target;

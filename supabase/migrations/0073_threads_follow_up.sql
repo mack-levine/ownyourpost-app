@@ -20,14 +20,33 @@ create or replace function follow_up_platform_since(p_platform text) returns tim
 $$;
 revoke all on function follow_up_platform_since(text) from public, anon, authenticated;
 
--- True when a reply may go out under this post on this platform: the platform can reply, and neither the first try
--- to publish the post nor its confirmation came before replies began there.
-create or replace function follow_up_after_start(p_platform text, p_first_attempt_at timestamptz, p_published_at timestamptz)
-returns boolean language sql stable set search_path = public as $$
-  select p_platform = any (follow_up_platforms()) and p_published_at is not null
-    and least(coalesce(p_first_attempt_at, p_published_at), p_published_at) >= follow_up_platform_since(p_platform)
+-- The earliest moment this post may have been out: the first try to publish it (kept in the append-only
+-- publish_attempts, which a manual Retry can't wipe, and in first_attempt_at) or its confirmation, whichever is first.
+create index if not exists publish_attempts_by_target on publish_attempts (target_id, started_at);
+
+-- True when a reply may go out under this post target: its platform can reply, and the post can't have been out
+-- before replies began there.
+create or replace function follow_up_target_ok(p_target_id uuid) returns boolean language sql stable set search_path = public as $$
+  select coalesce((
+    select s.platform::text = any (follow_up_platforms()) and pt.published_at is not null
+      and least(pt.first_attempt_at, pt.published_at, (select min(a.started_at) from publish_attempts a where a.target_id = pt.id))
+          >= follow_up_platform_since(s.platform::text)
+    from post_targets pt join social_accounts s on s.id = pt.account_id
+    where pt.id = p_target_id), false)
 $$;
-revoke all on function follow_up_after_start(text, timestamptz, timestamptz) from public, anon, authenticated;
+revoke all on function follow_up_target_ok(uuid) from public, anon, authenticated;
+
+-- For the post page: this post's targets on a platform that can reply where a reply will never go out because the
+-- post was (or may have been) out before replies began there.
+create or replace function follow_up_too_early(p_workspace_id uuid, p_post_id uuid) returns setof uuid language sql stable set search_path = public as $$
+  select pt.id from post_targets pt join posts p on p.id = pt.post_id and p.workspace_id = p_workspace_id
+    join social_accounts s on s.id = pt.account_id
+  where pt.post_id = p_post_id and s.platform::text = any (follow_up_platforms())
+    and least(pt.first_attempt_at, pt.published_at, (select min(a.started_at) from publish_attempts a where a.target_id = pt.id))
+        < follow_up_platform_since(s.platform::text)
+$$;
+revoke all on function follow_up_too_early(uuid, uuid) from public, anon, authenticated;
+grant execute on function follow_up_too_early(uuid, uuid) to service_role;
 
 insert into engine_config (key, value) values ('follow_up.since.threads', engine_now()::text)
   on conflict (key) do nothing;
@@ -44,7 +63,7 @@ language sql stable set search_path = public as $$
     and coalesce(pt.confirmation, '') in ('read_back', 'accepted_only')
     and s.status = 'active' and coalesce(s.publish_mode, 'auto') = 'auto'
     -- a platform that can reply, and a post that went out after replies began there (0073)
-    and follow_up_after_start(s.platform::text, pt.first_attempt_at, pt.published_at)
+    and follow_up_target_ok(pt.id)
     -- never to a platform the business blocked ("Never post to")
     and not exists (select 1 from workspace_holds h where h.workspace_id = f.workspace_id and s.platform = any (h.blocked_platforms))
     and follow_up_sending_on()
@@ -76,7 +95,7 @@ begin
     where fs.status = 'waiting' and fs.due_at <= v_now
       and follow_up_sending_on()
       -- a retry is held to the same rules as a first send (0073)
-      and follow_up_after_start(s.platform::text, pt.first_attempt_at, pt.published_at)
+      and follow_up_target_ok(pt.id)
       and not exists (select 1 from workspace_holds h where h.workspace_id = fs.workspace_id and s.platform = any (h.blocked_platforms))
       -- Still due by the follow-up as saved now (a save may have changed the delay since this row was made).
       and greatest(pt.published_at, f.set_at) + make_interval(mins => f.delay_minutes) <= v_now
@@ -137,7 +156,7 @@ language sql stable set search_path = public as $$
     join social_accounts s on s.id = pt.account_id and s.status = 'active'
     where fs.status = 'waiting' and fs.due_at <= engine_now()
       and follow_up_sending_on()
-      and follow_up_after_start(s.platform::text, pt.first_attempt_at, pt.published_at)
+      and follow_up_target_ok(pt.id)
       and not exists (select 1 from workspace_holds h where h.workspace_id = fs.workspace_id and s.platform = any (h.blocked_platforms))
   )
 $$;
