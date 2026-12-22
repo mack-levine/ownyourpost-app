@@ -2,7 +2,7 @@
 
 import { accountMax, getCapabilities, MAX_PARTS, THREAD_PLATFORMS, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition } from '@sentstamp/connectors';
 import { handlesFor, resolveParts, resolveTags } from '@sentstamp/connectors/tags';
-import { videoPostType } from '@/lib/video-post-type';
+import { AUTO_VIDEO, autoVideoPostType, videoPostType } from '@/lib/video-post-type';
 import { loadPeople } from '@/lib/people';
 import { localToUtc } from '@sentstamp/engine';
 import { redirect } from 'next/navigation';
@@ -56,11 +56,8 @@ function readWhen(form: FormData, tz: string, errors: string[], keep: string | n
   return new Date(at.utcMs).toISOString();
 }
 
-/** Where Own Your Post publishes a video by itself: as a Reel on Instagram and Facebook, as a plain video elsewhere. */
-const AUTO_VIDEO = new Set(['instagram', 'facebook_page', 'mastodon', 'bluesky', 'threads', 'telegram', 'discord', 'slack', 'youtube', 'pinterest', 'x', 'linkedin']);
 // Asked when a person approves the upload (YouTube, migration 0050), so not of the composer.
 const ASKED_AT_APPROVAL = new Set(['consent.missing', 'choice.missing']);
-const AUTO_REEL = new Set(['instagram', 'facebook_page']);
 
 /** What the person chose for one Pin: its board, title and link. Empty for other platforms. */
 export interface PinChoice { boardId: string; title: string; link: string }
@@ -109,8 +106,7 @@ function checkAccounts(accounts: Account[], captionFor: (accountId: string) => s
         continue;
       }
       const caps = getCapabilities(a.platform as Platform);
-      // An automatic YouTube upload is a plain video (migration 0050); YouTube decides itself whether it is a Short.
-      const postType = auto && AUTO_REEL.has(a.platform) ? 'reel_short' : auto && a.platform === 'youtube' ? 'video' : videoPostType(caps, tall);
+      const postType = auto ? autoVideoPostType(a.platform, caps, tall) : videoPostType(caps, tall);
       if (!postType) {
         errors.push(`${name}: Own Your Post can’t hold a video post for ${PLATFORM_LABELS[a.platform as Platform]}. Remove the video or that account.`);
         continue;
