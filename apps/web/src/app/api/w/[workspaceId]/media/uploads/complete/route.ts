@@ -31,6 +31,12 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspac
     return jsonError(403, 'This upload link expired. Start the upload again.');
   }
 
+  // Already recorded (a repeated call, e.g. the browser trying again after an answer got lost): answer with it and
+  // touch nothing, so a saved upload never shows as failed and a finished multipart upload isn't finalized twice.
+  const admin = adminClient();
+  const { data: existing } = await admin.from('media_assets').select('id').eq('id', t.assetId).eq('workspace_id', workspaceId).maybeSingle();
+  if (existing) return NextResponse.json({ assetId: t.assetId, renditions: 0, queued: false });
+
   const store = mediaStore();
   if (t.method === 'multipart') {
     const parts = parsed.data.parts ?? [];
@@ -58,13 +64,17 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspac
     return jsonError(422, 'That file is not the type its name says. It was not saved.');
   }
 
-  const admin = adminClient();
   const { error } = await admin.from('media_assets').insert({
     id: t.assetId, workspace_id: workspaceId, r2_key: t.key, checksum_sha256: got.sha256, mime: t.mime, source: 'upload',
     bytes: head.size, width: parsed.data.width ?? null, height: parsed.data.height ?? null,
     duration_ms: t.kind === 'video' ? parsed.data.durationMs ?? null : null,
   });
-  if (error) return jsonError(500, 'We could not save the file record. Try again.');
+  if (error) {
+    // Two calls for the same upload at once: the other one saved it a moment ago, so this one succeeded too.
+    const { data: raced } = await admin.from('media_assets').select('id').eq('id', t.assetId).eq('workspace_id', workspaceId).maybeSingle();
+    if (raced) return NextResponse.json({ assetId: t.assetId, renditions: 0, queued: false });
+    return jsonError(500, 'We could not save the file record. Try again.');
+  }
   // Platform-sized versions come from the render service (Trigger.dev). Without it, hand-posted
   // accounts use the photo as uploaded, so no versions are queued that would sit pending forever.
   const specKeys = process.env.TRIGGER_SECRET_KEY ? specKeysFor(t.kind) : [];
