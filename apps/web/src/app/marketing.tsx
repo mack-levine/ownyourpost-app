@@ -190,7 +190,7 @@ export async function Marketing() {
           </details>
           <details>
             <summary>Can I take my stuff and leave?</summary>
-            <p>Yes. Export everything gives you every post, draft, photo, video and number in one .zip, readable anywhere. Social sign-ins and keys are left out so nobody holding the file can post as you.</p>
+            <p>Yes. Export everything puts your posts, drafts, photos, videos and numbers in one .zip, up to 4 GB, readable anywhere. If a photo or video can’t be downloaded, the file lists it. Social sign-ins and keys are left out so nobody holding the file can post as you.</p>
           </details>
           <details>
             <summary>Does it need my passwords?</summary>
