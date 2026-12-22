@@ -6,6 +6,9 @@ const FILE = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), Buff
 const TICKET = { workspaceId: 'ws1', userId: 'u1', assetId: 'a1', key: 'ws/ws1/originals/a1/p.jpg', mime: 'image/jpeg', kind: 'image', bytes: FILE.length, method: 'single' };
 
 const rows = new Map<string, Record<string, unknown>>();
+const renditions: Record<string, unknown>[] = [];
+const trigger = vi.fn();
+let specs: string[] = [];
 const inserts: Record<string, unknown>[] = [];
 const store = {
   calls: [] as string[],
@@ -25,8 +28,12 @@ const admin = {
       filters: {} as Record<string, unknown>,
       select: () => q,
       eq: (c: string, v: unknown) => { q.filters[c] = v; return q; },
+      then(ok: (v: { data: unknown[]; error: null }) => unknown) {
+        return Promise.resolve({ data: table === 'media_renditions' ? renditions.filter((r) => r.asset_id === q.filters.asset_id) : [], error: null }).then(ok);
+      },
       async maybeSingle() { const r = rows.get(String(q.filters.id)); return { data: r && r.workspace_id === q.filters.workspace_id ? { id: r.id } : null, error: null }; },
       async insert(v: Record<string, unknown>) {
+        if (table === 'media_renditions') { renditions.push(...(v as unknown as Record<string, unknown>[])); return { error: null }; }
         if (table !== 'media_assets') return { error: null };
         if (rows.has(String(v.id))) return { error: { message: 'duplicate key', code: '23505' } };
         rows.set(String(v.id), v); inserts.push(v); return { error: null };
@@ -37,7 +44,7 @@ const admin = {
 };
 
 vi.mock('server-only', () => ({}));
-vi.mock('@trigger.dev/sdk', () => ({ tasks: { trigger: vi.fn() } }));
+vi.mock('@trigger.dev/sdk', () => ({ tasks: { trigger: (...a: unknown[]) => trigger(...a) } }));
 vi.mock('@/lib/supabase/admin', () => ({ adminClient: () => admin }));
 vi.mock('@/lib/upload-ticket', () => ({ verifyTicket: () => TICKET }));
 vi.mock('@/lib/media-server', async () => {
@@ -46,7 +53,7 @@ vi.mock('@/lib/media-server', async () => {
     guardMediaUpload: async () => ({ userId: 'u1', workspace: { org_id: 'o1' } }),
     jsonError: (status: number, error: string) => NextResponse.json({ error }, { status }),
     mediaStore: () => store,
-    specKeysFor: () => [],
+    specKeysFor: () => specs,
     uploadSecret: () => 'x'.repeat(32),
   };
 });
@@ -57,7 +64,10 @@ const call = async () => {
   return { status: res.status, body: await res.json() };
 };
 
-beforeEach(() => { rows.clear(); inserts.length = 0; store.calls = []; store.failRead = false; });
+beforeEach(() => {
+  rows.clear(); inserts.length = 0; renditions.length = 0; store.calls = []; store.failRead = false;
+  specs = []; trigger.mockReset(); delete process.env.TRIGGER_SECRET_KEY;
+});
 
 describe('upload complete', () => {
   it('saves the file’s real SHA-256 and size', async () => {
@@ -96,5 +106,20 @@ describe('upload complete', () => {
     store.failRead = false;
     expect((await call()).status).toBe(200);
     expect(inserts).toHaveLength(1);
+  });
+
+  it('queues the render job again on a repeat when the first call saved the row but failed to queue it', async () => {
+    process.env.TRIGGER_SECRET_KEY = 'tr_test';
+    specs = ['x.photo', 'ig.photo'];
+    trigger.mockRejectedValueOnce(new Error('trigger down'));
+    await expect(call()).rejects.toThrow('trigger down');
+    expect(inserts).toHaveLength(1);
+    expect(await call()).toEqual({ status: 200, body: { assetId: 'a1', renditions: 2, queued: true } });
+    expect(trigger).toHaveBeenLastCalledWith('render-renditions', expect.objectContaining({ assetId: 'a1', specKeys: ['x.photo', 'ig.photo'], fit: 'blur_pad' }));
+    // Once rendered, a repeat queues nothing.
+    for (const r of renditions) r.status = 'ready';
+    trigger.mockClear();
+    expect(await call()).toEqual({ status: 200, body: { assetId: 'a1', renditions: 2, queued: false } });
+    expect(trigger).not.toHaveBeenCalled();
   });
 });

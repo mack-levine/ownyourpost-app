@@ -18,6 +18,25 @@ const body = z.object({
   durationMs: z.number().int().min(1).max(24 * 3_600_000).optional(),
 });
 
+type Admin = ReturnType<typeof adminClient>;
+
+/**
+ * The answer for an upload that is already saved: its platform-sized versions as they stand, and if some are still
+ * waiting (the first call saved the row but failed to queue the render job), the job is queued again. The render job
+ * records its results per version, so queuing it twice only redoes the work.
+ */
+async function alreadySaved(admin: Admin, workspaceId: string, assetId: string, key: string) {
+  const { data } = await admin.from('media_renditions').select('spec_key, status, fit').eq('asset_id', assetId);
+  const all = (data ?? []) as { spec_key: string; status: string; fit: 'blur_pad' | 'smart_crop' | 'none' }[];
+  const waiting = all.filter((r) => r.status === 'pending');
+  let queued = false;
+  if (waiting.length && process.env.TRIGGER_SECRET_KEY) {
+    await tasks.trigger('render-renditions', { workspaceId, assetId, originalKey: key, specKeys: waiting.map((r) => r.spec_key), fit: waiting[0]!.fit });
+    queued = true;
+  }
+  return { assetId, renditions: all.length, queued };
+}
+
 // Step 3: confirm the object landed, check what it really is, record it, queue renditions.
 export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspaceId]/media/uploads/complete'>) {
   const { workspaceId } = await ctx.params;
@@ -35,7 +54,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspac
   // touch nothing, so a saved upload never shows as failed and a finished multipart upload isn't finalized twice.
   const admin = adminClient();
   const { data: existing } = await admin.from('media_assets').select('id').eq('id', t.assetId).eq('workspace_id', workspaceId).maybeSingle();
-  if (existing) return NextResponse.json({ assetId: t.assetId, renditions: 0, queued: false });
+  if (existing) return NextResponse.json(await alreadySaved(admin, workspaceId, t.assetId, t.key));
 
   const store = mediaStore();
   if (t.method === 'multipart') {
@@ -72,7 +91,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspac
   if (error) {
     // Two calls for the same upload at once: the other one saved it a moment ago, so this one succeeded too.
     const { data: raced } = await admin.from('media_assets').select('id').eq('id', t.assetId).eq('workspace_id', workspaceId).maybeSingle();
-    if (raced) return NextResponse.json({ assetId: t.assetId, renditions: 0, queued: false });
+    if (raced) return NextResponse.json(await alreadySaved(admin, workspaceId, t.assetId, t.key));
     return jsonError(500, 'We could not save the file record. Try again.');
   }
   // Platform-sized versions come from the render service (Trigger.dev). Without it, hand-posted
