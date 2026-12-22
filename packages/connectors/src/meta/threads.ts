@@ -80,7 +80,7 @@ export class ThreadsConnector implements Connector {
 
   validate(target: TargetInput): ValidationResult[] {
     const out = validateTarget(THREADS_CAPS, target);
-    // Replying to its own post needs threads_manage_replies, which Own Your Post does not ask for yet.
+    // A multi-part thread isn't posted to Threads by itself yet (follow-up replies are sent by the engine, not here).
     if (threadParts(target.overrides)) {
       out.push({ code: 'thread.needs_permission', severity: 'error', field: 'parts', message: 'Own Your Post can’t post a thread to Threads by itself yet. Write a shorter version, or post this account by hand.' });
     }
@@ -117,8 +117,8 @@ export class ThreadsConnector implements Connector {
       const alts = altTexts(target.overrides.altText, media.length);
       const budget: Budget = { leftMs: READY_BUDGET_MS };
       let containerId: string;
-      // A later part of a thread. Threads needs the threads_manage_replies permission for this, which Own Your Post
-      // does not ask for yet, so validate() refuses threads until it does.
+      // A reply (a follow-up reply, or a later part of a thread). Needs threads_manage_replies, which sign-in asks for;
+      // validate() still refuses multi-part threads.
       const replyTo = replyRef(target.overrides.replyTo);
       if (media.length === 0) {
         containerId = await this.createContainer(s, { media_type: 'TEXT', text, reply_to_id: replyTo?.id });
