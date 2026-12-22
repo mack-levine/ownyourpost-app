@@ -3,6 +3,7 @@
 // Builds the export in the browser: asks the server for each file (and each page of a long one), fetches each photo
 // and video from its one-hour link, and zips it all (stored, not compressed) with lib/zip.ts.
 import { useState } from 'react';
+import { sheetFile } from '@/lib/export-parts';
 import { ZipWriter } from '@/lib/zip';
 
 interface Business { id: string; name: string }
@@ -55,7 +56,7 @@ export function ExportButton({ current, others }: { current: Business; others: B
       sheet.push(await csv.text());
       from = csv.headers.get('x-export-next') || null;
     }
-    await zip.add(`${folder}results/posts_sent.csv`, sheet.join(''));
+    await zip.add(`${folder}results/posts_sent.csv`, sheetFile(sheet));
     await zip.add(`${folder}README.txt`, await getText(`${base}?part=readme&missing=${encodeURIComponent(missing.join(','))}`));
     if (!media) return;
     const { media: list, failed: unsigned } = await getJson<{ media: { path: string; url: string; bytes: number | null }[]; failed: string[] }>(`${base}?part=media`);

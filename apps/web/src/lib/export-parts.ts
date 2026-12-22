@@ -38,3 +38,9 @@ export const TABLE_PARTS: readonly TablePart[] = [
 ];
 
 /** Supabase hands out at most 1,000 rows per read, so a page is that size; a full page means there may be more. */
+
+/**
+ * The sent-posts spreadsheet as one file, from its pages. It starts with a byte-order mark, as the Results page's
+ * download does, so Excel reads it as UTF-8 (curly apostrophes, accents and emoji stay as they are).
+ */
+export const sheetFile = (pages: readonly string[]): string => '\uFEFF' + pages.join('');

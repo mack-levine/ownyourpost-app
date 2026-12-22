@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { readUpload } from '@sentstamp/media/fingerprint';
 import { checkFileType } from '@sentstamp/media/upload';
 import { jsonError, mediaStore, TICKET_TTL_SEC, uploadSecret } from '@/lib/media-server';
 import { adminClient } from '@/lib/supabase/admin';
@@ -42,18 +43,6 @@ const ERRORS: Record<string, [number, string]> = {
   alt_text_needed: [400, 'A description is required, up to 1,000 characters.'],
   bad_key: [400, 'That storage path does not belong to this upload.'],
 };
-
-async function firstBytes(stream: AsyncIterable<Buffer | Uint8Array | string>, n = 64): Promise<Uint8Array> {
-  const chunks: Buffer[] = [];
-  let len = 0;
-  for await (const c of stream) {
-    const b = Buffer.isBuffer(c) ? c : Buffer.from(c);
-    chunks.push(b);
-    len += b.length;
-    if (len >= n) break;
-  }
-  return new Uint8Array(Buffer.concat(chunks).subarray(0, n));
-}
 
 export async function POST(request: Request) {
   const db = adminClient();
@@ -99,7 +88,13 @@ export async function POST(request: Request) {
     if (head) await store.delete(t.key).catch(() => undefined);
     return jsonError(422, 'The video did not arrive complete. Nothing was kept.');
   }
-  const type = checkFileType(t.mime, await firstBytes(await store.get(t.key)));
+  // One read of the whole file: its first bytes for the type check and its SHA-256 for the media row.
+  const got = await readUpload(await store.get(t.key), t.bytes);
+  if (got.bytes !== t.bytes) {
+    await store.delete(t.key).catch(() => undefined);
+    return jsonError(422, 'The video did not arrive complete. Nothing was kept.');
+  }
+  const type = checkFileType(t.mime, got.start);
   if (!type.ok) {
     await store.delete(t.key).catch(() => undefined);
     return jsonError(422, 'That file is not the video type it says. Nothing was kept.');
@@ -107,7 +102,7 @@ export async function POST(request: Request) {
   const { error } = await db.rpc('desk_add_video', {
     p_actor: actor, p_workspace_id: t.workspaceId, p_asset_id: t.assetId, p_key: t.key, p_mime: t.mime, p_bytes: head.size,
     p_width: c.data.width ?? null, p_height: c.data.height ?? null, p_duration_ms: c.data.durationMs ?? null,
-    p_checksum: 'pending', p_alt: c.data.altText,
+    p_checksum: got.sha256, p_alt: c.data.altText,
   });
   if (error) {
     // A second call with the same ticket may have recorded it a moment ago: then keep the file.

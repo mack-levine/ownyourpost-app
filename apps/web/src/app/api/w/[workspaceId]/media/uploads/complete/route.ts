@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { tasks } from '@trigger.dev/sdk';
 import { z } from 'zod';
+import { readUpload } from '@sentstamp/media/fingerprint';
 import { checkFileType } from '@sentstamp/media/upload';
 import { guardMediaUpload, jsonError, mediaStore, specKeysFor, uploadSecret } from '@/lib/media-server';
 import { adminClient } from '@/lib/supabase/admin';
@@ -16,18 +17,6 @@ const body = z.object({
   // A video's length, read by the browser; shown to people and used for platform checks, not trust.
   durationMs: z.number().int().min(1).max(24 * 3_600_000).optional(),
 });
-
-async function firstBytes(stream: AsyncIterable<Buffer | Uint8Array | string>, n = 64): Promise<Uint8Array> {
-  const chunks: Buffer[] = [];
-  let len = 0;
-  for await (const c of stream) {
-    const b = Buffer.isBuffer(c) ? c : Buffer.from(c);
-    chunks.push(b);
-    len += b.length;
-    if (len >= n) break;
-  }
-  return new Uint8Array(Buffer.concat(chunks).subarray(0, n));
-}
 
 // Step 3: confirm the object landed, check what it really is, record it, queue renditions.
 export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspaceId]/media/uploads/complete'>) {
@@ -54,7 +43,13 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspac
     await store.delete(t.key).catch(() => undefined);
     return jsonError(422, 'The file did not arrive complete. Upload it again.');
   }
-  const type = checkFileType(t.mime, await firstBytes(await store.get(t.key)));
+  // One read of the whole file: its first bytes for the type check and its SHA-256 for the media row.
+  const got = await readUpload(await store.get(t.key), t.bytes);
+  if (got.bytes !== t.bytes) {
+    await store.delete(t.key).catch(() => undefined);
+    return jsonError(422, 'The file did not arrive complete. Upload it again.');
+  }
+  const type = checkFileType(t.mime, got.start);
   if (!type.ok) {
     await store.delete(t.key);
     return jsonError(422, 'That file is not the type its name says. It was not saved.');
@@ -62,7 +57,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/w/[workspac
 
   const admin = adminClient();
   const { error } = await admin.from('media_assets').insert({
-    id: t.assetId, workspace_id: workspaceId, r2_key: t.key, checksum_sha256: 'pending', mime: t.mime, source: 'upload',
+    id: t.assetId, workspace_id: workspaceId, r2_key: t.key, checksum_sha256: got.sha256, mime: t.mime, source: 'upload',
     bytes: head.size, width: parsed.data.width ?? null, height: parsed.data.height ?? null,
     duration_ms: t.kind === 'video' ? parsed.data.durationMs ?? null : null,
   });

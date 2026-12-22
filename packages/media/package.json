@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./upload": "./src/upload.ts",
     "./specs": "./src/specs.ts",
-    "./storage": "./src/storage.ts"
+    "./storage": "./src/storage.ts",
+    "./fingerprint": "./src/fingerprint.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

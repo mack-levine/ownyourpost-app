@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../../../../packages/db/src/testing.ts';
-import { TABLE_PARTS } from './export-parts';
+import { sheetFile, TABLE_PARTS } from './export-parts';
 
 let db: TestDb;
 beforeAll(async () => { db = await createTestDb(); });
@@ -25,5 +25,15 @@ describe('export parts', () => {
 
   it('gives every file its own path', () => {
     expect(new Set(TABLE_PARTS.map((p) => p.file)).size).toBe(TABLE_PARTS.length);
+  });
+});
+
+describe('sent-posts spreadsheet file', () => {
+  it('starts with one byte-order mark so Excel reads UTF-8, and keeps every page in order', () => {
+    const f = sheetFile(['"Posted","Caption"\r\n', '"2026-12-21","Mack’s café ☕"\r\n']);
+    expect(f.charCodeAt(0)).toBe(0xfeff);
+    expect(f.slice(1)).toBe('"Posted","Caption"\r\n"2026-12-21","Mack’s café ☕"\r\n');
+    expect(new TextEncoder().encode(f).subarray(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]));
+    expect(sheetFile([])).toBe('\uFEFF');
   });
 });
