@@ -7,6 +7,7 @@ import { cancelPost, createPost, getPost, listAccounts, listPosts, planTargets, 
 import { handlePostsMcp, POSTS_TOOLS } from './posts-mcp';
 import { open, seal } from './token-box';
 import { deliverDue, secretBinding } from './webhook-delivery';
+import { AUTO_VIDEO } from './video-post-type';
 import { verifySignature } from './webhook-sign';
 
 const OWNER = randomUUID();
@@ -203,6 +204,21 @@ describe('post types', () => {
     const r = planTargets(['x', 'pinterest'].map((p) => ({ id: p, platform: p, handle: 'h', postedBy: 'sentstamp' })), [clip], () => 'Kiln day', null);
     expect(r.postTypes).toEqual(new Map([['x', 'video'], ['pinterest', 'pin']]));
   });
+
+  it('takes one upright video for every platform Own Your Post posts video to by itself, as the composer does', () => {
+    const clip = { id: 'v1', mime: 'video/mp4', width: 1080, height: 1920, bytes: 3_295_207, durationMs: 25_900 };
+    const r = planTargets([...AUTO_VIDEO].map((p) => ({ id: p, platform: p, handle: 'h', postedBy: 'sentstamp' })), [clip], () => 'Kiln day', null);
+    expect(r.problems).toEqual([]);
+    expect([...r.postTypes.keys()]).toEqual([...AUTO_VIDEO]);
+    expect(r.postTypes.get('threads')).toBe('video');
+    expect(r.postTypes.get('bluesky')).toBe('video');
+  });
+
+  it('still refuses an automatic video where Own Your Post can’t publish one', () => {
+    const clip = { id: 'v1', mime: 'video/mp4', width: 1080, height: 1920, bytes: 3_295_207, durationMs: 25_900 };
+    const r = planTargets([{ id: 'tt', platform: 'tiktok', handle: 'h', postedBy: 'sentstamp' }], [clip], () => 'Kiln day', null);
+    expect(r.problems).toEqual(["tiktok h: can't take this video in one post."]);
+  });
 });
 
 describe('media', () => {
@@ -220,6 +236,25 @@ describe('media', () => {
     expect(made.status).toBe(201);
     const types = await svc<{ post_type: string }>(`select post_type from post_targets where post_id = $1::uuid`, [((await made.json()) as { post: { id: string } }).post.id]);
     expect(types).toEqual([{ post_type: 'feed_image' }]);
+  });
+
+  it('saves one video post for automatic Threads and Bluesky accounts, waiting for approval', async () => {
+    const auto = await Promise.all(['threads', 'bluesky'].map(async (p) => (await svc<{ id: string }>(
+      `insert into social_accounts (workspace_id, platform, platform_account_id, handle, account_type, publish_mode, token_ref)
+       values ($1::uuid, $2::platform, $3, 'pinehill', 'personal', 'auto', 'account_secrets:x') returning id`, [zip, p, `${p}-video`]))[0]!.id));
+    const clip = (await svc<{ id: string }>(
+      `insert into media_assets (workspace_id, r2_key, checksum_sha256, mime, width, height, duration_ms, bytes, source)
+       values ($1::uuid, 'ws/clip.mp4', 'pending', 'video/mp4', 1080, 1920, 25900, 3295207, 'upload') returning id`, [zip]))[0]!.id;
+    try {
+      const made = await post(WRITE, { caption: 'Kiln day', scheduledAt: inHours(48), accounts: auto.map((id) => ({ id })), media: [clip] });
+      const body = await made.json() as { post: { id: string; status: string } };
+      expect(made.status, JSON.stringify(body)).toBe(201);
+      expect(body.post.status).toBe('pending_approval');
+      const rows = await svc(`select post_type, status::text from post_targets where post_id = $1::uuid`, [body.post.id]);
+      expect(rows).toEqual([{ post_type: 'video', status: 'pending_approval' }, { post_type: 'video', status: 'pending_approval' }]);
+    } finally {
+      await svc(`update social_accounts set removed_at = engine_now() where id = any($1::uuid[])`, [auto]);
+    }
   });
 
   it('refuses something that is not a JPEG or PNG, and anything over 4,000,000 bytes', async () => {

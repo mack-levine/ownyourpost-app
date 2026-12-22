@@ -6,7 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getCapabilities, handlesFor, resolveTags, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition, type TaggedPerson } from '@sentstamp/connectors';
 import { imageInfo } from './image-size';
-import { videoPostType } from './video-post-type';
+import { autoVideoPostType, videoPostType } from './video-post-type';
 
 // code is Postgres's or PostgREST's own error code; empty or missing when no answer came back.
 export type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
@@ -258,9 +258,8 @@ export function planTargets(accounts: AccountRow[], media: MediaRow[], captionFo
     const auto = a.postedBy === 'sentstamp';
     let postType: PostType | null;
     if (video) {
-      postType = auto
-        ? (a.platform === 'instagram' || a.platform === 'facebook_page' ? 'reel_short' : a.platform === 'youtube' || a.platform === 'x' || a.platform === 'linkedin' ? 'video' : a.platform === 'pinterest' ? 'pin' : null)
-        : videoPostType(caps, (media[0]?.height ?? 0) > (media[0]?.width ?? 0));
+      const tall = (media[0]?.height ?? 0) > (media[0]?.width ?? 0);
+      postType = auto ? autoVideoPostType(a.platform, caps, tall) : videoPostType(caps, tall);
     } else {
       postType = photoPostType(caps, media.length);
     }
