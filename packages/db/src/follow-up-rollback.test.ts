@@ -18,7 +18,7 @@ async function shape(db: TestDb) {
 describe('0072 rollback', () => {
   it('leaves every table and function exactly as before 0072, and can run twice', async () => {
     const before = await createTestDb({ before: '0072' });
-    const after = await createTestDb();
+    const after = await createTestDb({ before: '0073' }); // 0072 newest: later migrations are not its to undo
     try {
       await asService(after, (tx) => tx.query(`insert into engine_config (key, value) values ('follow_up.enabled', 'on')`));
       const down = readFileSync(DOWN, 'utf8');

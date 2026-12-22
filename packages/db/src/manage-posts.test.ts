@@ -46,6 +46,38 @@ beforeAll(async () => {
 afterAll(async () => db.close());
 
 describe('revise_post', () => {
+  it('never approves: an account an owner adds to a waiting post, or swaps in, waits too (0073)', async () => {
+    const at = inHours(5);
+    const added = await newPost(at, [x], EDITOR);
+    await revise(added, 'First words', at, targetsOf(x, bsky));
+    expect((await live(added)).map((r) => r.status)).toEqual(['pending_approval', 'pending_approval']);
+
+    const swapped = await newPost(at, [x], EDITOR);
+    await revise(swapped, 'First words', at, targetsOf(bsky));
+    expect(await live(swapped)).toMatchObject([{ account_id: bsky, status: 'pending_approval' }]);
+    await revise(swapped, 'First words', at, targetsOf(x));
+    expect(await live(swapped)).toMatchObject([{ account_id: x, status: 'pending_approval' }]);
+    const later = inHours(8);
+    await revise(swapped, 'First words', later, targetsOf(x, threads));
+    expect((await live(swapped)).map((r) => r.status)).toEqual(['pending_approval', 'pending_approval']);
+
+    // One yes covers every account, at the post's time.
+    for (const [post, time] of [[added, at], [swapped, later]] as const) {
+      const due = async () => (await svc<{ s: string; d: string }>(
+        `select status::text as s, due_at as d from post_targets where post_id = $1::uuid and status <> 'cancelled'`, [post])).map((r) => [r.s, new Date(r.d).toISOString()]);
+      expect(await due()).toEqual([['pending_approval', time], ['pending_approval', time]]);
+      await svc(`select decide_post($1::uuid, $2::uuid, $3::uuid, (select content_version from posts where id = $3::uuid), true, null)`, [OWNER, ws, post]);
+      expect(await due()).toEqual([['scheduled', time], ['scheduled', time]]);
+    }
+  });
+
+  it('an account an owner adds to a post already on the schedule is scheduled with it', async () => {
+    const at = inHours(5);
+    const post = await newPost(at, [x]);
+    await revise(post, 'First words', at, targetsOf(x, bsky));
+    expect((await live(post)).map((r) => r.status)).toEqual(['scheduled', 'scheduled']);
+  });
+
   it('changes the words, the time, the accounts and each account’s own wording in one go', async () => {
     const post = await newPost(inHours(5), [x, bsky]);
     const later = inHours(9);
