@@ -1,0 +1,62 @@
+// "Match the others": puts one account's words back to the post's main words. Client-safe, no state of its own.
+// On X the links stay out: X charges far more for a post with a link, so matching must never put one back unasked. A person who wants the link there can still type it in X's own wording.
+import { findUrls, type CaptionRule } from '@sentstamp/connectors/thread';
+import { savedSplit } from './auto-split';
+
+const NO_LINKS = new Set(['x']);
+/** What a line ends with when it only leads up to its link. */
+const LEAD_END = /(?:[\s:\-–—>→➡👉👇]|\uFE0F)+$/u;
+/** A licensed track's credit (lib/music.ts) needs its links wherever the video goes. */
+const CREDIT = /^Music: ".*\bCC BY\b/;
+
+const norm = (s: string) => s.replace(/\r\n?/g, '\n').trim();
+
+/** The words without their links. A short line that only introduces its link ("Want in? example.com") goes with it. */
+export function withoutLinks(text: string): string {
+  let cut = false;
+  const lines = text.split('\n').flatMap((line) => {
+    const urls = CREDIT.test(line) ? [] : findUrls(line);
+    if (!urls.length) return [line];
+    cut = true;
+    let rest = '';
+    let last = 0;
+    for (const u of urls) { rest += line.slice(last, u.start); last = u.end; }
+    const tail = line.slice(last);
+    rest = (rest + tail).replace(/\(\s*\)/g, '').replace(/[^\S\n]+([.,;:!?])/g, '$1').replace(/[^\S\n]{2,}/g, ' ').trim();
+    const atEnd = !/[\p{L}\p{N}]/u.test(tail);
+    const lead = atEnd && (/\?$/.test(rest) || LEAD_END.test(rest)) && rest.split(/\s+/).length <= 5;
+    if (lead || !/[\p{L}\p{N}]/u.test(rest)) return [];
+    return [atEnd ? rest.replace(LEAD_END, '') : rest];
+  });
+  return cut ? lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() : text;
+}
+
+/** What this platform says when it matches the main words, or null when nothing would be left to say. */
+export function matchedText(platform: string, main: string): string | null {
+  if (!NO_LINKS.has(platform)) return main;
+  return withoutLinks(main) || null;
+}
+
+export interface Wording {
+  /** same: the main words. no_link: the main words with the links left out. own: something else. */
+  state: 'same' | 'no_link' | 'own';
+  /** What it would say after "Match the others"; null when that can't be offered. */
+  match: string | null;
+}
+
+/** How one account's words compare with the main ones. `parts` is its saved thread: one the splitter made from the
+ *  words still follows them; one a person edited is its own wording. */
+export function wordingOf(platform: string, main: string, own: string | null | undefined, parts: string[] | null = null, rule: CaptionRule | null = null): Wording {
+  const words = own ?? main;
+  const match = matchedText(platform, main);
+  const edited = !!parts && savedSplit(parts, words, rule, true).mode === 'manual';
+  if (!edited && norm(words) === norm(main)) return { state: 'same', match };
+  if (!edited && match !== null && norm(words) === norm(match)) return { state: 'no_link', match };
+  return { state: 'own', match };
+}
+
+/** While the main words are being typed: an account that matches them without the links keeps matching. */
+export function followMain(platform: string, own: string, before: string, after: string): string {
+  if (!NO_LINKS.has(platform) || norm(own) !== norm(withoutLinks(before))) return own;
+  return matchedText(platform, after) ?? own;
+}

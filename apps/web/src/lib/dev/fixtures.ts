@@ -227,6 +227,16 @@ function build(): Record<string, Row[]> {
     message: 'Bluesky signed Own Your Post out of nightowlcomics.bsky.social.', action: 'Connect it again on the Accounts page.',
   });
 
+  // Accounts that say something different, for "Match the others". X matches it already, with the link left out.
+  post(zip, day(2, 11), 'Glaze night is back Thursday. Bring a mug, leave with a better one.\nSave a spot? pinehillpots.example.com/glaze', [
+    { account: 5, status: 'scheduled' }, { account: 4, status: 'scheduled' },
+    { account: 3, status: 'scheduled', caption: 'Glaze night, Thursday! Free clay for the first ten.' },
+    { account: 7, status: 'scheduled', caption: 'Pottery glaze night: what to expect' },
+  ]);
+  post(zip, day(3, 11), 'The big kiln is fixed.\nSee it? pinehillpots.example.com/kiln', [
+    { account: 5, status: 'scheduled' }, { account: 3, status: 'scheduled', caption: 'The big kiln is fixed.' },
+  ]);
+
   const showId = id(8, 1);
   const slideCopy = [
     ['hook', 'Five things to know before your first wheel class', 18],

@@ -2,10 +2,28 @@
 //  auto:   split live from the account's words whenever they are too long (or, with `links`, move the links to a reply).
 //  manual: the person edited a part, so the parts stay exactly as they are until they ask to split again.
 //  off:    no thread (the person undid it, or chose to write a shorter version).
-import { fits, linksToReply, splitThread, type CaptionRule } from '@sentstamp/connectors/thread';
+import { countFor, fits, linksToReply, splitThread, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
+import { TAG_RE, resolveTags } from '@sentstamp/connectors/tags';
 
 export interface SplitState { mode: 'auto' | 'manual' | 'off'; numbered: boolean; links: boolean; parts?: string[]; source?: string }
 export const AUTO: SplitState = { mode: 'auto', numbered: false, links: false };
+
+/** The parts of a composer account that decide how long its words may be. */
+export interface SplitAccount { platform: string; max: number | null; unit: LengthUnit | null; maxBytes?: number }
+
+/** The account's caption rule, as the server checks it. */
+export const ruleOf = (a: SplitAccount): CaptionRule | null =>
+  a.max !== null && a.unit ? { max: a.max, unit: a.unit, ...(a.maxBytes !== undefined ? { maxBytes: a.maxBytes } : {}) } : null;
+
+/** The rule a thread is split by when tagged people make the words longer once they go out: the limit less what
+ *  every tag that grows adds (tags that shrink are not counted against it), so any part still fits with its handles. */
+export function splitRule(a: SplitAccount, text: string, handles: Record<string, string> | undefined): CaptionRule | null {
+  const rule = ruleOf(a);
+  if (!rule || !text.includes('@[')) return rule;
+  let extra = 0;
+  for (const m of text.matchAll(TAG_RE)) extra += Math.max(0, countFor(resolveTags(m[0], a.platform, handles), rule) - countFor(m[0], rule));
+  return extra > 0 ? { ...rule, max: Math.max(1, rule.max - extra) } : rule;
+}
 
 /** The "1/3" the splitter puts at the end of a numbered part. */
 const PART_LABEL = /\n\d+\/\d+$/;

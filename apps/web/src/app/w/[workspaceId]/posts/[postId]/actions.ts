@@ -11,6 +11,8 @@ import { webEngine } from '@/lib/engine';
 import { liveConnectors } from '@/lib/publisher';
 import { adminClient } from '@/lib/supabase/admin';
 import { loadPeople } from '@/lib/people';
+import { planMatch, type MatchPost } from '@/lib/match-post';
+import { EDITABLE, isInApp } from '@/lib/status';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -152,6 +154,47 @@ export async function cancelTarget(workspaceId: string, postId: string, targetId
   const { userId } = await ownTarget(workspaceId, postId, targetId, form);
   const ok = await webEngine().cancel(targetId, { kind: 'user', id: userId });
   done(workspaceId, postId, ok ? 'cancelled' : 'failed', form);
+}
+
+const MATCH_ERRORS: [RegExp, string][] = [
+  [/time_in_past/, 'time_passed'], [/child_consent_needed/, 'match_child'], [/has_blanks/, 'match_blank'],
+  [/post_changed/, 'changed'], [/post_in_flight/, 'in_flight'],
+];
+const MATCH_REFUSALS = { nothing: 'match_already', no_fit: 'match_no_fit', blank: 'match_blank' } as const;
+
+/**
+ * "Match the others": the listed accounts drop their own wording and say the post's main words (X without the
+ * link). Saved like any edit, so approvals work as they do there. `version` is the post the page showed; an edit
+ * made since is never overwritten.
+ */
+export async function matchOthers(workspaceId: string, postId: string, version: number, targetIds: string[], form?: FormData) {
+  const { userId } = await requireWorkspaceAction(workspaceId, 'post.draft');
+  if (!UUID.test(postId)) done(workspaceId, null, 'failed', form);
+  const db = adminClient();
+  const [{ data }, people] = await Promise.all([
+    db.from('posts')
+      .select('base_caption, scheduled_at, content_version, post_targets(id, account_id, status, scheduled_in_app, post_type, overrides, social_accounts(id, platform, handle, publish_mode, caption_max, caption_max_detected)), post_media(position, media_assets(id, mime, width, height, bytes, duration_ms))')
+      .eq('id', postId).eq('workspace_id', workspaceId).is('deleted_at', null).maybeSingle(),
+    loadPeople(workspaceId),
+  ]);
+  if (!data) done(workspaceId, postId, 'failed', form);
+  const post = data as unknown as MatchPost & {
+    content_version: number;
+    post_media: { position: number; media_assets: { id: string; mime: string; width: number | null; height: number | null; bytes: number | null; duration_ms: number | null } | null }[];
+  };
+  if (post.content_version !== version) done(workspaceId, postId, 'changed', form);
+  if (post.post_targets.some((t) => (t.status !== 'cancelled' && !EDITABLE.has(t.status)) || isInApp({ status: t.status, scheduled_in_app: t.scheduled_in_app ?? null }))) done(workspaceId, postId, 'failed', form);
+  const media = [...post.post_media].sort((a, b) => a.position - b.position).flatMap((m) => (m.media_assets ? [m.media_assets] : []));
+  const plan = planMatch(post, new Set(targetIds), media.map((m) => ({
+    assetId: m.id, specKey: 'original', url: '', mime: m.mime, width: m.width ?? 0, height: m.height ?? 0, bytes: m.bytes ?? 0,
+    ...(m.duration_ms != null ? { durationMs: m.duration_ms } : {}),
+  })), people);
+  if (!plan.ok) return done(workspaceId, postId, MATCH_REFUSALS[plan.why], form);
+  const { error } = await db.rpc('revise_post_with_threads', {
+    p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_caption: post.base_caption, p_scheduled_at: post.scheduled_at,
+    p_targets: plan.targets, p_media: media.map((m) => m.id), p_child_ok: false, p_parts: plan.parts,
+  });
+  done(workspaceId, postId, error ? MATCH_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'failed' : 'matched', form);
 }
 
 /** Cancels the post for every account still waiting. What already went out keeps its record. */

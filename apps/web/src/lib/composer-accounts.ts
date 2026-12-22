@@ -1,5 +1,5 @@
 import { captionRule, THREAD_PLATFORMS, type Platform } from '@sentstamp/connectors';
-import { PLATFORM_LABELS } from '@/lib/platforms';
+import { PLATFORM_LABELS } from './platforms';
 import type { ComposerAccount } from '@/app/w/[workspaceId]/posts/new/composer';
 
 /** The account columns the composer reads. */

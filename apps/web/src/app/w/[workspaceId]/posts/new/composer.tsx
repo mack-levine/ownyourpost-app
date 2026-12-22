@@ -7,9 +7,10 @@ import { MediaView } from '@/app/ui/media-view';
 import { RepeatFields } from '@/app/ui/repeat-fields';
 import { MEDIA_ACCEPT, prepareMedia, uploadMedia } from '@/lib/upload-client';
 import { withCredit } from '@/lib/music';
-import { countFor, findUrls, fits, measureLength, type CaptionRule, type LengthUnit } from '@sentstamp/connectors/thread';
-import { TAG_RE, handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson } from '@sentstamp/connectors/tags';
-import { AUTO, editPart, resolveSplit, savedSplit, setNumbered, type SplitState } from '@/lib/auto-split';
+import { countFor, findUrls, fits, measureLength, type LengthUnit } from '@sentstamp/connectors/thread';
+import { handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson } from '@sentstamp/connectors/tags';
+import { AUTO, editPart, resolveSplit, ruleOf, savedSplit, setNumbered, splitRule, type SplitState } from '@/lib/auto-split';
+import { followMain, wordingOf } from '@/lib/match-wording';
 import { startingAccounts } from '@/lib/starting-accounts';
 import { RepliesPanel, type ComposerReplies } from './replies-panel';
 import { FollowUpPanel } from './follow-up-panel';
@@ -78,21 +79,8 @@ const MAX_PHOTOS = 10; // the most any platform takes here; the server checks ea
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter() : null;
 const graphemes = (s: string) => (segmenter ? [...segmenter.segment(s)].map((g) => g.segment) : [...s]);
 
-/** The account's caption rule, as the server checks it. */
-const ruleOf = (a: ComposerAccount): CaptionRule | null =>
-  a.max !== null && a.unit ? { max: a.max, unit: a.unit, ...(a.maxBytes !== undefined ? { maxBytes: a.maxBytes } : {}) } : null;
 const fmt = (n: number) => n.toLocaleString('en-US');
 const NO_PEOPLE: TaggedPerson[] = [];
-/** The rule a thread is split by when tagged people make the words longer once they go out: the limit less what
- *  every tag that grows adds (tags that shrink are not counted against it), so any part still fits with its handles. */
-function splitRule(a: ComposerAccount, text: string, handles: Record<string, string> | undefined): CaptionRule | null {
-  const rule = ruleOf(a);
-  if (!rule || !text.includes('@[')) return rule;
-  let extra = 0;
-  for (const m of text.matchAll(TAG_RE)) extra += Math.max(0, countFor(resolveTags(m[0], a.platform, handles), rule) - countFor(m[0], rule));
-  return extra > 0 ? { ...rule, max: Math.max(1, rule.max - extra) } : rule;
-}
-
 /** The date and time right now, plus some minutes, as the business's own clock reads it. */
 function clock(tz: string, plusMinutes: number): { date: string; time: string } {
   const at = new Date(Date.now() + plusMinutes * 60_000);
@@ -200,13 +188,31 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   useEffect(() => { if (tab !== 'all' && !picked.has(tab)) setTab('all'); }, [picked, tab]);
 
   function setText(value: string) {
-    if (!activeAccount) return setCaption(value);
+    if (!activeAccount) {
+      // An account that matches the main words with the link left out (X) keeps matching while they change.
+      setOverrides((o) => Object.fromEntries(Object.entries(o).map(([id, own]) => [id, followMain(accounts.find((a) => a.id === id)?.platform ?? '', own, caption, value)])));
+      return setCaption(value);
+    }
     setOverrides((o) => ({ ...o, [activeAccount.id]: value }));
   }
-  const clearOverride = (id: string) => setOverrides((o) => { const n = { ...o }; delete n[id]; return n; });
-
   // A post too long for an account that takes threads is split live; see lib/auto-split.ts for the three modes.
   const splitOf = (a: ComposerAccount) => resolveSplit(textFor(a.id), splitRule(a, textFor(a.id), handlesBy.get(a.platform)), a.threads, splits[a.id]);
+  // How each account's words compare with the main ones, and "Match the others", which puts them back.
+  const compare = (a: ComposerAccount) => {
+    const st = splits[a.id];
+    return wordingOf(a.platform, caption, overrides[a.id], st?.mode === 'manual' ? st.parts : null, splitRule(a, textFor(a.id), handlesBy.get(a.platform)));
+  };
+  const different = chosen.filter((a) => compare(a).state === 'own');
+  const matchable = different.filter((a) => compare(a).match !== null);
+  function matchOthers(list: ComposerAccount[]) {
+    const next = new Map(list.map((a) => [a.id, compare(a).match]));
+    setOverrides((o) => {
+      const n = { ...o };
+      for (const [id, text] of next) if (text === caption) delete n[id]; else if (text !== null) n[id] = text;
+      return n;
+    });
+    setSplits((s) => ({ ...s, ...Object.fromEntries(list.map((a) => [a.id, AUTO])) }));
+  }
   const setSplit = (id: string, change: (st: SplitState) => SplitState) => setSplits((s) => ({ ...s, [id]: change(s[id] ?? AUTO) }));
   /** Opens this account's own wording, ready to cut. With one account that is the main box. */
   function writeShorter(a: ComposerAccount) {
@@ -357,8 +363,8 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
         <section className="card">
           <div className="card-head">
             <h2><label htmlFor="caption" style={{ fontSize: 'inherit' }}>What it says</label></h2>
-            {activeAccount && overrides[activeAccount.id] !== undefined && (
-              <button type="button" className="ghost sm" onClick={() => clearOverride(activeAccount.id)}><Icon name="undo" size={15} /> Use the main wording</button>
+            {chosen.length > 1 && activeAccount && matchable.includes(activeAccount) && (
+              <button type="button" className="secondary sm" onClick={() => matchOthers([activeAccount])}><Icon name="undo" size={15} /> Match the others</button>
             )}
           </div>
           {chosen.length > 1 && (
@@ -366,10 +372,25 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
               <button type="button" role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>Every account</button>
               {chosen.map((a) => (
                 <button key={a.id} type="button" role="tab" aria-selected={tab === a.id} onClick={() => setTab(a.id)}>
-                  <Pf platform={a.platform} /> {platformLabel(a.platform)}{overrides[a.id] !== undefined ? ' •' : ''}
+                  <Pf platform={a.platform} /> {platformLabel(a.platform)}{different.includes(a) ? ' •' : ''}
                 </button>
               ))}
             </div>
+          )}
+          {chosen.length > 1 && !activeAccount && different.length > 0 && (
+            <div className="notice stack" role="group" aria-label="Accounts with their own wording">
+              {different.map((a) => (
+                <div key={a.id} className="row" style={{ gap: 8 }}>
+                  <Pf platform={a.platform} />
+                  <span>{platformLabel(a.platform)} <span className="muted">{handleText(a.platform, a.handle)}</span> says something different.</span>
+                  {matchable.includes(a) && <button type="button" className="secondary sm" onClick={() => matchOthers([a])}>Match the others</button>}
+                </div>
+              ))}
+              {matchable.length > 1 && <div className="row"><button type="button" className="ghost sm" onClick={() => matchOthers(matchable)}>Match all {matchable.length}</button></div>}
+            </div>
+          )}
+          {chosen.length > 1 && activeAccount && compare(activeAccount).state === 'no_link' && (
+            <p className="muted small">Same words as the others, with the link left out: {platformLabel(activeAccount.platform)} charges more for a post with a link.</p>
           )}
           <textarea
             ref={textBox} id="caption" rows={7} value={editing} onChange={(e) => setText(e.target.value)} aria-describedby="caption-count"
@@ -678,7 +699,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
               <span className="muted">
                 {a.auto ? 'Posted by Own Your Post' : 'Posted by you'}
                 {ready.length > 4 ? ` · ${ready.length} photos` : ''}
-                {overrides[a.id] !== undefined && overrides[a.id] !== caption ? ' · its own wording' : ''}
+                {compare(a).state === 'own' ? ' · its own wording' : compare(a).state === 'no_link' ? ' · same words, link left out' : ''}
               </span>
             </div>
           );

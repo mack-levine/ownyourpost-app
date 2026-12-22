@@ -19,7 +19,8 @@ import { hasBlank } from '@sentstamp/slideshow';
 import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel } from '@/lib/status';
 import { userClient } from '@/lib/supabase/server';
 import { loadPeople } from '@/lib/people';
-import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
+import { targetWording } from '@/lib/match-post';
+import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, matchOthers, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
 import { RepliesCard } from './replies-card';
@@ -38,6 +39,12 @@ const NOTICES: Record<string, { kind: 'ok' | 'bad'; text: string }> = {
   created: { kind: 'ok', text: 'Scheduled. Accounts Own Your Post publishes to itself go out on their own; for the others you get an alert when it’s time.' },
   retrying: { kind: 'ok', text: 'Trying again now. Refresh in a minute or two to see the result.' },
   updated: { kind: 'ok', text: 'Saved.' },
+  matched: { kind: 'ok', text: 'Done. It says the same as the others now.' },
+  matched_youtube: { kind: 'ok', text: 'Done. It says the same as the others now. YouTube asks you to approve each upload yourself, so this post waits for that below.' },
+  match_already: { kind: 'ok', text: 'Nothing to change: it already says the same as the others.' },
+  match_no_fit: { kind: 'bad', text: 'The main words don’t fit one of those accounts, so nothing changed. Press Edit to write a version that does.' },
+  match_blank: { kind: 'bad', text: 'The main words still have a “[Fill in: …]” blank, so nothing changed. Write it first (Edit).' },
+  match_child: { kind: 'bad', text: 'This post needs the box about children in the photos or video ticked first. Press Edit, match the accounts there, tick it and save.' },
   draft: { kind: 'ok', text: 'Saved as a draft. It has no time, so nothing will go out until you schedule it.' },
   marked: { kind: 'ok', text: 'Marked as posted.' },
   resumed: { kind: 'ok', text: 'Back on automatic. Own Your Post posts it at its time.' },
@@ -108,7 +115,7 @@ interface Target {
   id: string; account_id: string; status: string; scheduled_in_app: string | null; overrides: { caption?: string; parts?: unknown; threadPosted?: unknown; trialReel?: unknown } | null; permalink: string | null; confirmation: string | null;
   by_hand_at: string | null; attempt_generation: number; platform_post_id: string | null; removed_at: string | null;
   published_at: string | null; last_error_message: string | null; last_error_action: string | null;
-  social_accounts: { platform: string; handle: string; publish_mode: string } | null;
+  social_accounts: { id: string; platform: string; handle: string; publish_mode: string; caption_max: number | null; caption_max_detected: number | null } | null;
 }
 
 // The proof page: every account's state, its link once live, its numbers, and what to do when it needs you.
@@ -118,7 +125,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   const { workspace, role } = await requireWorkspaceAction(workspaceId, 'workspace.read');
   const supabase = await userClient();
   const { data: post } = await supabase.from('posts')
-    .select('id, base_caption, status, scheduled_at, campaign, deleted_at, content_version, series_id, series_index, post_targets(id, account_id, status, scheduled_in_app, overrides, by_hand_at, attempt_generation, platform_post_id, removed_at, permalink, confirmation, published_at, last_error_message, last_error_action, social_accounts(platform, handle, publish_mode)), post_media(position, media_assets(r2_key, mime, alt_text))')
+    .select('id, base_caption, status, scheduled_at, campaign, deleted_at, content_version, series_id, series_index, post_targets(id, account_id, status, scheduled_in_app, overrides, by_hand_at, attempt_generation, platform_post_id, removed_at, permalink, confirmation, published_at, last_error_message, last_error_action, social_accounts(id, platform, handle, publish_mode, caption_max, caption_max_detected)), post_media(position, media_assets(r2_key, mime, alt_text))')
     .eq('id', postId).eq('workspace_id', workspaceId).maybeSingle();
   if (!post) notFound();
   const targets = (post.post_targets ?? []) as unknown as Target[];
@@ -192,12 +199,20 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   const mayDecide = can(role, 'post.approve') && (role === 'owner' || !holds?.require_owner_approval_for_changes);
   const mayRetry = role === 'owner' || (role === 'admin' && !holds?.require_owner_approval_for_changes);
   const sentBack = post.status === 'draft' && decisions?.[0]?.decision === 'changes_requested' ? decisions[0] : null;
-  const n = typeof notice === 'string' ? NOTICES[(notice === 'created' || notice === 'updated') && youtubeWaiting ? 'youtube_held' : notice] : undefined;
+  const n = typeof notice === 'string' ? NOTICES[(notice === 'created' || notice === 'updated') && youtubeWaiting ? 'youtube_held' : notice === 'matched' && youtubeWaiting ? 'matched_youtube' : notice] : undefined;
   const nameOf = new Map(targets.map((t) => [t.id, `${platformLabel(t.social_accounts?.platform ?? 'x')} ${handleText(t.social_accounts?.platform ?? 'x', t.social_accounts?.handle ?? '')}`]));
   const base = `/w/${workspaceId}/posts`;
   const direct = role === 'owner' || (role === 'admin' && !holds?.require_owner_approval_for_changes);
   const firstDate = post.scheduled_at ? inputsFor(post.scheduled_at, tz).date : null;
   const mayStartRepeat = editor && !deleted && !s && !!post.scheduled_at && live.length > 0 && !slideshow;
+
+  // Accounts whose words differ from the main ones, and "Match the others", which puts them back.
+  const wording = new Map(live.map((t) => [t.id, targetWording(t, post.base_caption, people)]));
+  const differ = live.filter((t) => wording.get(t.id)!.state === 'own');
+  const matchable = editable && live.length > 1 ? differ.filter((t) => wording.get(t.id)!.match !== null) : [];
+  // Any edit takes back an approved YouTube upload (migration 0050), so say so before, not after.
+  const reapprove = live.some((t) => t.social_accounts?.platform === 'youtube' && t.social_accounts.publish_mode === 'auto' && (t.status === 'scheduled' || t.status === 'approved' || t.status === 'at_risk'))
+    ? ' YouTube then waits for your approval again.' : '';
 
   return (
     <>
@@ -321,6 +336,13 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
           <section className="card">
             <div className="card-head"><h2>The post</h2><CopyButton text={post.base_caption} small /></div>
             <p className="caption">{post.base_caption}</p>
+            {matchable.length > 1 && (
+              <form action={matchOthers.bind(null, workspaceId, postId, post.content_version, matchable.map((t) => t.id))} className="row">
+                <span>{new Intl.ListFormat('en').format(matchable.map((t) => platformLabel(t.social_accounts?.platform ?? 'x')))} say something different.</span>
+                <ConfirmSubmit small label={`Match all ${matchable.length}`} confirmLabel="Yes, match them" keepLabel="Keep them different"
+                  question={`Replace their own wording with the words above?${matchable.some((t) => t.social_accounts?.platform === 'x') ? ' X leaves links out.' : ''}${reapprove}`} />
+              </form>
+            )}
             {feed && (
               <p className="muted">
                 Made from {feed.rss_feeds?.title ?? 'an RSS feed'}:{' '}
@@ -495,7 +517,9 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                   question={`Turn automatic posting back on for ${platformLabel(platform)}? Own Your Post then posts it at its time. If you already posted it yourself, don’t: it would go out twice.`} />
               </form>
             );
+            const compared = wording.get(t.id);
             const own = !parts && caption !== post.base_caption;
+            const match = matchable.includes(t) ? compared!.match : null;
             const handOff = (label?: string, secondary?: boolean) => (
               <PostItYourself workspaceId={workspaceId} postId={postId} targetId={t.id} caption={first} platform={platformLabel(platform)} label={label} secondary={secondary} hasMedia={photos.length > 0} />
             );
@@ -520,7 +544,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                 )}
                 {own && (
                   <details>
-                    <summary>Its own wording</summary>
+                    <summary>{compared?.state === 'no_link' ? 'Same as the others, link left out' : compared?.state === 'same' ? 'Same as the others' : 'Its own wording'}</summary>
                     <p className="caption small" style={{ marginTop: 6 }}>{say(platform, caption)}</p>
                   </details>
                 )}
@@ -539,6 +563,14 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                       ))}
                     </ol>
                   </details>
+                )}
+                {match !== null && (
+                  <form action={matchOthers.bind(null, workspaceId, postId, post.content_version, [t.id])}>
+                    <ConfirmSubmit small label="Match the others" confirmLabel="Yes, match" keepLabel="Keep its own wording"
+                      question={match === post.base_caption
+                        ? `Replace its own wording with the same words as the main post?${reapprove}`
+                        : `Replace its own wording with the main post, link left out? It will say: “${say(platform, match)}”${reapprove}`} />
+                  </form>
                 )}
                 {t.status === 'published' && t.removed_at && (
                   <p>Removed from {platformLabel(platform)} <span className="muted">{formatInZone(t.removed_at, tz)}</span></p>
