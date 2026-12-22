@@ -20,6 +20,7 @@ import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel 
 import { userClient } from '@/lib/supabase/server';
 import { loadPeople } from '@/lib/people';
 import { targetWording } from '@/lib/match-post';
+import { keepsCreditLinks } from '@/lib/match-wording';
 import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, matchOthers, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
@@ -340,7 +341,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
               <form action={matchOthers.bind(null, workspaceId, postId, post.content_version, matchable.map((t) => t.id))} className="row">
                 <span>{new Intl.ListFormat('en').format(matchable.map((t) => platformLabel(t.social_accounts?.platform ?? 'x')))} say something different.</span>
                 <ConfirmSubmit small label={`Match all ${matchable.length}`} confirmLabel="Yes, match them" keepLabel="Keep them different"
-                  question={`Replace their own wording with the words above?${matchable.some((t) => t.social_accounts?.platform === 'x') ? ' X leaves links out.' : ''}${reapprove}`} />
+                  question={`Replace their own wording with the words above?${matchable.some((t) => t.social_accounts?.platform === 'x') ? ' X leaves links out, except in a music credit.' : ''}${reapprove}`} />
               </form>
             )}
             {feed && (
@@ -569,7 +570,7 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                     <ConfirmSubmit small label="Match the others" confirmLabel="Yes, match" keepLabel="Keep its own wording"
                       question={match === post.base_caption
                         ? `Replace its own wording with the same words as the main post?${reapprove}`
-                        : `Replace its own wording with the main post, link left out? It will say: “${say(platform, match)}”${reapprove}`} />
+                        : `Replace its own wording with the main post, link left out? It will say: “${say(platform, match)}”${keepsCreditLinks(platform, match) ? ' The music credit keeps its links, because its license asks for them.' : ''}${reapprove}`} />
                   </form>
                 )}
                 {t.status === 'published' && t.removed_at && (

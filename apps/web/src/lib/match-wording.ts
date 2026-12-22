@@ -4,6 +4,8 @@ import { findUrls, type CaptionRule } from '@sentstamp/connectors/thread';
 import { savedSplit } from './auto-split';
 
 const NO_LINKS = new Set(['x']);
+/** True where matching the others leaves links out. */
+export const leavesLinksOut = (platform: string) => NO_LINKS.has(platform);
 /** What a line ends with when it only leads up to its link. */
 const LEAD_END = /(?:[\s:\-–—>→➡👉👇]|\uFE0F)+$/u;
 /** A licensed track's credit (lib/music.ts) needs its links wherever the video goes. */
@@ -30,6 +32,9 @@ export function withoutLinks(text: string): string {
   });
   return cut ? lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() : text;
 }
+
+/** The matched words still hold a link: a music credit's, the only ones withoutLinks keeps. */
+export const keepsCreditLinks = (platform: string, match: string) => NO_LINKS.has(platform) && findUrls(match).length > 0;
 
 /** What this platform says when it matches the main words, or null when nothing would be left to say. */
 export function matchedText(platform: string, main: string): string | null {

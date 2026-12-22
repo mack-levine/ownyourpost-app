@@ -10,7 +10,7 @@ import { withCredit } from '@/lib/music';
 import { countFor, findUrls, fits, measureLength, type LengthUnit } from '@sentstamp/connectors/thread';
 import { handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson } from '@sentstamp/connectors/tags';
 import { AUTO, editPart, resolveSplit, ruleOf, savedSplit, setNumbered, splitRule, type SplitState } from '@/lib/auto-split';
-import { followMain, wordingOf } from '@/lib/match-wording';
+import { followMain, leavesLinksOut, wordingOf } from '@/lib/match-wording';
 import { startingAccounts } from '@/lib/starting-accounts';
 import { RepliesPanel, type ComposerReplies } from './replies-panel';
 import { FollowUpPanel } from './follow-up-panel';
@@ -208,7 +208,11 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
     const next = new Map(list.map((a) => [a.id, compare(a).match]));
     setOverrides((o) => {
       const n = { ...o };
-      for (const [id, text] of next) if (text === caption) delete n[id]; else if (text !== null) n[id] = text;
+      for (const [id, text] of next) {
+        // X keeps its copy even while it equals the main words, so a link typed there later doesn't reach it (followMain).
+        if (text === caption && !leavesLinksOut(accounts.find((a) => a.id === id)?.platform ?? '')) delete n[id];
+        else if (text !== null) n[id] = text;
+      }
       return n;
     });
     setSplits((s) => ({ ...s, ...Object.fromEntries(list.map((a) => [a.id, AUTO])) }));

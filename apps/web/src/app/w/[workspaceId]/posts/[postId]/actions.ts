@@ -190,8 +190,8 @@ export async function matchOthers(workspaceId: string, postId: string, version: 
     ...(m.duration_ms != null ? { durationMs: m.duration_ms } : {}),
   })), people);
   if (!plan.ok) return done(workspaceId, postId, MATCH_REFUSALS[plan.why], form);
-  const { error } = await db.rpc('revise_post_with_threads', {
-    p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_caption: post.base_caption, p_scheduled_at: post.scheduled_at,
+  const { error } = await db.rpc('revise_post_at_version', {
+    p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_version: version, p_caption: post.base_caption, p_scheduled_at: post.scheduled_at,
     p_targets: plan.targets, p_media: media.map((m) => m.id), p_child_ok: false, p_parts: plan.parts,
   });
   done(workspaceId, postId, error ? MATCH_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'failed' : 'matched', form);

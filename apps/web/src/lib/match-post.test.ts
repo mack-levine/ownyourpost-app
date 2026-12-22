@@ -35,11 +35,11 @@ const make = async (targets: object[], parts: object = {}, media: string[] = [],
   `select create_post_with_threads($1::uuid, $2::uuid, $3, $4, 'America/New_York', $5::jsonb, $6::uuid[], true, $7::jsonb) as id`,
   [OWNER, ws, main, at, JSON.stringify(targets), media, JSON.stringify(parts)]))[0]!.id;
 const of = (p: MatchPost, platform: string) => p.post_targets.find((t) => t.social_accounts!.platform === platform)!;
-const save = async (id: string, p: MatchPost, platforms: string[], media: string[] = []) => {
+const save = async (id: string, p: MatchPost & { content_version: number }, platforms: string[], media: string[] = []) => {
   const plan = planMatch(p, new Set(platforms.map((x) => of(p, x).id)), [], []);
   if (!plan.ok) throw new Error(plan.why);
-  await svc(`select revise_post_with_threads($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::jsonb, $7::uuid[], false, $8::jsonb)`,
-    [OWNER, ws, id, p.base_caption, p.scheduled_at, JSON.stringify(plan.targets), media, JSON.stringify(plan.parts)]);
+  await svc(`select revise_post_at_version($1::uuid, $2::uuid, $3::uuid, $9, $4, $5, $6::jsonb, $7::uuid[], false, $8::jsonb)`,
+    [OWNER, ws, id, p.base_caption, p.scheduled_at, JSON.stringify(plan.targets), media, JSON.stringify(plan.parts), p.content_version]);
   return load(id);
 };
 
@@ -76,6 +76,19 @@ describe('match the others, saved for real', () => {
     expect((of(after, 'bluesky').overrides?.parts as string[]).length).toBeGreaterThan(1);
     expect((of(after, 'bluesky').overrides?.parts as string[]).join(' ')).toBe(long);
     expect(of(after, 'threads').overrides?.parts).toEqual(['Hand cut part one', 'Hand cut part two']);
+  });
+});
+
+describe('an edit made after the post was read', () => {
+  it('is kept: matching saves nothing', async () => {
+    const id = await make([{ accountId: acc.x, postType: 'text', caption: 'Its own' }, { accountId: acc.bluesky, postType: 'text', caption: 'Old offer' }]);
+    const read = await load(id);
+    await svc(`select revise_post_with_threads($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::jsonb, '{}', false, '{}'::jsonb)`, [OWNER, ws, id, MAIN, read.scheduled_at,
+      JSON.stringify([{ accountId: acc.x, postType: 'text', caption: 'Its own' }, { accountId: acc.bluesky, postType: 'text', caption: 'New offer' }])]);
+    await expect(save(id, read, ['x'])).rejects.toThrow('post_changed');
+    const now = await load(id);
+    expect(of(now, 'bluesky').overrides?.caption).toBe('New offer');
+    expect(of(now, 'x').overrides?.caption).toBe('Its own');
   });
 });
 

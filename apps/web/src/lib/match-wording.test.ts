@@ -50,6 +50,8 @@ describe('matching the others', () => {
     expect(followMain('x', x, MAIN, `New first line\n${MAIN}`)).toBe(`New first line\n${x}`);
     expect(followMain('x', 'Its own', MAIN, 'New')).toBe('Its own');
     expect(followMain('youtube', MAIN, MAIN, 'New')).toBe(MAIN);
+    // Matched while the main words had no link; the link typed later still stays out.
+    expect(followMain('x', 'Kiln day', 'Kiln day', 'Kiln day https://pinehill.com')).toBe('Kiln day');
     // Never emptied, which would send the main words, link and all.
     expect(followMain('x', x, MAIN, 'https://pinehill.com')).toBe(x);
   });
