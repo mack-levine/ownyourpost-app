@@ -9,6 +9,7 @@ const rows = new Map<string, Record<string, unknown>>();
 const renditions: Record<string, unknown>[] = [];
 const trigger = vi.fn();
 let specs: string[] = [];
+let failRenditions = false;
 const inserts: Record<string, unknown>[] = [];
 const store = {
   calls: [] as string[],
@@ -29,6 +30,7 @@ const admin = {
       select: () => q,
       eq: (c: string, v: unknown) => { q.filters[c] = v; return q; },
       then(ok: (v: { data: unknown[]; error: null }) => unknown) {
+        if (table === 'media_renditions' && failRenditions) return Promise.resolve({ data: null, error: { message: 'db down' } }).then(ok as never);
         return Promise.resolve({ data: table === 'media_renditions' ? renditions.filter((r) => r.asset_id === q.filters.asset_id) : [], error: null }).then(ok);
       },
       async maybeSingle() { const r = rows.get(String(q.filters.id)); return { data: r && r.workspace_id === q.filters.workspace_id ? { id: r.id } : null, error: null }; },
@@ -66,7 +68,7 @@ const call = async () => {
 
 beforeEach(() => {
   rows.clear(); inserts.length = 0; renditions.length = 0; store.calls = []; store.failRead = false;
-  specs = []; trigger.mockReset(); delete process.env.TRIGGER_SECRET_KEY;
+  specs = []; failRenditions = false; trigger.mockReset(); delete process.env.TRIGGER_SECRET_KEY;
 });
 
 describe('upload complete', () => {
@@ -115,11 +117,25 @@ describe('upload complete', () => {
     await expect(call()).rejects.toThrow('trigger down');
     expect(inserts).toHaveLength(1);
     expect(await call()).toEqual({ status: 200, body: { assetId: 'a1', renditions: 2, queued: true } });
-    expect(trigger).toHaveBeenLastCalledWith('render-renditions', expect.objectContaining({ assetId: 'a1', specKeys: ['x.photo', 'ig.photo'], fit: 'blur_pad' }));
+    expect(trigger).toHaveBeenLastCalledWith('render-renditions', expect.objectContaining({ assetId: 'a1', specKeys: ['x.photo', 'ig.photo'], fit: 'blur_pad' }), { idempotencyKey: 'render-a1' });
+    // The first call used the same key, so Trigger.dev keeps one job per upload.
+    expect(trigger.mock.calls[0]![2]).toEqual({ idempotencyKey: 'render-a1' });
     // Once rendered, a repeat queues nothing.
     for (const r of renditions) r.status = 'ready';
     trigger.mockClear();
     expect(await call()).toEqual({ status: 200, body: { assetId: 'a1', renditions: 2, queued: false } });
     expect(trigger).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 (so the browser tries again) when a repeat can’t read the saved upload’s versions', async () => {
+    process.env.TRIGGER_SECRET_KEY = 'tr_test';
+    specs = ['x.photo'];
+    trigger.mockRejectedValueOnce(new Error('trigger down'));
+    await expect(call()).rejects.toThrow('trigger down');
+    failRenditions = true;
+    expect((await call()).status).toBe(502);
+    expect(trigger).toHaveBeenCalledTimes(1);
+    failRenditions = false;
+    expect(await call()).toEqual({ status: 200, body: { assetId: 'a1', renditions: 1, queued: true } });
   });
 });
