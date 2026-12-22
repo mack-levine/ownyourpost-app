@@ -92,6 +92,26 @@ describe('an edit made after the post was read', () => {
   });
 });
 
+describe('a change that leaves the version alone', () => {
+  const two = () => make([{ accountId: acc.youtube, postType: 'video' }, { accountId: acc.x, postType: 'video', caption: 'Its own' }], {}, [video]);
+  it('keeps a post that was sent back as a draft', async () => {
+    const id = await two();
+    const read = await load(id);
+    await svc(`select decide_post($1::uuid, $2::uuid, $3::uuid, $4, false, 'Not yet')`, [OWNER, ws, id, read.content_version]);
+    const back = await load(id);
+    expect(back).toMatchObject({ content_version: read.content_version, scheduled_at: null });
+    await expect(save(id, read, ['x'], [video])).rejects.toThrow('post_changed');
+    expect(await load(id)).toEqual(back);
+  });
+  it('never puts back an account that was cancelled', async () => {
+    const id = await two();
+    const read = await load(id);
+    await svc(`select move_target($1::uuid, 'cancelled', '{}'::jsonb, 'cancelled', $2::uuid)`, [of(read, 'youtube').id, OWNER]);
+    await expect(save(id, read, ['x'], [video])).rejects.toThrow('post_changed');
+    expect((await load(id)).post_targets.filter((t) => t.status !== 'cancelled')).toHaveLength(1);
+  });
+});
+
 describe('when it can’t match', () => {
   const post = (platform: string, main: string, own: string | null, extra: object = {}): MatchPost => ({
     base_caption: main, scheduled_at: '2027-01-01T12:00:00Z',

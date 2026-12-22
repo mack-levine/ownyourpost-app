@@ -17,6 +17,11 @@ describe('leaving links out', () => {
     expect(withoutLinks('Free if you host it yourself. pinehill.app')).toBe('Free if you host it yourself.');
     expect(withoutLinks('Read https://pinehill.com/a today, then fire the kiln.')).toBe('Read today, then fire the kiln.');
   });
+  it('knows any real web address, not only the common endings', () => {
+    expect(withoutLinks('Kiln day\nSee pinehill.art')).toBe('Kiln day');
+    expect(withoutLinks('Kiln day\nWant in? pinehill.studio/join')).toBe('Kiln day');
+    for (const s of ['Sunday sweat szn..who else', 'Version 2.10 is out', 'Mail me: ana@pinehill.art', 'Runs on node.js']) expect(withoutLinks(s)).toBe(s);
+  });
   it('changes nothing without a link, and keeps a licensed track’s credit whole', () => {
     expect(withoutLinks('No link here:  \n\n\n\nok ')).toBe('No link here:  \n\n\n\nok ');
     const credit = 'Music: "Rain" by ana (https://freesound.org/s/1/), edited, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/';

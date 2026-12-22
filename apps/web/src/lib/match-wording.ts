@@ -2,6 +2,7 @@
 // On X the links stay out: X charges far more for a post with a link, so matching must never put one back unasked. A person who wants the link there can still type it in X's own wording.
 import { findUrls, type CaptionRule } from '@sentstamp/connectors/thread';
 import { savedSplit } from './auto-split';
+import { TLDS } from './tlds';
 
 const NO_LINKS = new Set(['x']);
 /** True where matching the others leaves links out. */
@@ -11,13 +12,25 @@ const LEAD_END = /(?:[\s:\-–—>→➡👉👇]|\uFE0F)+$/u;
 /** A licensed track's credit (lib/music.ts) needs its links wherever the video goes. */
 const CREDIT = /^Music: ".*\bCC BY\b/;
 
+const BARE = /(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24})\b(?:\/[^\s<>"]*)?/gi;
+/** Every link in a line as X sees them: findUrls, and bare addresses with any real ending ("pinehill.art"). */
+function linksIn(line: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = findUrls(line);
+  for (const m of line.matchAll(BARE)) {
+    const start = m.index;
+    const end = start + m[0].replace(/[.,;:!?)\]'"]+$/, '').length;
+    if (TLDS.has(m[1]!.toLowerCase()) && !out.some((u) => start < u.end && u.start < end)) out.push({ start, end });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
 const norm = (s: string) => s.replace(/\r\n?/g, '\n').trim();
 
 /** The words without their links. A short line that only introduces its link ("Want in? example.com") goes with it. */
 export function withoutLinks(text: string): string {
   let cut = false;
   const lines = text.split('\n').flatMap((line) => {
-    const urls = CREDIT.test(line) ? [] : findUrls(line);
+    const urls = CREDIT.test(line) ? [] : linksIn(line);
     if (!urls.length) return [line];
     cut = true;
     let rest = '';
@@ -26,7 +39,8 @@ export function withoutLinks(text: string): string {
     const tail = line.slice(last);
     rest = (rest + tail).replace(/\(\s*\)/g, '').replace(/[^\S\n]+([.,;:!?])/g, '$1').replace(/[^\S\n]{2,}/g, ' ').trim();
     const atEnd = !/[\p{L}\p{N}]/u.test(tail);
-    const lead = atEnd && (/\?$/.test(rest) || LEAD_END.test(rest)) && rest.split(/\s+/).length <= 5;
+    const words = rest.split(/\s+/).length;
+    const lead = atEnd && (words === 1 || (words <= 5 && (/\?$/.test(rest) || LEAD_END.test(rest))));
     if (lead || !/[\p{L}\p{N}]/u.test(rest)) return [];
     return [atEnd ? rest.replace(LEAD_END, '') : rest];
   });
@@ -34,7 +48,7 @@ export function withoutLinks(text: string): string {
 }
 
 /** The matched words still hold a link: a music credit's, the only ones withoutLinks keeps. */
-export const keepsCreditLinks = (platform: string, match: string) => NO_LINKS.has(platform) && findUrls(match).length > 0;
+export const keepsCreditLinks = (platform: string, match: string) => NO_LINKS.has(platform) && match.split('\n').some((line) => linksIn(line).length > 0);
 
 /** What this platform says when it matches the main words, or null when nothing would be left to say. */
 export function matchedText(platform: string, main: string): string | null {
