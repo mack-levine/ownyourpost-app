@@ -135,6 +135,10 @@ async function sendOne(d: FollowUpDeps, job: FollowUpJob): Promise<FollowUpOutco
       }
       return i === 0 ? fail(said) : partial(ids, permalink, i, parts.length, said);
     }
+    if (typeof r.platformPostId !== 'string' || !r.platformPostId) {
+      // Up, but with no id to reply under: the next part would post on its own, so stop here.
+      return { status: 'unknown', replyIds: ids, permalink, error: `${progress(i, parts.length)}The platform didn’t say which post the reply became, so Own Your Post stopped there. Look under the post.` };
+    }
     ids.push(r.platformPostId);
     if (i === 0) permalink = r.permalink ?? null;
     parent = r.platformPostId;

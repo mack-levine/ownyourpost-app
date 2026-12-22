@@ -138,7 +138,15 @@ export class ThreadsConnector implements Connector {
       if (videos && !(await this.isReady(s, containerId, budget))) return { ok: true, platformPostId: CONTAINER + containerId, state: 'processing' };
       if (!videos) await this.waitUntilReady(s, containerId, budget);
       phase = 'publish';
-      const out = await this.call<{ id: string }>(`${V}/${s.userId}/threads_publish`, s, 'POST', { creation_id: containerId });
+      const out = await this.call<{ id?: unknown }>(`${V}/${s.userId}/threads_publish`, s, 'POST', { creation_id: containerId });
+      if (typeof out?.id !== 'string' || !out.id) {
+        // Threads took the publish but didn't say which post it made: it may be up, so it must not be sent again.
+        return { ok: false, error: {
+          class: 'retryable', code: 'threads.no_post_id', mayHavePublished: true,
+          ownerMessage: 'Threads took the post but didn’t say which post it made.',
+          ownerAction: 'Nothing to do; we’re checking whether it went up.',
+        } };
+      }
       // The post is up from here on. A failed lookup of its address must not turn that into a failure.
       const permalink = await this.permalink(s, out.id).catch(() => undefined);
       return { ok: true, platformPostId: out.id, ...(permalink ? { permalink } : {}), state: 'published' };

@@ -139,4 +139,10 @@ describe('Threads follow-ups', () => {
     expect(h.sent).toEqual([]);
     expect(h.finished[0]!.o).toEqual({ status: 'failed', replyIds: [], permalink: null, error: expect.stringMatching(/Reply in the Threads app/) });
   });
+  it('stops a long reply as unknown when a part comes back without an id, so the next part never posts on its own', async () => {
+    const h = harness([{ ok: true, platformPostId: undefined as unknown as string, state: 'published' }, ok('r2')], { account: THREADS });
+    await h.run(job({ platform: 'threads', body: 'word '.repeat(150) }));
+    expect(h.sent).toHaveLength(1);
+    expect(h.finished[0]!.o.status).toBe('unknown');
+  });
 });

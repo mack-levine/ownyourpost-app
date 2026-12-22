@@ -76,6 +76,12 @@ describe('Threads publishing', () => {
     expect(api.calls.map((c) => c.step)).toEqual(['create', 'status', 'publish', 'read']);
   });
 
+  it('a publish answer with no post id is "may be up", never a success with no id', async () => {
+    const { api, conn, creds } = setup();
+    api.fail('publish', { status: 200, body: {}, afterWrite: true });
+    expect(await conn.publish(creds, target('Hello'))).toMatchObject({ ok: false, error: { code: 'threads.no_post_id', mayHavePublished: true } });
+  });
+
   it('waits for a container that is still being prepared', async () => {
     const { api, conn, creds, slept } = setup();
     api.containerStatuses = ['IN_PROGRESS', 'IN_PROGRESS', 'FINISHED'];
