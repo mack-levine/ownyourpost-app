@@ -46,8 +46,7 @@ export function withoutLinks(text: string, reworded: Reworded = {}): string {
     for (const u of urls) { rest += line.slice(last, u.start); last = u.end; }
     const tail = line.slice(last);
     rest = (rest + tail).replace(/\(\s*\)/g, '').replace(/[^\S\n]+([.,;:!?])/g, '$1').replace(/[^\S\n]{2,}/g, ' ').trim();
-    // Nothing is said after the first link, between links included.
-    const atEnd = !/[\p{L}\p{N}]/u.test(urls.map((u, i) => line.slice(u.end, urls[i + 1]?.start)).join(''));
+    const atEnd = urls.length === 1 && !tail.trim();
     const words = rest.split(/\s+/).length;
     const lead = atEnd && words <= 5 && (/\?$/.test(rest) || LEAD_END.test(rest));
     if (lead || !/[\p{L}\p{N}]/u.test(rest)) return [];
@@ -58,14 +57,14 @@ export function withoutLinks(text: string, reworded: Reworded = {}): string {
 
 /** What can stand right before a link at the end of a line and still read well once the link is gone. */
 const FINISHED = /(?:[.!?…:\-–—>→➡👉👇]|\uFE0F)\s*$/u;
-/** The lines that need rewording, because their link is part of the sentence ("Smackfantasy.com gives every team a number"). */
+/** The lines to reword, because their link may be part of the sentence ("Smackfantasy.com gives every team a number").
+ *  Only one shape is safe to cut without asking: finished words, then one link, then nothing. */
 export function brokenLines(text: string, reworded: Reworded = {}): string[] {
   return [...new Set(text.split('\n'))].filter((line) => {
-    if (CREDIT.test(line) || Object.hasOwn(reworded, line) || !withoutLinks(line)) return false;
-    // A link in brackets of its own leaves the sentence whole.
-    const inSentence = linksIn(line).filter((u) => !(/\(\s*$/.test(line.slice(0, u.start)) && /^\s*\)/.test(line.slice(u.end))));
-    const [only] = inSentence;
-    return !!only && (inSentence.length > 1 || !!line.slice(only.end).trim() || !FINISHED.test(line.slice(0, only.start)));
+    if (CREDIT.test(line) || Object.hasOwn(reworded, line)) return false;
+    const [link, ...more] = linksIn(line);
+    if (!link || !withoutLinks(line)) return false;
+    return more.length > 0 || !!line.slice(link.end).trim() || !FINISHED.test(line.slice(0, link.start));
   });
 }
 
