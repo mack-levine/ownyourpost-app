@@ -69,10 +69,10 @@ describe('a link that is part of a sentence', () => {
       'Smackfantasy.com gives every team a luck number', 'Come see yours @ Smackfantasy.com', 'or just use smackfantasy.com',
       'I built OwnYourEmail.io to get my inbox back', 'Sign up at zipsmailboxclub.com (link in bio)!', 'Sign up at zipsmailboxclub.com #penpalforkids',
       'Just open sourced Ownyourpost.io, and more, including zipsmailboxclub.com, smackfantasy.com, and ownyourunderwriting.com.',
-      'Sending Zip as gift? Sign up as a gift: https://zipsmailboxclub.com/join?',
+      'Avoid pinehill.com', 'See pinehill.com', 'Sending Zip as gift? Sign up as a gift: https://zipsmailboxclub.com/join?',
     ]) expect(brokenLines(line), line).toEqual([line]);
     for (const line of [
-      'Want in? pinehill.com', 'Sign up: pinehill.com', 'pinehill.com', 'See pinehill.com', 'No link here', 'Mail me: ana@pinehill.art',
+      'Want in? pinehill.com', 'Sign up: pinehill.com', 'pinehill.com', '👉 pinehill.com', 'No link here', 'Mail me: ana@pinehill.art',
       'Introducing Own Your Post (ownyourpost.io)', 'Own Your Post (ownyourpost.io) is live', 'Free if you host it yourself. pinehill.app',
       'Its open source so u can run ur own: github.com/pine/hill',
       'Music: "Rain" by ana (https://freesound.org/s/1/), edited, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',

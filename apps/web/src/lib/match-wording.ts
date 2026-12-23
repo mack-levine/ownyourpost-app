@@ -60,9 +60,16 @@ const FINISHED = /(?:[.!?…:\-–—>→➡👉👇]|\uFE0F)\s*$/u;
 /** The lines that need rewording, because their link is part of the sentence ("Smackfantasy.com gives every team a number"). */
 export function brokenLines(text: string, reworded: Reworded = {}): string[] {
   return [...new Set(text.split('\n'))].filter((line) => {
-    if (CREDIT.test(line) || Object.hasOwn(reworded, line) || !withoutLinks(line)) return false;
+    if (CREDIT.test(line) || Object.hasOwn(reworded, line)) return false;
+    const urls = linksIn(line);
+    if (!urls.length) return false;
+    // Goes with its link: fine for a link alone or a finished lead-in ("Want in?"), not for "Avoid example.com".
+    if (!withoutLinks(line)) {
+      const before = line.slice(0, urls[0]!.start);
+      return /[\p{L}\p{N}]/u.test(before) && !FINISHED.test(before);
+    }
     // A link in brackets of its own leaves the sentence whole.
-    const inSentence = linksIn(line).filter((u) => !(/\(\s*$/.test(line.slice(0, u.start)) && /^\s*\)/.test(line.slice(u.end))));
+    const inSentence = urls.filter((u) => !(/\(\s*$/.test(line.slice(0, u.start)) && /^\s*\)/.test(line.slice(u.end))));
     const [only] = inSentence;
     return !!only && (inSentence.length > 1 || !!line.slice(only.end).trim() || !FINISHED.test(line.slice(0, only.start)));
   });

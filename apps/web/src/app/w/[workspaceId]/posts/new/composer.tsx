@@ -125,7 +125,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const [reworded, setReworded] = useState<Reworded>({});
   const [rewording, setRewording] = useState(false);
   const [rewordNote, setRewordNote] = useState<string | null>(null);
-  /** The main words whose cut-short version on X the person has been shown; saving again keeps it. */
+  /** The main words this check already stopped a save for; saving again keeps whatever X says by then. */
   const shownCut = useRef<string | null>(null);
   const [pins, setPins] = useState<Record<string, PinFields>>(initial?.pins ?? {});
   const [trial, setTrial] = useState<string>(initial?.trialReel ?? '');
@@ -266,12 +266,12 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
     const was = { caption, overrides, splits };
     void reword().then((lines) => {
       if (!unchanged(was, cut)) return setRewordNote(`Not saved yet. ${CHANGED}`);
-      if (lines) setReworded(lines);
+      shownCut.current = caption;
       if (lines) {
+        setReworded(lines);
         setOverrides((o) => ({ ...o, ...Object.fromEntries(cut.map((a) => [a.id, wordingOf(a.platform, caption, null, null, null, lines).match ?? o[a.id]!])) }));
         showReworded(cut[0]!);
       } else {
-        shownCut.current = caption;
         setTab(cut[0]!.id);
         setRewordNote(`Not saved yet: the link was part of a sentence, and rewording it didn’t work just now. Fix ${platformLabel(cut[0]!.platform)}’s words here, or save again to keep them as they are.`);
       }
