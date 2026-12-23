@@ -133,6 +133,48 @@ describe('local writer', () => {
     expect(failed.notes[0]).toMatch(/credit balance is too low/);
   });
 
+  it('tells the model the banned list and asks once for a reworded line', async () => {
+    const format = formatById('general-tips')!;
+    const brand = { ...zip, niche: 'general', plugMode: 'none' as const, productName: '' };
+    const reply = (first: string) => JSON.stringify({
+      hook: first, caption: 'Bring a pencil.', hashtags: ['notes'],
+      slides: format.slides.map((s, i) => ({ role: s.role, text: i ? `Pencil number ${i}.` : first })),
+    });
+    const run = async (...replies: (string | Error)[]) => {
+      const asked: { system: string; user: string }[] = [];
+      const complete: TextProvider['complete'] = async (req) => {
+        asked.push(req);
+        const next = replies[asked.length - 1]!;
+        if (next instanceof Error) throw next;
+        return next;
+      };
+      return { asked, draft: await writeSlideshow(brand, format, '', { id: 'fake', complete }) };
+    };
+    const flagged = reply('A robust handle for mittens.');
+
+    const fixed = await run(flagged, reply('A sturdy handle for mittens.'));
+    for (const p of BANNED_PHRASES) expect(fixed.asked[0]!.system).toContain(p);
+    expect(fixed.asked[1]!.user).toContain('It used these phrases: robust.');
+    expect(fixed.draft.slides[0]!.text).toBe('A sturdy handle for mittens.');
+    expect(fixed.draft.slides.some((s) => hasBlank(s.text))).toBe(false);
+
+    // Two lines share a phrase and only one gets fixed: the fix is kept.
+    const both = JSON.parse(flagged) as { slides: { text: string }[] };
+    both.slides[1]!.text = 'A robust lid.';
+    const half = await run(JSON.stringify(both), JSON.stringify({ ...both, hook: 'Sturdy.', slides: both.slides.map((s, i) => (i ? s : { ...s, text: 'Sturdy.' })) }));
+    expect(half.draft.slides[0]!.text).toBe('Sturdy.');
+    expect(half.draft.slides.filter((s) => hasBlank(s.text))).toHaveLength(1);
+
+    expect((await run(reply('A sturdy handle for mittens.'))).asked).toHaveLength(1);
+    for (const second of [flagged, 'not json', new Error('busy')]) {
+      const kept = await run(flagged, second);
+      expect(kept.asked).toHaveLength(2);
+      expect(kept.draft.writer).toBe('model');
+      expect(kept.draft.slides.map((s) => hasBlank(s.text)).filter(Boolean)).toHaveLength(1);
+      expect(kept.draft.slides[1]!.text).toBe('Pencil number 1.');
+    }
+  });
+
   it('keeps a clean model reply and blanks a line with a banned phrase', async () => {
     const format = formatById('general-tips')!;
     const slides = format.slides.map((s) => ({ role: s.role, text: 'A pencil on the counter.' }));
