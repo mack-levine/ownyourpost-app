@@ -19,6 +19,18 @@ export function sitemapFor(site: string, legalReady: boolean): MetadataRoute.Sit
 }
 
 /**
+ * Mack's own profiles. The home page shows every one of them ("Hey, I'm Mack") and its structured data lists the same
+ * ones as the author's sameAs, so the two can't disagree. They are Mack's, not the product's, so they go on the Person.
+ */
+export const AUTHOR_PROFILES = [
+  { platform: 'youtube', url: 'https://www.youtube.com/@macklevinebuilds' },
+  { platform: 'linkedin', url: 'https://www.linkedin.com/in/mack-levine/' },
+  { platform: 'x', url: 'https://x.com/Mack_Levine_' },
+  { platform: 'bluesky', url: 'https://bsky.app/profile/mackbuilds.bsky.social' },
+  { platform: 'threads', url: 'https://www.threads.com/@mack_levine' },
+];
+
+/**
  * schema.org facts for the home page, so search and AI answers can say what the product is, who makes it and what it
  * costs. Only facts the page itself states: free while new (FAQ), open source AGPL-3.0, made by Mack Levine.
  */
@@ -41,7 +53,7 @@ export function homeJsonLd(o: { name: string; site: string; description: string;
         isAccessibleForFree: true,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         codeRepository: o.sourceUrl,
-        author: { '@type': 'Person', name: 'Mack Levine' },
+        author: { '@type': 'Person', name: 'Mack Levine', sameAs: AUTHOR_PROFILES.map((p) => p.url) },
       },
     ],
   };
