@@ -72,7 +72,7 @@ export function OfferFields({ business, defaults = EMPTY_OFFER, onInsertCaption,
 
       <details>
         <summary>Preview the page</summary>
-        <div className="card flat" style={{ marginTop: 8 }}>
+        <div className="oyr-shot">
           <strong>{title || 'Your title'}</strong>
           {body && <p style={{ whiteSpace: 'pre-line', margin: 0 }}>{body}</p>}
           {signup && (
@@ -89,10 +89,11 @@ export function OfferFields({ business, defaults = EMPTY_OFFER, onInsertCaption,
   );
 }
 
-export function CopyText({ text, label }: { text: string; label: string }) {
+/** `main` makes it the one filled button of its group. */
+export function CopyText({ text, label, main }: { text: string; label: string; main?: boolean }) {
   const [done, setDone] = useState<'idle' | 'copied' | 'failed'>('idle');
   return (
-    <button type="button" className="secondary sm" onClick={async () => {
+    <button type="button" className={main ? 'sm' : 'secondary sm'} onClick={async () => {
       try { await navigator.clipboard.writeText(text); setDone('copied'); } catch { setDone('failed'); }
     }}>
       {done === 'copied' ? 'Copied' : done === 'failed' ? 'Select it and copy' : label}

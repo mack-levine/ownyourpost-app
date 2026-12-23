@@ -26,7 +26,7 @@ export function RepliesPanel({ replies, business, caption, onInsertCaption }: {
   const missing = on ? captionProblems(caption, word) : [];
 
   return (
-    <section className="card" aria-labelledby="replies-panel-title">
+    <section className="card oyr" aria-labelledby="replies-panel-title">
       <div className="card-head"><h2 id="replies-panel-title">Replies</h2><span className="muted">Comment to email, Instagram only</span></div>
       {!replies.connected ? (
         <>
