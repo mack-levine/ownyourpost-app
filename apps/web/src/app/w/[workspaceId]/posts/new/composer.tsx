@@ -429,7 +429,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
           <div className="card-head">
             <h2><label htmlFor="caption" style={{ fontSize: 'inherit' }}>What it says</label></h2>
             {chosen.length > 1 && activeAccount && matchable.includes(activeAccount) && (
-              <button type="button" className="secondary sm" onClick={() => matchOthers([activeAccount])}><Icon name="undo" size={15} /> Match the others</button>
+              <button type="button" className="secondary sm" onClick={() => matchOthers([activeAccount])} disabled={rewording}><Icon name="undo" size={15} /> {rewording ? 'Working…' : 'Match the others'}</button>
             )}
           </div>
           {chosen.length > 1 && (
