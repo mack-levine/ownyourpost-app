@@ -27,8 +27,8 @@ function linksIn(line: string): { start: number; end: number }[] {
 
 const norm = (s: string) => s.replace(/\r\n?/g, '\n').trim();
 
-/** The links in the words, a music credit's left aside. */
-export const linksOf = (text: string) => text.split('\n').flatMap((line) => (CREDIT.test(line) ? [] : linksIn(line).map((u) => line.slice(u.start, u.end))));
+/** Every link in the words, a music credit's included. */
+export const linksOf = (text: string) => text.split('\n').flatMap((line) => linksIn(line).map((u) => line.slice(u.start, u.end)));
 
 /** Lines reworded to read well without their link (lib/reword-lines.ts), by the line they replace. Empty: the line goes. */
 export type Reworded = Record<string, string>;
@@ -73,7 +73,7 @@ const wordsIn = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
  *  a rewording, so this goes by the text: every other line the same, and most of the words of the reworded ones. */
 function isReworded(main: string, own: string): boolean {
   const broken = brokenLines(main);
-  if (!broken.length || linksOf(own).length) return false;
+  if (!broken.length) return false;
   const kept = norm(withoutLinks(main, Object.fromEntries(broken.map((l) => [l, ''])))).split('\n').filter((l) => l.trim());
   const rest = norm(own).split('\n').filter((l) => l.trim());
   for (const line of kept) {
@@ -82,6 +82,7 @@ function isReworded(main: string, own: string): boolean {
     rest.splice(at, 1);
   }
   if (!rest.length) return kept.length > 0;
+  if (rest.some((l) => linksIn(l).length)) return false;
   const from = wordsIn(broken.join(' '));
   const to = wordsIn(rest.join(' '));
   const left = [...from];

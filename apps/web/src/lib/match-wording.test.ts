@@ -96,6 +96,9 @@ describe('a link that is part of a sentence', () => {
     // Read back from a saved post, which doesn't keep the rewording.
     expect(wordingOf('x', POST, GOOD).state).toBe('no_link');
     expect(wordingOf('x', POST, 'Kiln day\nSee you Friday').state).toBe('no_link');
+    // A music credit keeps its links beside a reworded line.
+    const credit = 'Music: "Rain" by ana (https://freesound.org/s/1/), CC BY 4.0';
+    expect(wordingOf('x', `${POST}\n${credit}`, `${GOOD}\n${credit}`).state).toBe('no_link');
     for (const own of ['Kiln day\nWe open at noon\nSee you Friday', 'Its own words', GOOD.replace('Friday', 'Monday'), POST]) expect(wordingOf('x', POST, own).state, own).not.toBe('no_link');
   });
   it('keeps the reworded line while the rest of the post is typed', () => {

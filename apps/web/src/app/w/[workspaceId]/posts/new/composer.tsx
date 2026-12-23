@@ -10,7 +10,7 @@ import { withCredit } from '@/lib/music';
 import { countFor, findUrls, fits, measureLength, type LengthUnit } from '@sentstamp/connectors/thread';
 import { handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson } from '@sentstamp/connectors/tags';
 import { AUTO, editPart, resolveSplit, ruleOf, savedSplit, setNumbered, splitRule, type SplitState } from '@/lib/auto-split';
-import { brokenLines, cutShort, followMain, leavesLinksOut, wordingOf, type Reworded } from '@/lib/match-wording';
+import { brokenLines, cutShort, followMain, leavesLinksOut, matchedText, wordingOf, type Reworded } from '@/lib/match-wording';
 import { rewordWithoutLinks } from '../reword-action';
 import { startingAccounts } from '@/lib/starting-accounts';
 import { RepliesPanel, type ComposerReplies } from './replies-panel';
@@ -18,6 +18,8 @@ import { FollowUpPanel } from './follow-up-panel';
 import type { FollowUpAsk } from '@/lib/follow-up-shared';
 import { createPostAction, revisePostAction, type ComposeState } from './actions';
 import { MusicDialog, type MusicResult, type MusicSettings } from './music-panel';
+
+const CHANGED = 'You changed the words while the link was being taken out, so yours were kept. Press it again when you’re ready.';
 
 export interface ComposerAccount {
   id: string; label: string; platform: string; handle: string;
@@ -212,19 +214,29 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   };
   const different = chosen.filter((a) => compare(a).state === 'own');
   const matchable = different.filter((a) => compare(a).match !== null);
-  /** Rewords the sentences that break without their link. Null when that didn't work. */
+  // The words on screen now, for code that finishes after the model answers.
+  const wordsNow = useRef({ caption, overrides, splits });
+  useEffect(() => { wordsNow.current = { caption, overrides, splits }; }, [caption, overrides, splits]);
+  /** False once anything these accounts say was changed since `was`: a late answer never replaces newer words. */
+  const unchanged = (was: { caption: string; overrides: Record<string, string>; splits: Record<string, SplitState> }, list: ComposerAccount[]) =>
+    wordsNow.current.caption === was.caption && list.every((a) => wordsNow.current.overrides[a.id] === was.overrides[a.id] && wordsNow.current.splits[a.id] === was.splits[a.id]);
+  /** Rewords the sentences that break without their link. Null when that didn't work or would leave X nothing to say. */
   async function reword(): Promise<Reworded | null> {
     if (!brokenLines(caption, reworded).length) return reworded;
     setRewording(true);
     const got = await rewordWithoutLinks(workspaceId, caption).catch(() => null);
     setRewording(false);
-    if (got) setReworded((r) => ({ ...r, ...got }));
-    return got && { ...reworded, ...got };
+    if (!got || matchedText('x', caption, { ...reworded, ...got }) === null) return null;
+    setReworded((r) => ({ ...r, ...got }));
+    return { ...reworded, ...got };
   }
   async function matchOthers(list: ComposerAccount[]) {
     const linkless = list.find((a) => leavesLinksOut(a.platform));
-    const broke = !!linkless && brokenLines(caption, reworded).length > 0;
+    const broke = !!linkless && brokenLines(caption).length > 0;
+    setRewordNote(null);
+    const was = { caption, overrides, splits };
     const lines = linkless ? await reword() : reworded;
+    if (!unchanged(was, list)) return setRewordNote(CHANGED);
     if (!lines) setRewordNote(`The link is part of a sentence, and rewording it didn’t work just now. Write ${platformLabel(linkless!.platform)}’s words yourself, or try again.`);
     const matched = lines ? list : list.filter((a) => !leavesLinksOut(a.platform));
     const next = new Map(matched.map((a) => [a.id, wordingOf(a.platform, caption, overrides[a.id], null, null, lines ?? reworded).match]));
@@ -249,7 +261,9 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
     const cut = chosen.filter((a) => overrides[a.id] !== undefined && splits[a.id]?.mode !== 'manual' && cutShort(a.platform, caption, overrides[a.id]!, reworded));
     if (!cut.length || shownCut.current === caption) return;
     e.preventDefault();
+    const was = { caption, overrides, splits };
     void reword().then((lines) => {
+      if (!unchanged(was, cut)) return setRewordNote(`Not saved yet. ${CHANGED}`);
       if (lines) {
         setOverrides((o) => ({ ...o, ...Object.fromEntries(cut.map((a) => [a.id, wordingOf(a.platform, caption, null, null, null, lines).match ?? o[a.id]!])) }));
         showReworded(cut[0]!);

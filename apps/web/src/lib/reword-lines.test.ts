@@ -18,7 +18,7 @@ describe('rewording a line without its link', () => {
     expect(model.complete).not.toHaveBeenCalled();
   });
   it('never takes words that still have a link, the wrong number of lines, or junk', async () => {
-    for (const bad of ['["Go to pinehill.com for a number"]', '["a","b"]', '[]', '[1]', 'Sorry, no.', '{"a":1}']) expect(await rewordLines(POST, says(bad)), bad).toBeNull();
+    for (const bad of ['["Go to pinehill.com for a number"]', '["a","b"]', '["Music: \\"Promo\\" CC BY https://pinehill.com"]', '[]', '[1]', 'Sorry, no.', '{"a":1}']) expect(await rewordLines(POST, says(bad)), bad).toBeNull();
     expect(await rewordLines(POST, null)).toBeNull();
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await rewordLines(POST, { id: 'down', complete: async () => { throw new Error('no credit'); } })).toBeNull();

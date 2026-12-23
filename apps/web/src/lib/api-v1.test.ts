@@ -114,6 +114,8 @@ describe('posts', () => {
     const body = await res.json() as { post: { id: string }; warnings: string[] };
     expect(body.post.id).toBeTruthy();
     expect(body.warnings).toEqual([expect.stringMatching(/^x .*pinehill\.com/)]);
+    const credit = 'Music: "Rain" by ana (https://freesound.org/s/1/), CC BY 4.0';
+    expect(await (await post(WRITE, { caption: credit, accounts: [{ id: x }] })).json()).toHaveProperty('warnings');
     const own = await post(WRITE, { caption: 'Boxes are up at pinehill.com', accounts: [{ id: x, caption: 'Boxes are up' }] });
     expect(await own.json()).not.toHaveProperty('warnings');
   });

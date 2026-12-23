@@ -360,7 +360,7 @@ export async function createPost(request: Request, deps: ApiDeps): Promise<Respo
   // Said, not refused: a link can belong at the end of a long article on X.
   const warnings = accounts.flatMap((a) => {
     const links = leavesLinksOut(a.platform) ? linksOf(captionFor(a.id)) : [];
-    return links.length ? [`${a.platform} ${a.handle ?? a.id}: its words have a link (${links.join(', ')}). X charges $0.20 to post a link through Own Your Post instead of $0.015. The post is saved as it is. Unless this is a long article with the link at the very end, cancel it and save it again with this account's own caption, worded without the link.`] : [];
+    return links.length ? [`${a.platform} ${a.handle ?? a.id}: its words have a link (${links.join(', ')}). X charges $0.20 to post a link through Own Your Post instead of $0.015. The post is saved as it is. Unless this is a long article with the link at the very end, cancel it and save it again with this account's own caption, worded without the link (a music credit keeps its links: its license asks for them).`] : [];
   });
   return apiJson({ post: post instanceof Response ? { id: created.data } : post.data, ...(warnings.length ? { warnings } : {}) }, 201);
 }
