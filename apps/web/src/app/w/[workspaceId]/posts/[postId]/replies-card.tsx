@@ -41,7 +41,7 @@ export async function RepliesCard({ workspaceId, postId, business, role, tz, not
   const others = all.filter((c) => c.summary && !destinations.some((d) => d.target_id === c.target_id)).slice(0, 4);
 
   return (
-    <section className="card" id="replies" aria-labelledby="replies-title">
+    <section className="card oyr" id="replies" aria-labelledby="replies-title">
       <div className="card-head"><h2 id="replies-title">Replies</h2><span className="muted">Comment to email</span></div>
       {notice && NOTICES[notice] && <p className="notice ok" role="status">{NOTICES[notice]}</p>}
       {problem && <p className="notice bad" role="alert">{problem.slice(0, 400)}</p>}
@@ -77,12 +77,12 @@ export async function RepliesCard({ workspaceId, postId, business, role, tz, not
         return (
           <div key={d.target_id} className="stack">
             {label}
-            <div className="row"><span className={`chip ${tone}`}>{words}</span><strong>{c.offer.title}</strong><span className="muted">Link mode: your DM tool sends it</span></div>
+            <div className="oyr-offer"><span className={`chip ${tone}`}>{words}</span><h3>{c.offer.title}</h3><span className="muted">Link mode: your DM tool sends it</span></div>
             {c.offer_url && c.provisioned_revision === c.revision ? (
               <>
-                <div className="linkbox" aria-label="Offer link">{c.offer_url}</div>
+                <div className="linkbox" role="group" aria-label="Offer link">{c.offer_url}</div>
                 <div className="row">
-                  <CopyText text={c.offer_url} label="Copy link" />
+                  <CopyText text={c.offer_url} label="Copy link" main />
                   <CopyText text={sug.reply} label="Copy suggested reply" />
                   <a className="button secondary sm" href={`${c.offer_url}?preview=1`} target="_blank" rel="noopener noreferrer">Preview</a>
                 </div>
@@ -92,10 +92,10 @@ export async function RepliesCard({ workspaceId, postId, business, role, tz, not
             )}
 
             <div className="stats" aria-label="Sign-ups from this offer">
-              <div><strong>{s ? s.new_confirmed : '–'}</strong><span>New confirmed</span></div>
-              <div><strong>{s ? s.returning_confirmed : '–'}</strong><span>Already subscribed</span></div>
-              <div><strong>{s ? s.waiting_for_confirmation : '–'}</strong><span>Waiting to confirm</span></div>
-              <div><strong>{s ? s.new_still_subscribed : '–'}</strong><span>New, still subscribed</span></div>
+              <div><span>New confirmed</span><strong>{s ? s.new_confirmed : '–'}</strong></div>
+              <div><span>Already subscribed</span><strong>{s ? s.returning_confirmed : '–'}</strong></div>
+              <div><span>Waiting to confirm</span><strong>{s ? s.waiting_for_confirmation : '–'}</strong></div>
+              <div><span>New, still subscribed</span><strong>{s ? s.new_still_subscribed : '–'}</strong></div>
             </div>
             <p className="muted">
               {s ? <>From Own Your Email, as of {c.summary_as_of ? formatInZone(c.summary_as_of, tz) : 'unknown'}. Checked {ago(c.summary_checked_at)}.</> : 'No totals yet.'}
@@ -134,14 +134,14 @@ export async function RepliesCard({ workspaceId, postId, business, role, tz, not
       {others.length > 0 && (
         <details>
           <summary>Recent offers in {business}</summary>
-          <table className="table" style={{ marginTop: 8 }}>
-            <thead><tr><th>Offer</th><th>New</th><th>Already</th><th>Waiting</th></tr></thead>
+          <div className="table-wrap" style={{ marginTop: 8 }}><table className="table">
+            <thead><tr><th>Offer</th><th className="r">New</th><th className="r">Already</th><th className="r">Waiting</th></tr></thead>
             <tbody>
               {others.map((o) => (
-                <tr key={o.id}><td>{o.offer.title}</td><td>{o.summary!.new_confirmed}</td><td>{o.summary!.returning_confirmed}</td><td>{o.summary!.waiting_for_confirmation}</td></tr>
+                <tr key={o.id}><td>{o.offer.title}</td><td className="r num">{o.summary!.new_confirmed}</td><td className="r num">{o.summary!.returning_confirmed}</td><td className="r num">{o.summary!.waiting_for_confirmation}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <p className="muted">Totals as last read from Own Your Email.</p>
         </details>
       )}

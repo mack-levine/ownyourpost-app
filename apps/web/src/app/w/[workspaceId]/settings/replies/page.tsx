@@ -28,8 +28,21 @@ export default async function RepliesSettings({ params, searchParams }: PageProp
   const origins = allowedOrigins();
   const live = offers.filter((o) => o.status === 'active').length;
 
+  // First thing on the page until there is a connection; after that the connection comes first.
+  const howItWorks = (
+    <section>
+      <h2>How it works</h2>
+      <ol className="oyr-steps">
+        <li>Connect this business to one brand and list in Own Your Email.</li>
+        <li>On an Instagram post, add an offer: a short page with what you promised, and an optional email sign-up.</li>
+        <li>Paste the offer’s link into the DM tool you already use, so people who comment get it.</li>
+        <li>See who confirmed on the post’s page. People only join your list after they click the link in a confirmation email.</li>
+      </ol>
+    </section>
+  );
+
   return (
-    <>
+    <div className="oyr oyr-page">
       <div className="page-head">
         <div>
           <Link className="crumb" href={`/w/${workspaceId}/settings`}><Icon name="left" size={14} /> Settings</Link>
@@ -44,16 +57,7 @@ export default async function RepliesSettings({ params, searchParams }: PageProp
         <section className="card"><p className="muted">Own Your Replies is not switched on for this Own Your Post.</p></section>
       ) : (
         <>
-          <section className="card">
-            <div className="card-head"><h2>How it works</h2></div>
-            <ol className="stack" style={{ paddingLeft: 18, margin: 0 }}>
-              <li>Connect this business to one brand and list in Own Your Email.</li>
-              <li>On an Instagram post, add an offer: a short page with what you promised, and an optional email sign-up.</li>
-              <li>Paste the offer’s link into the DM tool you already use, so people who comment get it.</li>
-              <li>See who confirmed on the post’s page. People only join your list after they click the link in a confirmation email.</li>
-            </ol>
-          </section>
-
+          {!conn && howItWorks}
           <section className="card">
             <div className="card-head"><h2>Own Your Email</h2>{conn && <span className={`chip ${conn.status === 'active' ? 'green' : 'amber'}`}>{conn.status === 'active' ? 'Connected' : 'Waiting for you'}</span>}</div>
             {!conn && (
@@ -61,7 +65,7 @@ export default async function RepliesSettings({ params, searchParams }: PageProp
                 <p>In Own Your Email, open <strong>Own Your Replies</strong>, press <strong>Connect Own Your Post</strong>, pick a list, and copy the code. Then paste it here. The code works once and lasts 15 minutes.</p>
                 {!may && <p className="muted">Only an owner or admin can connect.</p>}
                 <form action={startConnection.bind(null, workspaceId)} className="stack">
-                  <fieldset disabled={!may} className="stack">
+                  <fieldset disabled={!may} className="stack oyr-plain">
                     <label>
                       Own Your Email address
                       <input name="origin" required inputMode="url" autoComplete="off" defaultValue={origins[0] ?? ''} list="email-origins" placeholder="https://mail.yourshop.com" />
@@ -106,12 +110,14 @@ export default async function RepliesSettings({ params, searchParams }: PageProp
             )}
           </section>
 
+          {conn && howItWorks}
+
           <section className="card">
             <div className="card-head"><h2>Automatic replies on Instagram</h2><span className="chip grey">Off</span></div>
             <p className="muted">{nativeUnavailable() ?? 'Available. Turn it on per post, after approving the exact reply.'}</p>
           </section>
         </>
       )}
-    </>
+    </div>
   );
 }

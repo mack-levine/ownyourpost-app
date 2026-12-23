@@ -878,17 +878,81 @@ body:has(.site-public) { background-image: none; }
 @media (prefers-reduced-motion: reduce) { button:active, .button:active { transform: none !important; } }
 @media (forced-colors: active) { .card > .card-head:first-child::before { forced-color-adjust: none; } }
 
-/* Own Your Replies (docs/replies.md) */
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+/* Own Your Replies (docs/replies.md)
+   The flat "Own Your" look, only on Replies screens: everything here hangs off .oyr, so the rest of the app keeps
+   its own look. Warm off-white page, 1px borders, 2px black outline on buttons, no window bars, no monospace labels. */
+.oyr {
+  --edge: #101820; --ink: #101820; --muted: #5c574d; --line: #ddd8cc; --field: #8f8a7d; --sunk: #f7f5ef;
+  display: flex; flex-direction: column; font-size: 16px; line-height: 1.55;
+}
+.oyr-page { gap: 22px; max-width: 1040px; }
+body:has(.oyr-page) { background-image: none; }
+@media (prefers-color-scheme: light) { body:has(.oyr-page) { background-color: #f7f5ef; } }
+@media (prefers-color-scheme: dark) { .oyr { --edge: #a7a7b3; --ink: #f4f4f6; --muted: #a7a7b3; --line: #33333b; --field: #7d7d89; --sunk: #212127; } }
+
+.oyr h1 { font-size: clamp(24px, 3.6vw, 30px); line-height: 1.12; letter-spacing: -0.02em; }
+.oyr h2 { font-size: 20px; font-weight: 750; line-height: 1.25; letter-spacing: -0.01em; }
+.oyr h3 { font-size: 17px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.oyr .page-head .sub { max-width: 650px; font-size: 16px; }
+.oyr .muted, .oyr .hint { font-size: 14px; }
+.oyr .crumb, .oyr th, .oyr .chip { font-family: var(--font); letter-spacing: 0; }
+.oyr .crumb { font-size: 14px; }
+
+.oyr.card, .oyr .card { border: 1px solid var(--line); border-radius: 14px; padding: 22px; gap: 16px; }
+.oyr.card > .card-head:first-child, .oyr .card > .card-head:first-child { margin: 0; padding: 0; border: 0; }
+.oyr.card > .card-head:first-child::before, .oyr .card > .card-head:first-child::before { content: none; }
+.oyr.card > .card-head:first-child h2, .oyr .card > .card-head:first-child h2 { font: 750 20px/1.25 var(--font); letter-spacing: -0.01em; text-transform: none; }
+
+/* Buttons: one filled button per group, the rest white */
+.oyr button, .oyr .button { min-height: 46px; padding: 0 22px; border: 2px solid var(--edge); border-radius: 12px; font-size: 15px; font-weight: 800; }
+.oyr button.sm, .oyr .button.sm { min-height: 44px; padding: 0 11px; font-size: 14px; font-weight: 700; }
+.oyr button.secondary:hover, .oyr .button.secondary:hover { background: var(--accent-soft); color: var(--ink); border-color: var(--edge); }
+.oyr button.danger { border-color: var(--bad); }
+.oyr :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.oyr label { font-size: 14px; }
+.oyr label .muted { font-weight: 400; }
+.oyr .check { min-height: 44px; font-size: 15px; }
+.oyr input:not([type='checkbox']):not([type='radio']), .oyr textarea { border: 1px solid var(--field); border-radius: 10px; font-size: 16px; font-weight: 400; }
+.oyr input:not([type='checkbox']):not([type='radio']):focus, .oyr textarea:focus { border-color: var(--edge); outline: 3px solid var(--accent); outline-offset: 1px; }
+/* Groups of fields are set apart by a rule and space, not a box inside a box */
+.oyr fieldset { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 0; }
+.oyr legend { padding: 0 10px 0 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+.oyr details > form { margin-top: 16px; }
+.oyr fieldset.oyr-plain { border: 0; padding: 0; max-width: 560px; }
+
+.oyr .notice { border-width: 1px; border-radius: 10px; font-size: 15px; }
+.oyr .chip { font-size: 13px; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px; }
+
+.oyr-steps { list-style: none; counter-reset: step; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px 32px; }
+.oyr-steps li { counter-increment: step; display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; border-top: 1px solid var(--line); padding-top: 16px; }
+.oyr-steps li::before { content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--edge); border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; font-size: 15px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
-.stats > div { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
-.stats strong { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
-.stats span { color: var(--muted); font-size: 12px; }
-.linkbox { font-family: var(--mono); font-size: 13px; background: var(--sunk); border-radius: var(--r); padding: 8px 10px; overflow-wrap: anywhere; }
-.try-result { font-size: 13px; font-weight: 600; }
+
+.oyr-offer { display: grid; justify-items: start; gap: 6px; }
+.linkbox { font-family: var(--mono); font-size: 14px; background: var(--sunk); border: 1px solid var(--line); padding: 12px 14px; overflow-wrap: anywhere; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.stats > div { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
+.stats strong { font-size: 26px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stats span { color: var(--muted); font-size: 14px; }
+
+.oyr table { font-size: 15px; border: 1px solid var(--line); }
+.oyr th { background: #101820; color: #ffffff; font-size: 13px; font-weight: 700; text-transform: none; }
+.oyr th, .oyr td { padding: 10px 12px; }
+
+/* The page people will see: a square frame, like a screenshot */
+.oyr-shot { margin-top: 8px; border: 1px solid var(--edge); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+
+.try-result { font-size: 14px; font-weight: 600; }
 .try-result.yes { color: var(--ok); }
 .try-result.no { color: var(--muted); }
-@media (max-width: 520px) { .kv { grid-template-columns: 1fr; gap: 2px; } .kv dd { margin-bottom: 8px; } }
+@media (max-width: 520px) {
+  .oyr.card, .oyr .card { padding: 18px 16px; }
+  .kv { grid-template-columns: 1fr; gap: 2px; } .kv dd { margin-bottom: 10px; }
+  .oyr button[type='submit']:not(.sm) { width: 100%; }
+  .oyr form:has(> button[type='submit']:not(.sm)) { flex: 1 1 100%; }
+}
 .cal-offer { display: inline-flex; color: var(--info); flex: none; }
