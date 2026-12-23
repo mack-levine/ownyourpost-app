@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readReworded, rewordLines } from './reword-lines';
+import { MODEL_WAIT_MS, readReworded, rewordLines } from './reword-lines';
 
 const LINE = 'Pinehill.com gives every mug a number';
 const POST = `Kiln day\n${LINE}\nWant in? pinehill.com`;
@@ -23,6 +23,15 @@ describe('rewording a line without its link', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await rewordLines(POST, { id: 'down', complete: async () => { throw new Error('no credit'); } })).toBeNull();
     quiet.mockRestore();
+  });
+  it('gives up on a model that never answers', async () => {
+    vi.useFakeTimers();
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const got = rewordLines(POST, { id: 'stuck', complete: () => new Promise<string>(() => {}) });
+    await vi.advanceTimersByTimeAsync(MODEL_WAIT_MS);
+    expect(await got).toBeNull();
+    quiet.mockRestore();
+    vi.useRealTimers();
   });
   it('reads back only this post’s lines, without links', () => {
     expect(readReworded(POST, JSON.stringify({ [LINE]: 'Pine Hill numbers every mug', 'Kiln day': 'Something else' }))).toEqual({ [LINE]: 'Pine Hill numbers every mug' });

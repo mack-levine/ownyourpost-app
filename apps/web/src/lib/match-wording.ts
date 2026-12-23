@@ -8,7 +8,7 @@ const NO_LINKS = new Set(['x']);
 /** True where matching the others leaves links out. */
 export const leavesLinksOut = (platform: string) => NO_LINKS.has(platform);
 /** What a line ends with when it only leads up to its link. */
-const LEAD_END = /(?:[\s:\-–—>→➡👉👇]|\uFE0F)+$/u;
+const LEAD_END = /(?:[\s:\-–—>]|[→➡👉👇]\uFE0F?)+$/u;
 /** A licensed track's credit (lib/music.ts) needs its links wherever the video goes. */
 const CREDIT = /^Music: ".*\bCC BY\b/;
 
@@ -56,7 +56,7 @@ export function withoutLinks(text: string, reworded: Reworded = {}): string {
 }
 
 /** What can stand right before a link at the end of a line and still read well once the link is gone. */
-const FINISHED = /(?:[.!?…:\-–—>→➡👉👇]|\uFE0F)\s*$/u;
+const FINISHED = /(?:[.!?…:\-–—>]|[→➡👉👇]\uFE0F?)\s*$/u;
 /** The lines to reword, because their link may be part of the sentence ("Smackfantasy.com gives every team a number").
  *  Only one shape is safe to cut without asking: finished words, then one link, then nothing. */
 export function brokenLines(text: string, reworded: Reworded = {}): string[] {

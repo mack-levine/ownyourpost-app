@@ -11,7 +11,7 @@ import { countFor, findUrls, fits, measureLength, type LengthUnit } from '@sents
 import { handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson } from '@sentstamp/connectors/tags';
 import { AUTO, editPart, resolveSplit, ruleOf, savedSplit, setNumbered, splitRule, type SplitState } from '@/lib/auto-split';
 import { brokenLines, cutShort, followMain, leavesLinksOut, matchedText, wordingOf, type Reworded } from '@/lib/match-wording';
-import { rewordWithoutLinks } from '../reword-action';
+import { askReworded } from '../ask-reworded';
 import { startingAccounts } from '@/lib/starting-accounts';
 import { RepliesPanel, type ComposerReplies } from './replies-panel';
 import { FollowUpPanel } from './follow-up-panel';
@@ -225,7 +225,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
     let lines: Reworded | null = reworded;
     if (brokenLines(caption, reworded).length) {
       setRewording(true);
-      const got = await rewordWithoutLinks(workspaceId, caption).catch(() => null);
+      const got = await askReworded(workspaceId, caption);
       setRewording(false);
       lines = got && { ...reworded, ...got };
     }

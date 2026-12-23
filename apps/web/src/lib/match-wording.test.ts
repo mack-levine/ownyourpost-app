@@ -70,10 +70,10 @@ describe('a link that is part of a sentence', () => {
       'I built OwnYourEmail.io to get my inbox back', 'Sign up at zipsmailboxclub.com (link in bio)!', 'Sign up at zipsmailboxclub.com #penpalforkids',
       'Just open sourced Ownyourpost.io, and more, including zipsmailboxclub.com, smackfantasy.com, and ownyourunderwriting.com.',
       'Why avoid pinehill.com?', 'Avoid (pinehill.com)', 'I prefer (pinehill.com) over (hillpine.com).', 'Introducing Own Your Post (ownyourpost.io)', 'Want in? pinehill.com!',
-      'Avoid pinehill.com', 'pinehill.com beats hillpine.com', 'pinehill.com or hillpine.com?', 'See pinehill.com', 'Sending Zip as gift? Sign up as a gift: https://zipsmailboxclub.com/join?',
+      'I want to learn more about ⚠️ pinehill.com', 'Learn about ⚠️ pinehill.com', 'Avoid pinehill.com', 'pinehill.com beats hillpine.com', 'pinehill.com or hillpine.com?', 'See pinehill.com', 'Sending Zip as gift? Sign up as a gift: https://zipsmailboxclub.com/join?',
     ]) expect(brokenLines(line), line).toEqual([line]);
     for (const line of [
-      'Want in? pinehill.com', 'Sign up: pinehill.com', 'pinehill.com', '👉 pinehill.com', 'No link here', 'Mail me: ana@pinehill.art',
+      'Want in? pinehill.com', 'Sign up: pinehill.com', 'pinehill.com', '👉 pinehill.com', 'Join for FREE here ➡️ pinehill.com', 'No link here', 'Mail me: ana@pinehill.art',
       'Free if you host it yourself. pinehill.app',
       'Its open source so u can run ur own: github.com/pine/hill',
       'Music: "Rain" by ana (https://freesound.org/s/1/), edited, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',

@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useFormStatus } from 'react-dom';
 import { matchedText, type Reworded } from '@/lib/match-wording';
-import { rewordWithoutLinks } from '../reword-action';
+import { askReworded } from '../ask-reworded';
 
 // "Match the others" for a post whose link is part of a sentence: X's words are reworded first, shown here, and
 // saved only once the person agrees. Use inside the matchOthers <form>.
@@ -14,7 +14,7 @@ export function MatchReworded({ workspaceId, main, label, note }: { workspaceId:
   const { pending } = useFormStatus();
   const words = reworded && matchedText('x', main, reworded);
   const ask = () => start(async () => {
-    const got = await rewordWithoutLinks(workspaceId, main).catch(() => null);
+    const got = await askReworded(workspaceId, main);
     setFailed(!got || matchedText('x', main, got) === null);
     setReworded(got);
   });
