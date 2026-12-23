@@ -6,8 +6,8 @@ Schedule and publish posts for several businesses from one calendar, and see whe
 
 ## What it does
 
-- **Posts by itself** to Bluesky, Mastodon, Telegram, Discord, Slack, Instagram, Facebook Pages and Threads once an account is connected. TikTok photo posts go to the creator's TikTok inbox to finish, or post directly when the owner picks Direct Post for that post.
-- **Reminds you** for X, YouTube, Pinterest, LinkedIn and Google Business Profile, then lets you mark the post done.
+- **Posts by itself** to Bluesky, Mastodon, Telegram, Discord, Slack, Instagram, Threads, YouTube and X once an account is connected. Facebook Pages, LinkedIn and Pinterest post by themselves too, in a copy that has that platform's developer app saved; on ownyourpost.io they are reminders for now. TikTok photo posts go to the creator's TikTok inbox to finish, or post directly when the owner picks Direct Post for that post.
+- **Reminds you** for Google Business Profile, Substack and Reddit, then lets you mark the post done.
 - **Checks posts after they publish** wherever the platform lets an app read a post back, and keeps the live link. Telegram posts and Slack photo posts have no such read, so they are marked sent, not checked. Reminder-only posts count as done when you mark them.
 - **Approvals:** posts from agents and the API wait for a person by default, and an owner can turn on approval for teammates' changes to posts (photo alt text excepted).
 - **Works with agents:** a public API, signed webhooks and an MCP server at `/mcp` (see [docs/api.md](docs/api.md)), a guide for agents at [`/llms.txt`](apps/web/public/llms.txt), and an agent skill in [skills/own-your-post](skills/own-your-post/SKILL.md) that drafts posts and waits for a person to approve them. To add the skill and the MCP server to Claude Code in one step: `/plugin install own-your-post --marketplace mack-levine/ownyourpost-app`. For scripts and terminals there is a command-line tool in [packages/cli](packages/cli/README.md).
@@ -54,7 +54,7 @@ on conflict (key) do update set value = excluded.value;
 
 The migrations create the scheduler's own secret. Without `app_url`, scheduled posts are never sent. Without `operators`, nobody can save the Meta or Threads app keys that sign-in needs.
 
-To post to Instagram, Facebook, Threads or TikTok from your own copy you need your own developer app on each platform, and most of them need an app review before anyone outside your team can connect. [docs/platforms](docs/platforms) has what each platform asks for. Bluesky, Mastodon, Telegram, Discord and Slack need no review.
+To post to Instagram, Facebook, Threads, YouTube, X, LinkedIn, Pinterest or TikTok from your own copy you need your own developer app on each platform, and most of them need an app review before anyone outside your team can connect. [docs/platforms](docs/platforms) has what each platform asks for. Bluesky, Mastodon, Telegram, Discord and Slack need no review.
 
 ## Practice mode
 

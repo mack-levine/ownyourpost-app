@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { homeJsonLd, robotsFor, sitemapFor } from './discovery';
+import { AUTHOR_PROFILES, homeJsonLd, robotsFor, sitemapFor } from './discovery';
 import { isPublicPath } from './public-paths';
 
 const SITE = 'https://ownyourpost.io';
@@ -44,9 +44,18 @@ describe('home page structured data', () => {
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       license: 'https://www.gnu.org/licenses/agpl-3.0.html',
       codeRepository: 'https://github.com/mack-levine/ownyourpost-app',
-      author: { '@type': 'Person', name: 'Mack Levine' },
+      author: { '@type': 'Person', name: 'Mack Levine', sameAs: AUTHOR_PROFILES.map((p) => p.url) },
     });
     expect(app).not.toHaveProperty('aggregateRating');
+    // The profiles are Mack's own, so they never go on the product itself.
+    expect(app).not.toHaveProperty('sameAs');
+  });
+
+  it('every hidden profile is also a visible link, because the page reads the same list', () => {
+    const page = readFileSync(join(__dirname, '../app/marketing.tsx'), 'utf8');
+    expect(page).toContain('AUTHOR_PROFILES.map(');
+    expect(new Set(AUTHOR_PROFILES.map((p) => p.url)).size).toBe(AUTHOR_PROFILES.length);
+    for (const p of AUTHOR_PROFILES) expect(p.url).toMatch(/^https:\/\/(?!.*twitter\.com)/);
   });
 });
 

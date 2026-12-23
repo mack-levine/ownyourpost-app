@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Fragment } from 'react';
 import { brand } from '@/lib/brand';
 import { Mark } from './ui/icons';
 import { platformLabel, platformShort } from './ui/platform';
 import { signupsClosed } from '@/lib/signups';
 import { appOrigin } from '@/lib/platform-apps';
-import { homeJsonLd } from '@/lib/discovery';
+import { AUTHOR_PROFILES, homeJsonLd } from '@/lib/discovery';
 import newPostShot from './shots/new-post.webp';
 import newPostPhoneShot from './shots/new-post-phone.webp';
 import weekShot from './shots/week.webp';
@@ -217,6 +218,15 @@ export async function Marketing() {
           <div>
             <p>I built {name} for my own businesses. It posts for me on Instagram, Threads, YouTube, X and Bluesky, so I write each post once and get on with my day.</p>
             <p>The code is open, so you can check every line or <a href={sourceUrl}>run your own copy</a>.</p>
+            <p>
+              Find me on{' '}
+              {AUTHOR_PROFILES.map((p, i) => (
+                <Fragment key={p.platform}>
+                  {i === 0 ? null : i === AUTHOR_PROFILES.length - 1 ? ' and ' : ', '}
+                  <a href={p.url} rel="me">{platformLabel(p.platform)}</a>
+                </Fragment>
+              ))}.
+            </p>
             {start}
           </div>
         </section>
