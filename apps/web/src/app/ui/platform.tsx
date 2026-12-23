@@ -5,6 +5,9 @@ const SHORT: Record<string, string> = {
   mastodon: 'M', telegram: 'Tg', discord: 'Dc', slack: 'Sl', substack: 'S', reddit: 'r/',
 };
 
+/** The one or two letters that stand for a platform. Decoration only: always show or read out its name too. */
+export const platformShort = (platform: string) => SHORT[platform] ?? '?';
+
 export const platformLabel = (platform: string) => PLATFORM_LABELS[platform as keyof typeof PLATFORM_LABELS] ?? platform;
 
 /**
@@ -18,7 +21,7 @@ export const handleText = (platform: string, handle: string) =>
 export function Pf({ platform, large }: { platform: string; large?: boolean }) {
   return (
     <span className={`pf pf-${platform}${large ? ' lg' : ''}`} title={platformLabel(platform)}>
-      <span aria-hidden="true">{SHORT[platform] ?? '?'}</span>
+      <span aria-hidden="true">{platformShort(platform)}</span>
       <span className="sr">{platformLabel(platform)}</span>
     </span>
   );

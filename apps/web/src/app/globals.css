@@ -4,6 +4,8 @@
    few words on screen. The kind of tool a solo maker builds for themselves and ships the same week. */
 
 @font-face { font-family: 'Geist Sans'; src: url('/fonts/GeistSans.woff2') format('woff2'); font-style: normal; font-weight: 100 900; font-display: swap; }
+/* The public pages only (home, waitlist, sign-in, terms, privacy). */
+@font-face { font-family: 'Libre Franklin'; src: url('/fonts/LibreFranklin.woff2') format('woff2'); font-style: normal; font-weight: 100 900; font-display: swap; }
 
 :root {
   --ground: #f7f7f8;
@@ -274,7 +276,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .pf.lg { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
 .pf-x { background: #111; } .pf-threads { background: #222; } .pf-tiktok { background: #111; box-shadow: inset -2px -2px 0 #25f4ee, inset 2px 2px 0 #fe2c55; }
 .pf-bluesky { background: #1185fe; } .pf-facebook_page { background: #1877f2; } .pf-linkedin { background: #0a66c2; }
-.pf-instagram { background: linear-gradient(45deg, #f9a03f, #dc2743 55%, #7b2fd0); } .pf-youtube { background: #e62117; }
+.pf-instagram { background: #d62976; } .pf-youtube { background: #e62117; }
 .pf-pinterest { background: #c8232c; } .pf-google_business { background: #34a853; }
 .pf-mastodon { background: #6364ff; } .pf-telegram { background: #229ed9; } .pf-discord { background: #5865f2; } .pf-slack { background: #4a154b; }
 .pf-substack { background: #ff6719; } .pf-reddit { background: #ff4500; }
@@ -829,6 +831,17 @@ body:has(.site-public) { background-image: none; }
 .site-public .eyebrow { letter-spacing: 0; }
 .site-public .eyebrow::before { content: none; }
 .site-public .chip { font-weight: 500; }
+/* Waitlist, sign-in, terms and privacy match the home page (marketing.css): Libre Franklin, very heavy headings at normal
+   letter spacing, warm off-white and a warm gray in light mode. Pictures and boxes are square; things you press or fill in stay round. */
+.site-public:not(.oy) { --font: 'Libre Franklin', 'Franklin Gothic Medium', 'Helvetica Neue', Arial, sans-serif; background: var(--ground); font-family: var(--font); }
+.site-public:not(.oy) h1, .site-public .shell.narrow h1 { font: 900 clamp(38px, 6vw, 52px)/1.05 var(--font); letter-spacing: normal; }
+.site-public:not(.oy) h2 { font-weight: 800; letter-spacing: normal; }
+.site-public:not(.oy) .brand { font-weight: 900; letter-spacing: normal; }
+.site-public:not(.oy) .button, .site-public .shell.narrow form.card button[type='submit'] { font-family: var(--font); font-weight: 800; }
+.site-public:not(.oy) .card { border-radius: 0; }
+@media (prefers-color-scheme: light) {
+  .site-public:not(.oy) { --ground: #fbfaf7; --muted: #575148; --line: #d8d3c6; }
+}
 .site-bar { border-bottom: 2px solid var(--edge); }
 .site-steps article, .site-grid.ruled article { border: 0; border-top: 2px solid var(--edge); border-radius: 0; }
 .site-phone, .studio-phone { border: 2px solid var(--edge); }
