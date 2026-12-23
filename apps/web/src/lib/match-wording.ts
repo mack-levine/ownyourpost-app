@@ -46,9 +46,10 @@ export function withoutLinks(text: string, reworded: Reworded = {}): string {
     for (const u of urls) { rest += line.slice(last, u.start); last = u.end; }
     const tail = line.slice(last);
     rest = (rest + tail).replace(/\(\s*\)/g, '').replace(/[^\S\n]+([.,;:!?])/g, '$1').replace(/[^\S\n]{2,}/g, ' ').trim();
-    const atEnd = !/[\p{L}\p{N}]/u.test(tail);
+    // Nothing is said after the first link, between links included.
+    const atEnd = !/[\p{L}\p{N}]/u.test(urls.map((u, i) => line.slice(u.end, urls[i + 1]?.start)).join(''));
     const words = rest.split(/\s+/).length;
-    const lead = atEnd && (words === 1 || (words <= 5 && (/\?$/.test(rest) || LEAD_END.test(rest))));
+    const lead = atEnd && words <= 5 && (/\?$/.test(rest) || LEAD_END.test(rest));
     if (lead || !/[\p{L}\p{N}]/u.test(rest)) return [];
     return [atEnd ? rest.replace(LEAD_END, '') : rest];
   });
@@ -60,16 +61,9 @@ const FINISHED = /(?:[.!?…:\-–—>→➡👉👇]|\uFE0F)\s*$/u;
 /** The lines that need rewording, because their link is part of the sentence ("Smackfantasy.com gives every team a number"). */
 export function brokenLines(text: string, reworded: Reworded = {}): string[] {
   return [...new Set(text.split('\n'))].filter((line) => {
-    if (CREDIT.test(line) || Object.hasOwn(reworded, line)) return false;
-    const urls = linksIn(line);
-    if (!urls.length) return false;
-    // Goes with its link: fine for a link alone or a finished lead-in ("Want in?"), not for "Avoid example.com".
-    if (!withoutLinks(line)) {
-      const before = line.slice(0, urls[0]!.start);
-      return /[\p{L}\p{N}]/u.test(before) && !FINISHED.test(before);
-    }
+    if (CREDIT.test(line) || Object.hasOwn(reworded, line) || !withoutLinks(line)) return false;
     // A link in brackets of its own leaves the sentence whole.
-    const inSentence = urls.filter((u) => !(/\(\s*$/.test(line.slice(0, u.start)) && /^\s*\)/.test(line.slice(u.end))));
+    const inSentence = linksIn(line).filter((u) => !(/\(\s*$/.test(line.slice(0, u.start)) && /^\s*\)/.test(line.slice(u.end))));
     const [only] = inSentence;
     return !!only && (inSentence.length > 1 || !!line.slice(only.end).trim() || !FINISHED.test(line.slice(0, only.start)));
   });

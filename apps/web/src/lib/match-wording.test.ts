@@ -18,9 +18,9 @@ describe('leaving links out', () => {
     expect(withoutLinks('Read https://pinehill.com/a today, then fire the kiln.')).toBe('Read today, then fire the kiln.');
   });
   it('knows any real web address, not only the common endings', () => {
-    expect(withoutLinks('Kiln day\nSee pinehill.art')).toBe('Kiln day');
+    expect(withoutLinks('Kiln day\nSee: pinehill.art')).toBe('Kiln day');
     expect(withoutLinks('Kiln day\nWant in? pinehill.studio/join')).toBe('Kiln day');
-    for (const url of ['café.fr', 'pinehill.xn--p1ai', 'пример.рф/a', 'Pinehill.ART']) expect(withoutLinks(`Kiln day\nSee ${url}`)).toBe('Kiln day');
+    for (const url of ['café.fr', 'pinehill.xn--p1ai', 'пример.рф/a', 'Pinehill.ART']) expect(withoutLinks(`Kiln day\nSee: ${url}`)).toBe('Kiln day');
     for (const s of ['Sunday sweat szn..who else', 'Version 2.10 is out', 'Mail me: ana@pinehill.art', 'Runs on node.js']) expect(withoutLinks(s)).toBe(s);
   });
   it('changes nothing without a link, and keeps a licensed track’s credit whole', () => {
@@ -69,7 +69,7 @@ describe('a link that is part of a sentence', () => {
       'Smackfantasy.com gives every team a luck number', 'Come see yours @ Smackfantasy.com', 'or just use smackfantasy.com',
       'I built OwnYourEmail.io to get my inbox back', 'Sign up at zipsmailboxclub.com (link in bio)!', 'Sign up at zipsmailboxclub.com #penpalforkids',
       'Just open sourced Ownyourpost.io, and more, including zipsmailboxclub.com, smackfantasy.com, and ownyourunderwriting.com.',
-      'Avoid pinehill.com', 'See pinehill.com', 'Sending Zip as gift? Sign up as a gift: https://zipsmailboxclub.com/join?',
+      'Avoid pinehill.com', 'pinehill.com beats hillpine.com', 'pinehill.com or hillpine.com?', 'See pinehill.com', 'Sending Zip as gift? Sign up as a gift: https://zipsmailboxclub.com/join?',
     ]) expect(brokenLines(line), line).toEqual([line]);
     for (const line of [
       'Want in? pinehill.com', 'Sign up: pinehill.com', 'pinehill.com', '👉 pinehill.com', 'No link here', 'Mail me: ana@pinehill.art',
@@ -82,6 +82,11 @@ describe('a link that is part of a sentence', () => {
   const LINE = 'Pinehill.com gives every mug a number';
   const FIXED = { [LINE]: 'Pine Hill gives every mug a number' };
   const GOOD = 'Kiln day\nPine Hill gives every mug a number\nSee you Friday';
+  it('is offered even when it is the whole post', () => {
+    expect(wordingOf('x', 'Avoid pinehill.com', 'Its own')).toEqual({ state: 'own', match: 'Avoid' });
+    expect(matchedText('x', 'Avoid pinehill.com', { 'Avoid pinehill.com': 'Avoid Pine Hill' })).toBe('Avoid Pine Hill');
+    expect(matchedText('x', 'Avoid pinehill.com', { 'Avoid pinehill.com': '' })).toBeNull();
+  });
   it('uses the reworded line, or drops it when nothing is left to say', () => {
     expect(withoutLinks(POST, FIXED)).toBe(GOOD);
     expect(withoutLinks(POST, { [LINE]: '' })).toBe('Kiln day\nSee you Friday');
