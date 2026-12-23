@@ -10,7 +10,8 @@ import { withCredit } from '@/lib/music';
 import { countFor, findUrls, fits, measureLength, type LengthUnit } from '@sentstamp/connectors/thread';
 import { handlesFor, resolveTags, taggedNames, tagKey, type TaggedPerson } from '@sentstamp/connectors/tags';
 import { AUTO, editPart, resolveSplit, ruleOf, savedSplit, setNumbered, splitRule, type SplitState } from '@/lib/auto-split';
-import { followMain, leavesLinksOut, wordingOf } from '@/lib/match-wording';
+import { brokenLines, cutShort, followMain, leavesLinksOut, wordingOf, type Reworded } from '@/lib/match-wording';
+import { rewordWithoutLinks } from '../reword-action';
 import { startingAccounts } from '@/lib/starting-accounts';
 import { RepliesPanel, type ComposerReplies } from './replies-panel';
 import { FollowUpPanel } from './follow-up-panel';
@@ -118,6 +119,12 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   const [caption, setCaption] = useState(initial?.caption ?? '');
   const [picked, setPicked] = useState<Set<string>>(() => new Set(startingAccounts(accounts, initial?.picked)));
   const [overrides, setOverrides] = useState<Record<string, string>>(initial?.overrides ?? {});
+  // Lines reworded for X because their link was part of the sentence, and what to tell the person about it.
+  const [reworded, setReworded] = useState<Reworded>({});
+  const [rewording, setRewording] = useState(false);
+  const [rewordNote, setRewordNote] = useState<string | null>(null);
+  /** The main words whose cut-short version on X the person has been shown; saving again keeps it. */
+  const shownCut = useRef<string | null>(null);
   const [pins, setPins] = useState<Record<string, PinFields>>(initial?.pins ?? {});
   const [trial, setTrial] = useState<string>(initial?.trialReel ?? '');
   const pinFor = (id: string): PinFields => pins[id] ?? { boardId: '', title: '', link: '' };
@@ -188,9 +195,10 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   useEffect(() => { if (tab !== 'all' && !picked.has(tab)) setTab('all'); }, [picked, tab]);
 
   function setText(value: string) {
+    setRewordNote(null);
     if (!activeAccount) {
       // An account that matches the main words with the link left out (X) keeps matching while they change.
-      setOverrides((o) => Object.fromEntries(Object.entries(o).map(([id, own]) => [id, followMain(accounts.find((a) => a.id === id)?.platform ?? '', own, caption, value)])));
+      setOverrides((o) => Object.fromEntries(Object.entries(o).map(([id, own]) => [id, followMain(accounts.find((a) => a.id === id)?.platform ?? '', own, caption, value, reworded)])));
       return setCaption(value);
     }
     setOverrides((o) => ({ ...o, [activeAccount.id]: value }));
@@ -200,12 +208,26 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   // How each account's words compare with the main ones, and "Match the others", which puts them back.
   const compare = (a: ComposerAccount) => {
     const st = splits[a.id];
-    return wordingOf(a.platform, caption, overrides[a.id], st?.mode === 'manual' ? st.parts : null, splitRule(a, textFor(a.id), handlesBy.get(a.platform)));
+    return wordingOf(a.platform, caption, overrides[a.id], st?.mode === 'manual' ? st.parts : null, splitRule(a, textFor(a.id), handlesBy.get(a.platform)), reworded);
   };
   const different = chosen.filter((a) => compare(a).state === 'own');
   const matchable = different.filter((a) => compare(a).match !== null);
-  function matchOthers(list: ComposerAccount[]) {
-    const next = new Map(list.map((a) => [a.id, compare(a).match]));
+  /** Rewords the sentences that break without their link. Null when that didn't work. */
+  async function reword(): Promise<Reworded | null> {
+    if (!brokenLines(caption, reworded).length) return reworded;
+    setRewording(true);
+    const got = await rewordWithoutLinks(workspaceId, caption).catch(() => null);
+    setRewording(false);
+    if (got) setReworded((r) => ({ ...r, ...got }));
+    return got && { ...reworded, ...got };
+  }
+  async function matchOthers(list: ComposerAccount[]) {
+    const linkless = list.find((a) => leavesLinksOut(a.platform));
+    const broke = !!linkless && brokenLines(caption, reworded).length > 0;
+    const lines = linkless ? await reword() : reworded;
+    if (!lines) setRewordNote(`The link is part of a sentence, and rewording it didn’t work just now. Write ${platformLabel(linkless!.platform)}’s words yourself, or try again.`);
+    const matched = lines ? list : list.filter((a) => !leavesLinksOut(a.platform));
+    const next = new Map(matched.map((a) => [a.id, wordingOf(a.platform, caption, overrides[a.id], null, null, lines ?? reworded).match]));
     setOverrides((o) => {
       const n = { ...o };
       for (const [id, text] of next) {
@@ -215,7 +237,29 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
       }
       return n;
     });
-    setSplits((s) => ({ ...s, ...Object.fromEntries(list.map((a) => [a.id, AUTO])) }));
+    setSplits((s) => ({ ...s, ...Object.fromEntries(matched.map((a) => [a.id, AUTO])) }));
+    if (lines && broke) showReworded(linkless!);
+  }
+  function showReworded(a: ComposerAccount) {
+    setTab(a.id);
+    setRewordNote(`The link was part of a sentence, so ${platformLabel(a.platform)}’s words were reworded. Read them here and change what you like.`);
+  }
+  /** Stops a save that would send a sentence with a hole where its link was: rewords it and shows it first. */
+  function checkCuts(e: React.FormEvent) {
+    const cut = chosen.filter((a) => overrides[a.id] !== undefined && splits[a.id]?.mode !== 'manual' && cutShort(a.platform, caption, overrides[a.id]!, reworded));
+    if (!cut.length || shownCut.current === caption) return;
+    e.preventDefault();
+    void reword().then((lines) => {
+      if (lines) {
+        setOverrides((o) => ({ ...o, ...Object.fromEntries(cut.map((a) => [a.id, wordingOf(a.platform, caption, null, null, null, lines).match ?? o[a.id]!])) }));
+        showReworded(cut[0]!);
+      } else {
+        shownCut.current = caption;
+        setTab(cut[0]!.id);
+        setRewordNote(`Not saved yet: the link was part of a sentence, and rewording it didn’t work just now. Fix ${platformLabel(cut[0]!.platform)}’s words here, or save again to keep them as they are.`);
+      }
+      requestAnimationFrame(() => textBox.current?.focus());
+    });
   }
   const setSplit = (id: string, change: (st: SplitState) => SplitState) => setSplits((s) => ({ ...s, [id]: change(s[id] ?? AUTO) }));
   /** Opens this account's own wording, ready to cut. With one account that is the main box. */
@@ -329,11 +373,11 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
   }
 
   const set = (v: { date: string; time: string }) => { setDate(v.date); setTime(v.time); };
-  const scheduleLabel = pending ? 'Saving…' : needsApproval ? 'Send for approval' : edit?.hasTime ? 'Save changes' : 'Schedule';
+  const scheduleLabel = pending ? 'Saving…' : rewording ? 'Rewording…' : needsApproval ? 'Send for approval' : edit?.hasTime ? 'Save changes' : 'Schedule';
   const autoCount = chosen.filter((a) => a.auto).length;
 
   return (
-    <form action={action} className="grid-2">
+    <form action={action} onSubmit={checkCuts} className="grid-2">
       <div className="stack" style={{ gap: 16 }}>
         <div ref={errorBox} tabIndex={-1} role="alert" style={{ outline: 'none' }}>
           {state.errors.length > 0 && (
@@ -387,15 +431,16 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
                 <div key={a.id} className="row" style={{ gap: 8 }}>
                   <Pf platform={a.platform} />
                   <span>{platformLabel(a.platform)} <span className="muted">{handleText(a.platform, a.handle)}</span> says something different.</span>
-                  {matchable.includes(a) && <button type="button" className="secondary sm" onClick={() => matchOthers([a])}>Match the others</button>}
+                  {matchable.includes(a) && <button type="button" className="secondary sm" onClick={() => matchOthers([a])} disabled={rewording}>{rewording ? 'Working…' : 'Match the others'}</button>}
                 </div>
               ))}
-              {matchable.length > 1 && <div className="row"><button type="button" className="ghost sm" onClick={() => matchOthers(matchable)}>Match all {matchable.length}</button></div>}
+              {matchable.length > 1 && <div className="row"><button type="button" className="ghost sm" onClick={() => matchOthers(matchable)} disabled={rewording}>Match all {matchable.length}</button></div>}
             </div>
           )}
           {chosen.length > 1 && activeAccount && compare(activeAccount).state === 'no_link' && (
             <p className="muted small">Same words as the others, with the link left out: {platformLabel(activeAccount.platform)} charges more for a post with a link.</p>
           )}
+          {rewordNote && <p className="notice" role="status">{rewordNote}</p>}
           <textarea
             ref={textBox} id="caption" rows={7} value={editing} onChange={(e) => setText(e.target.value)} aria-describedby="caption-count"
             placeholder={activeAccount ? `Wording just for ${platformLabel(activeAccount.platform)}` : 'Write the post'}
@@ -668,8 +713,8 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
             {!needsApproval && edit?.waiting ? ' This post is waiting for approval. Saving keeps it waiting; approve it from its page when it is ready.' : ''}
           </p>
           <div className="row">
-            <button type="submit" name="intent" value="schedule" disabled={pending || uploading}>{scheduleLabel}</button>
-            <button type="submit" name="intent" value="draft" className="secondary" disabled={pending || uploading}>
+            <button type="submit" name="intent" value="schedule" disabled={pending || uploading || rewording}>{scheduleLabel}</button>
+            <button type="submit" name="intent" value="draft" className="secondary" disabled={pending || uploading || rewording}>
               {edit?.hasTime ? 'Move to drafts' : 'Save as a draft'}
             </button>
           </div>

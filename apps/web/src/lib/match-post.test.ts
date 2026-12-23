@@ -68,6 +68,17 @@ describe('match the others, saved for real', () => {
     expect(of(after, 'threads').overrides?.caption).toBeUndefined();
   });
 
+  it('saves X’s reworded sentence, and nothing when it would have a hole in it', async () => {
+    const line = 'Pinehill.com gives every mug a number';
+    const id = await make([{ accountId: acc.x, postType: 'text', caption: 'Its own' }, { accountId: acc.threads, postType: 'text' }], {}, [], undefined, `Kiln day\n${line}`);
+    const p = await load(id);
+    const ids = new Set([of(p, 'x').id]);
+    expect(planMatch(p, ids, [], [])).toEqual({ ok: false, why: 'broken' });
+    const plan = planMatch(p, ids, [], [], { [line]: 'Pine Hill gives every mug a number' });
+    expect(plan).toMatchObject({ ok: true, matched: 1 });
+    expect(plan.ok && plan.targets.find((t) => t.accountId === acc.x)?.caption).toBe('Kiln day\nPine Hill gives every mug a number');
+  });
+
   it('splits words too long for the account into a thread, and keeps another account’s own thread', async () => {
     const long = Array.from({ length: 14 }, (_, i) => `Kiln note number ${i + 1} from the back room.`).join(' ');
     const id = await make([{ accountId: acc.bluesky, postType: 'text', caption: 'Short one' }, { accountId: acc.threads, postType: 'text' }],

@@ -12,6 +12,7 @@ import { liveConnectors } from '@/lib/publisher';
 import { adminClient } from '@/lib/supabase/admin';
 import { loadPeople } from '@/lib/people';
 import { planMatch, type MatchPost } from '@/lib/match-post';
+import { readReworded } from '@/lib/reword-lines';
 import { EDITABLE, isInApp } from '@/lib/status';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -160,11 +161,11 @@ const MATCH_ERRORS: [RegExp, string][] = [
   [/time_in_past/, 'time_passed'], [/child_consent_needed/, 'match_child'], [/has_blanks/, 'match_blank'],
   [/post_changed/, 'changed'], [/post_in_flight/, 'in_flight'],
 ];
-const MATCH_REFUSALS = { nothing: 'match_already', no_fit: 'match_no_fit', blank: 'match_blank' } as const;
+const MATCH_REFUSALS = { nothing: 'match_already', no_fit: 'match_no_fit', blank: 'match_blank', broken: 'match_broken' } as const;
 
 /**
  * "Match the others": the listed accounts drop their own wording and say the post's main words (X without the
- * link). Saved like any edit, so approvals work as they do there. `version` is the post the page showed; an edit
+ * link; a sentence the link was part of comes reworded, as the person just read it). Saved like any edit, so approvals work as they do there. `version` is the post the page showed; an edit
  * made since is never overwritten.
  */
 export async function matchOthers(workspaceId: string, postId: string, version: number, targetIds: string[], form?: FormData) {
@@ -188,7 +189,7 @@ export async function matchOthers(workspaceId: string, postId: string, version: 
   const plan = planMatch(post, new Set(targetIds), media.map((m) => ({
     assetId: m.id, specKey: 'original', url: '', mime: m.mime, width: m.width ?? 0, height: m.height ?? 0, bytes: m.bytes ?? 0,
     ...(m.duration_ms != null ? { durationMs: m.duration_ms } : {}),
-  })), people);
+  })), people, readReworded(post.base_caption, form?.get('reworded')));
   if (!plan.ok) return done(workspaceId, postId, MATCH_REFUSALS[plan.why], form);
   const { error } = await db.rpc('revise_post_at_version', {
     p_actor: userId, p_workspace_id: workspaceId, p_post_id: postId, p_version: version, p_caption: post.base_caption, p_scheduled_at: post.scheduled_at,

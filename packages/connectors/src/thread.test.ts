@@ -56,6 +56,13 @@ describe('splitThread', () => {
     expect(parts.every((p) => fits(p, x))).toBe(true);
   });
 
+  it('ends a part at an ellipsis or a CJK full stop, never after a € sign', () => {
+    const at = (text: string, max: number) => splitThread(text, { max, unit: 'graphemes' });
+    expect(at('Our weekly bakery box is now on sale and it only costs €20 for the first month of the year', 60)[0]).toBe('Our weekly bakery box is now on sale and it only costs €20');
+    expect(at('We thought the kiln was done… Then the lid cracked in half', 40)[0]).toBe('We thought the kiln was done…');
+    expect(at('今日は窯の日です。明日はお休みします。また来週', 12)).toEqual(['今日は窯の日です。', '明日はお休みします。', 'また来週']);
+  });
+
   it('counts emoji and CJK the platform way', () => {
     const cjk = '語'.repeat(300); // X weighs each 2, so 140 fit in one part
     const parts = splitThread(cjk, x);

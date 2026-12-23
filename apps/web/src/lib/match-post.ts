@@ -5,7 +5,7 @@ import { handlesFor, resolveParts, resolveTags, type TaggedPerson } from '@sents
 import { hasBlank } from '@sentstamp/slideshow';
 import { resolveSplit, splitRule } from './auto-split';
 import { composerAccount } from './composer-accounts';
-import { wordingOf } from './match-wording';
+import { brokenLines, leavesLinksOut, wordingOf, type Reworded } from './match-wording';
 
 export interface MatchAccount {
   id: string; platform: string; handle: string; publish_mode?: string | null; caption_max?: number | null; caption_max_detected?: number | null;
@@ -19,19 +19,19 @@ export interface MatchPost { base_caption: string; scheduled_at: string | null; 
 const own = (t: MatchTarget) => (typeof t.overrides?.caption === 'string' && t.overrides.caption ? t.overrides.caption : null);
 
 /** How one account on a saved post compares with the main words. */
-export function targetWording(t: Pick<MatchTarget, 'overrides' | 'social_accounts'>, main: string, people: TaggedPerson[]) {
+export function targetWording(t: Pick<MatchTarget, 'overrides' | 'social_accounts'>, main: string, people: TaggedPerson[], reworded?: Reworded) {
   const a = t.social_accounts;
   if (!a) return { state: 'same' as const, match: null };
   const words = own(t as MatchTarget) ?? main;
-  return wordingOf(a.platform, main, own(t as MatchTarget), threadParts(t.overrides), splitRule(composerAccount(a), words, handlesFor(people, a.platform)));
+  return wordingOf(a.platform, main, own(t as MatchTarget), threadParts(t.overrides), splitRule(composerAccount(a), words, handlesFor(people, a.platform)), reworded);
 }
 
 export type MatchPlan =
   | { ok: true; targets: Record<string, unknown>[]; parts: Record<string, string[]>; matched: number }
-  | { ok: false; why: 'nothing' | 'no_fit' | 'blank' };
+  | { ok: false; why: 'nothing' | 'no_fit' | 'blank' | 'broken' };
 
 /** The full list revise_post_with_threads takes: the asked accounts with the main words, every other one as it is. */
-export function planMatch(post: MatchPost, targetIds: Set<string>, media: Rendition[], people: TaggedPerson[]): MatchPlan {
+export function planMatch(post: MatchPost, targetIds: Set<string>, media: Rendition[], people: TaggedPerson[], reworded?: Reworded): MatchPlan {
   const targets: Record<string, unknown>[] = [];
   const parts: Record<string, string[]> = {};
   let matched = 0;
@@ -42,8 +42,9 @@ export function planMatch(post: MatchPost, targetIds: Set<string>, media: Rendit
     const had = threadParts(o);
     let caption = own(t);
     let thread = had;
-    const w = targetIds.has(t.id) ? targetWording(t, post.base_caption, people) : null;
+    const w = targetIds.has(t.id) ? targetWording(t, post.base_caption, people, reworded) : null;
     if (w?.state === 'own' && w.match !== null) {
+      if (leavesLinksOut(a.platform) && brokenLines(post.base_caption, reworded).length) return { ok: false, why: 'broken' };
       if (post.scheduled_at && hasBlank(w.match)) return { ok: false, why: 'blank' };
       const handles = handlesFor(people, a.platform);
       const c = composerAccount(a);

@@ -108,6 +108,16 @@ describe('posts', () => {
     expect(got.status).toBe(200);
   });
 
+  it('saves a post whose X words have a link, and says so', async () => {
+    const res = await post(WRITE, { caption: 'Boxes are up at pinehill.com', accounts: [{ id: x }] });
+    expect(res.status).toBe(201);
+    const body = await res.json() as { post: { id: string }; warnings: string[] };
+    expect(body.post.id).toBeTruthy();
+    expect(body.warnings).toEqual([expect.stringMatching(/^x .*pinehill\.com/)]);
+    const own = await post(WRITE, { caption: 'Boxes are up at pinehill.com', accounts: [{ id: x, caption: 'Boxes are up' }] });
+    expect(await own.json()).not.toHaveProperty('warnings');
+  });
+
   it('makes a draft when there is no time', async () => {
     const res = await post(WRITE, { caption: 'Someday', scheduledAt: null, accounts: [{ id: x }] });
     expect(((await res.json()) as { post: { status: string } }).post.status).toBe('draft');

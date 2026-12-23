@@ -20,7 +20,8 @@ import { CANCELLABLE, EDITABLE, formatInZone, historyLine, isInApp, targetLabel 
 import { userClient } from '@/lib/supabase/server';
 import { loadPeople } from '@/lib/people';
 import { targetWording } from '@/lib/match-post';
-import { keepsCreditLinks } from '@/lib/match-wording';
+import { brokenLines, keepsCreditLinks, leavesLinksOut } from '@/lib/match-wording';
+import { MatchReworded } from './match-reworded';
 import { approvePost, cancelPost, cancelTarget, clearScheduledInApp, setInAppTime, setInAppWords, deletePost, markPosted, markRemoved, matchOthers, postAutomaticallyAgain, removeFromPlatform, restorePost, retryTarget, saveResults, sendBackPost, setRepeat, stopRepeat } from './actions';
 import { CopyButton } from './copy-button';
 import { PostItYourself } from './post-it-yourself';
@@ -44,6 +45,7 @@ const NOTICES: Record<string, { kind: 'ok' | 'bad'; text: string }> = {
   matched_youtube: { kind: 'ok', text: 'Done. It says the same as the others now. YouTube asks you to approve each upload yourself, so this post waits for that below.' },
   match_already: { kind: 'ok', text: 'Nothing to change: it already says the same as the others.' },
   match_no_fit: { kind: 'bad', text: 'The main words don’t fit one of those accounts, so nothing changed. Press Edit to write a version that does.' },
+  match_broken: { kind: 'bad', text: 'The link is part of a sentence, so X needs different words there. Nothing changed. Press “Match the others” again, or Edit to write them.' },
   match_blank: { kind: 'bad', text: 'The main words still have a “[Fill in: …]” blank, so nothing changed. Write it first (Edit).' },
   match_child: { kind: 'bad', text: 'This post needs the box about children in the photos or video ticked first. Press Edit, match the accounts there, tick it and save.' },
   draft: { kind: 'ok', text: 'Saved as a draft. It has no time, so nothing will go out until you schedule it.' },
@@ -211,6 +213,9 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
   const wording = new Map(live.map((t) => [t.id, targetWording(t, post.base_caption, people)]));
   const differ = live.filter((t) => wording.get(t.id)!.state === 'own');
   const matchable = editable && live.length > 1 ? differ.filter((t) => wording.get(t.id)!.match !== null) : [];
+  // X's link is part of a sentence: its words are reworded and shown before they are saved.
+  const breaks = brokenLines(post.base_caption).length > 0;
+  const rewords = (t: (typeof live)[number]) => breaks && leavesLinksOut(t.social_accounts?.platform ?? '');
   // Any edit takes back an approved YouTube upload (migration 0050), so say so before, not after.
   const reapprove = live.some((t) => t.social_accounts?.platform === 'youtube' && t.social_accounts.publish_mode === 'auto' && (t.status === 'scheduled' || t.status === 'approved' || t.status === 'at_risk'))
     ? ' YouTube then waits for your approval again.' : '';
@@ -340,8 +345,10 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
             {matchable.length > 1 && (
               <form action={matchOthers.bind(null, workspaceId, postId, post.content_version, matchable.map((t) => t.id))} className="row">
                 <span>{new Intl.ListFormat('en').format(matchable.map((t) => platformLabel(t.social_accounts?.platform ?? 'x')))} say something different.</span>
-                <ConfirmSubmit small label={`Match all ${matchable.length}`} confirmLabel="Yes, match them" keepLabel="Keep them different"
-                  question={`Replace their own wording with the words above?${matchable.some((t) => t.social_accounts?.platform === 'x') ? ' X leaves links out, except in a music credit.' : ''}${reapprove}`} />
+                {matchable.some(rewords)
+                  ? <MatchReworded workspaceId={workspaceId} main={post.base_caption} label={`Match all ${matchable.length}`} note={` The others say the words above.${reapprove}`} />
+                  : <ConfirmSubmit small label={`Match all ${matchable.length}`} confirmLabel="Yes, match them" keepLabel="Keep them different"
+                      question={`Replace their own wording with the words above?${matchable.some((t) => t.social_accounts?.platform === 'x') ? ' X leaves links out, except in a music credit.' : ''}${reapprove}`} />}
               </form>
             )}
             {feed && (
@@ -567,10 +574,10 @@ export default async function PostPage({ params, searchParams }: PageProps<'/w/[
                 )}
                 {match !== null && (
                   <form action={matchOthers.bind(null, workspaceId, postId, post.content_version, [t.id])}>
-                    <ConfirmSubmit small label="Match the others" confirmLabel="Yes, match" keepLabel="Keep its own wording"
+                    {rewords(t) ? <MatchReworded workspaceId={workspaceId} main={post.base_caption} label="Match the others" note={reapprove} /> : <ConfirmSubmit small label="Match the others" confirmLabel="Yes, match" keepLabel="Keep its own wording"
                       question={match === post.base_caption
                         ? `Replace its own wording with the same words as the main post?${reapprove}`
-                        : `Replace its own wording with the main post, link left out? It will say: “${say(platform, match)}”${keepsCreditLinks(platform, match) ? ' The music credit keeps its links, because its license asks for them.' : ''}${reapprove}`} />
+                        : `Replace its own wording with the main post, link left out? It will say: “${say(platform, match)}”${keepsCreditLinks(platform, match) ? ' The music credit keeps its links, because its license asks for them.' : ''}${reapprove}`} />}
                   </form>
                 )}
                 {t.status === 'published' && t.removed_at && (

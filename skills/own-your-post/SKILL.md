@@ -23,7 +23,7 @@ One connection or key reaches one business. To work on another business, or to g
    - `by_hand`: the owner gets a reminder and posts it themselves, then marks it done.
    - `needsReconnect: true`: tell the person to reconnect that account in Own Your Post before you plan posts for it.
 2. Call `list_posts` for the coming weeks so you do not repeat a post that is already planned. If the answer says `truncated: true`, ask for a shorter window before deciding a post is not there.
-3. Write the caption. Use only facts the person gave you or that you can check. Give an account its own caption in `accounts[].caption` when a platform needs different wording (a shorter Bluesky post, hashtags only where they fit).
+3. Write the caption. Use only facts the person gave you or that you can check. Give an account its own caption in `accounts[].caption` when a platform needs different wording (a shorter Bluesky post, hashtags only where they fit). On X, leave web addresses out, including a bare name like example.com: X charges far more for a post with a link. Give the X account its own caption, reworded so it still reads well. Only a long article may end with a link. If the answer has `warnings`, tell the person, or cancel the post and save it again without the link.
 4. Call `create_post` with no `scheduledAt`. That saves a draft.
 5. Tell the person the draft is saved, give them the post id, and say they open it in Own Your Post, check it and give it a time.
 

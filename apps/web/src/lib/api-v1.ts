@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getCapabilities, handlesFor, resolveTags, validateTarget, type Platform, type PlatformCapabilities, type PostType, type Rendition, type TaggedPerson } from '@sentstamp/connectors';
 import { imageInfo } from './image-size';
+import { leavesLinksOut, linksOf } from './match-wording';
 import { videoPostType } from './video-post-type';
 
 // code is Postgres's or PostgREST's own error code; empty or missing when no answer came back.
@@ -356,7 +357,12 @@ export async function createPost(request: Request, deps: ApiDeps): Promise<Respo
   if (created instanceof Response) return created;
   if (typeof created.data !== 'string') return refusal(undefined);
   const post = await call(deps, 'api_get_post', { p_key_id: biz.keyId, p_post_id: created.data });
-  return post instanceof Response ? apiJson({ post: { id: created.data } }, 201) : apiJson({ post: post.data }, 201);
+  // Said, not refused: a link can belong at the end of a long article on X.
+  const warnings = accounts.flatMap((a) => {
+    const links = leavesLinksOut(a.platform) ? linksOf(captionFor(a.id)) : [];
+    return links.length ? [`${a.platform} ${a.handle ?? a.id}: its words have a link (${links.join(', ')}). X charges $0.20 to post a link through Own Your Post instead of $0.015. The post is saved as it is. Unless this is a long article with the link at the very end, cancel it and save it again with this account's own caption, worded without the link.`] : [];
+  });
+  return apiJson({ post: post instanceof Response ? { id: created.data } : post.data, ...(warnings.length ? { warnings } : {}) }, 201);
 }
 
 export async function cancelPost(request: Request, deps: ApiDeps, postId: string): Promise<Response> {

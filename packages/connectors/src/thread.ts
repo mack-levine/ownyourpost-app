@@ -51,7 +51,7 @@ export const fits = (text: string, rule: CaptionRule) =>
 
 const PARAGRAPH = /\n[^\S\n]*\n\s*/g;
 // After . ! ? or an ellipsis and a space; or straight after a CJK full stop, which needs no space.
-const SENTENCE = /(?<=[.!?â€¦])\s+|(?<=[ã€‚ï¼ï¼Ÿ])/gu;
+const SENTENCE = /(?<=[.!?…])\s+|(?<=[。！？])/gu;
 const SPACE = /\s+/g;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 

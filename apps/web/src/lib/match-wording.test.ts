@@ -1,7 +1,7 @@
 import { captionRule } from '@sentstamp/connectors/thread';
 import { describe, expect, it } from 'vitest';
 import { resolveSplit } from './auto-split';
-import { followMain, matchedText, withoutLinks, wordingOf } from './match-wording';
+import { brokenLines, cutShort, followMain, linksOf, matchedText, withoutLinks, wordingOf } from './match-wording';
 
 const MAIN = 'Tuesday kiln notes\nTwo glazes, one shelf\nWant in? pinehill.com/join?src=bluesky';
 
@@ -60,5 +60,49 @@ describe('matching the others', () => {
     expect(followMain('x', 'Kiln day', 'Kiln day', 'Kiln day https://pinehill.com')).toBe('Kiln day');
     // Never emptied, which would send the main words, link and all.
     expect(followMain('x', x, MAIN, 'https://pinehill.com')).toBe(x);
+  });
+});
+
+describe('a link that is part of a sentence', () => {
+  it('is told apart from one that can just go', () => {
+    for (const line of [
+      'Smackfantasy.com gives every team a luck number', 'Come see yours @ Smackfantasy.com', 'or just use smackfantasy.com',
+      'I built OwnYourEmail.io to get my inbox back', 'Sign up at zipsmailboxclub.com (link in bio)!', 'Sign up at zipsmailboxclub.com #penpalforkids',
+      'Just open sourced Ownyourpost.io, and more, including zipsmailboxclub.com, smackfantasy.com, and ownyourunderwriting.com.',
+      'Sending Zip as gift? Sign up as a gift: https://zipsmailboxclub.com/join?',
+    ]) expect(brokenLines(line), line).toEqual([line]);
+    for (const line of [
+      'Want in? pinehill.com', 'Sign up: pinehill.com', 'pinehill.com', 'See pinehill.com', 'No link here', 'Mail me: ana@pinehill.art',
+      'Introducing Own Your Post (ownyourpost.io)', 'Own Your Post (ownyourpost.io) is live', 'Free if you host it yourself. pinehill.app',
+      'Its open source so u can run ur own: github.com/pine/hill',
+      'Music: "Rain" by ana (https://freesound.org/s/1/), edited, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/',
+    ]) expect(brokenLines(line), line).toEqual([]);
+  });
+  const POST = 'Kiln day\nPinehill.com gives every mug a number\nSee you Friday';
+  const LINE = 'Pinehill.com gives every mug a number';
+  const FIXED = { [LINE]: 'Pine Hill gives every mug a number' };
+  const GOOD = 'Kiln day\nPine Hill gives every mug a number\nSee you Friday';
+  it('uses the reworded line, or drops it when nothing is left to say', () => {
+    expect(withoutLinks(POST, FIXED)).toBe(GOOD);
+    expect(withoutLinks(POST, { [LINE]: '' })).toBe('Kiln day\nSee you Friday');
+    expect(brokenLines(POST, FIXED)).toEqual([]);
+  });
+  it('offers the match again for words with a hole in them, not for reworded ones', () => {
+    const cut = withoutLinks(POST);
+    expect(cutShort('x', POST, cut)).toBe(true);
+    expect(cutShort('threads', POST, cut)).toBe(false);
+    expect(wordingOf('x', POST, cut).state).toBe('own');
+    expect(wordingOf('x', POST, GOOD, null, null, FIXED).state).toBe('no_link');
+    // Read back from a saved post, which doesn't keep the rewording.
+    expect(wordingOf('x', POST, GOOD).state).toBe('no_link');
+    expect(wordingOf('x', POST, 'Kiln day\nSee you Friday').state).toBe('no_link');
+    for (const own of ['Kiln day\nWe open at noon\nSee you Friday', 'Its own words', GOOD.replace('Friday', 'Monday'), POST]) expect(wordingOf('x', POST, own).state, own).not.toBe('no_link');
+  });
+  it('keeps the reworded line while the rest of the post is typed', () => {
+    expect(followMain('x', GOOD, POST, `${POST}!`, FIXED)).toBe(`${GOOD}!`);
+  });
+  it('lists the links it sees', () => {
+    expect(linksOf(POST)).toEqual(['Pinehill.com']);
+    expect(linksOf(GOOD)).toEqual([]);
   });
 });
