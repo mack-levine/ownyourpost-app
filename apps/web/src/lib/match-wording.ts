@@ -68,28 +68,6 @@ export function brokenLines(text: string, reworded: Reworded = {}): string[] {
   });
 }
 
-const wordsIn = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-/** True when `own` is the main words with only the broken lines reworded. A saved post doesn't keep which words were
- *  a rewording, so this goes by the text: every other line the same, and most of the words of the reworded ones. */
-function isReworded(main: string, own: string): boolean {
-  const broken = brokenLines(main);
-  if (!broken.length) return false;
-  const kept = norm(withoutLinks(main, Object.fromEntries(broken.map((l) => [l, ''])))).split('\n').filter((l) => l.trim());
-  const rest = norm(own).split('\n').filter((l) => l.trim());
-  for (const line of kept) {
-    const at = rest.indexOf(line);
-    if (at < 0) return false;
-    rest.splice(at, 1);
-  }
-  if (!rest.length) return kept.length > 0;
-  if (rest.some((l) => linksIn(l).length)) return false;
-  const from = wordsIn(broken.join(' '));
-  const to = wordsIn(rest.join(' '));
-  const left = [...from];
-  const shared = to.filter((w) => { const at = left.indexOf(w); if (at >= 0) left.splice(at, 1); return at >= 0; }).length;
-  return rest.length <= broken.length && shared >= 0.6 * Math.max(from.length, to.length);
-}
-
 /** The matched words still hold a link: a music credit's, the only ones withoutLinks keeps. */
 export const keepsCreditLinks = (platform: string, match: string) => NO_LINKS.has(platform) && match.split('\n').some((line) => linksIn(line).length > 0);
 
@@ -115,13 +93,16 @@ export function wordingOf(platform: string, main: string, own: string | null | u
   const edited = !!parts && savedSplit(parts, words, rule, true).mode === 'manual';
   if (!edited && norm(words) === norm(main)) return { state: 'same', match };
   if (!edited && match !== null && norm(words) === norm(match)) return { state: NO_LINKS.has(platform) && brokenLines(main, reworded).length ? 'own' : 'no_link', match };
-  if (!edited && NO_LINKS.has(platform) && !cutShort(platform, main, words) && isReworded(main, words)) return { state: 'no_link', match };
   return { state: 'own', match };
 }
 
-/** True when an account's words are the main ones with a link cut out of the middle of a sentence. */
-export const cutShort = (platform: string, main: string, own: string, reworded?: Reworded) =>
-  NO_LINKS.has(platform) && brokenLines(main, reworded).length > 0 && norm(own) === norm(withoutLinks(main, reworded));
+/** True when an account's words are the main ones with a link cut out of the middle of a sentence, and nobody has agreed to
+ *  a rewording that reads just like that. */
+export function cutShort(platform: string, main: string, own: string, reworded?: Reworded): boolean {
+  if (!NO_LINKS.has(platform)) return false;
+  if (norm(own) === norm(withoutLinks(main, reworded))) return brokenLines(main, reworded).length > 0;
+  return norm(own) === norm(withoutLinks(main)) && brokenLines(main).length > 0;
+}
 
 /** While the main words are being typed: an account that matches them without the links keeps matching. */
 export function followMain(platform: string, own: string, before: string, after: string, reworded?: Reworded): string {
