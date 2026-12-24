@@ -8,7 +8,7 @@ import { can } from '@/lib/permissions';
 import { formatInZone } from '@/lib/status';
 import { userClient } from '@/lib/supabase/server';
 import { removePhotos, saveDescription } from './actions';
-import { MediaView, isVideo } from '@/app/ui/media-view';
+import { MediaView, fileName, isVideo } from '@/app/ui/media-view';
 import { Proposals, type Proposal } from './proposals';
 import { Uploader } from './uploader';
 
@@ -30,6 +30,8 @@ const NOTICES: Record<string, (n: string) => { kind: 'ok' | 'bad'; text: string 
 };
 
 const LIMIT = 1000;
+/** How many the Library shows at first, and adds with each "Show more". */
+const BATCH = 24;
 const megabytes = (bytes: number) => (bytes < 100_000 ? '0.1' : (bytes / 1_000_000).toFixed(1));
 
 export default async function MediaPage({ params, searchParams }: PageProps<'/w/[workspaceId]/media'>) {
@@ -44,8 +46,14 @@ export default async function MediaPage({ params, searchParams }: PageProps<'/w/
     .order('created_at', { ascending: false })
     .limit(LIMIT);
   const all = (assets ?? []).filter((a) => a.mime.startsWith('image/') || a.mime.startsWith('video/'));
-  const [urls, { data: proposed }, { data: holds }] = await Promise.all([
-    signedMediaUrls(all.map((a) => a.r2_key)),
+  const show = sp.show === 'unused' || sp.show === 'undescribed' ? sp.show : 'all';
+  const unused = all.filter((a) => (a.post_media as unknown[]).length === 0);
+  const undescribed = all.filter((a) => !a.alt_text);
+  const matching = show === 'unused' ? unused : show === 'undescribed' ? undescribed : all;
+  const asked = Number(sp.count);
+  const count = Number.isInteger(asked) && asked > BATCH ? Math.min(asked, LIMIT) : BATCH;
+  const list = matching.slice(0, count);
+  const [{ data: proposed }, { data: holds }] = await Promise.all([
     // Row security limits both reads to this business's members.
     supabase.from('media_proposals')
       .select('asset_id, posts(id, scheduled_at, base_caption, deleted_at, post_targets(status, scheduled_in_app, social_accounts(platform)))')
@@ -55,8 +63,11 @@ export default async function MediaPage({ params, searchParams }: PageProps<'/w/
   type ProposedRow = { asset_id: string; posts: { id: string; scheduled_at: string | null; base_caption: string; deleted_at: string | null;
     post_targets: { status: string; scheduled_in_app: string | null; social_accounts: { platform: string } | null }[] } | null };
   const byAsset = new Map(all.map((a) => [a.id, a]));
+  const proposedRows = (proposed ?? []) as unknown as ProposedRow[];
+  // Only what this page shows gets a link, not the whole library.
+  const urls = await signedMediaUrls([...list, ...proposedRows.flatMap((r) => byAsset.get(r.asset_id) ?? [])].map((a) => a.r2_key));
   const proposals: Proposal[] = [];
-  for (const r of (proposed ?? []) as unknown as ProposedRow[]) {
+  for (const r of proposedRows) {
     const a = byAsset.get(r.asset_id);
     if (!a || !r.posts || r.posts.deleted_at) continue;
     let item = proposals.find((x) => x.assetId === r.asset_id);
@@ -68,10 +79,6 @@ export default async function MediaPage({ params, searchParams }: PageProps<'/w/
   const editor = can(role, 'media.upload');
   const writer = can(role, 'post.draft');
   const used = all.reduce((sum, a) => sum + (a.bytes ?? 0), 0);
-  const show = sp.show === 'unused' || sp.show === 'undescribed' ? sp.show : 'all';
-  const unused = all.filter((a) => (a.post_media as unknown[]).length === 0);
-  const undescribed = all.filter((a) => !a.alt_text);
-  const list = show === 'unused' ? unused : show === 'undescribed' ? undescribed : all;
   const noticeKey = typeof sp.notice === 'string' ? sp.notice : '';
   const n = NOTICES[noticeKey]?.(typeof sp.n === 'string' ? sp.n : '0');
   const base = `/w/${workspaceId}`;
@@ -133,9 +140,11 @@ export default async function MediaPage({ params, searchParams }: PageProps<'/w/
                       {formatInZone(a.created_at, workspace.timezone, { month: 'short', day: 'numeric' })}
                       {a.width && a.height ? ` · ${a.width}×${a.height}` : ''} · {megabytes(a.bytes ?? 0)} MB
                     </span>
+                    {isVideo(a.mime) && <span className="muted file-name">{fileName(a.r2_key)}</span>}
                     {editor ? (
                       <form action={saveDescription.bind(null, workspaceId, a.id)} className="stack" style={{ gap: 6 }}>
                         <input type="hidden" name="show" value={show} />
+                        <input type="hidden" name="count" value={count} />
                         <textarea name="alt" rows={2} maxLength={1000} defaultValue={a.alt_text ?? ''} placeholder="Describe it for people who can’t see it" aria-label={`Description of photo ${i + 1}`} />
                         <div className="row">
                           <button type="submit" className="secondary sm">Save description</button>
@@ -148,9 +157,18 @@ export default async function MediaPage({ params, searchParams }: PageProps<'/w/
               );
             })}
           </ul>
+          {matching.length > list.length && (
+            <div className="row">
+              <Link className="button secondary" scroll={false} href={`${base}/media?${show === 'all' ? '' : `show=${show}&`}count=${count + BATCH}`}>
+                Show {Math.min(BATCH, matching.length - list.length)} more
+              </Link>
+              <span className="muted">Showing {list.length} of {matching.length}</span>
+            </div>
+          )}
           {editor && (
             <form id="bulk-photos" action={removePhotos.bind(null, workspaceId)} className="row">
               <input type="hidden" name="show" value={show} />
+              <input type="hidden" name="count" value={count} />
               <ConfirmSubmit danger label="Delete the ticked photos" confirmLabel="Yes, delete them for good" keepLabel="Keep" question="Delete the ticked photos? This can’t be undone." />
               <span className="muted">Only photos that aren’t on a post can be ticked. A photo on a post stays, because that post’s page still shows it.</span>
             </form>

@@ -406,6 +406,11 @@ a.tile:hover { border-color: var(--field); color: var(--ink); box-shadow: var(--
 .week .cal-pill { flex-wrap: wrap; }
 .week .cal-thumb { order: -1; width: 100%; height: auto; aspect-ratio: 4 / 5; margin: 0 0 4px; border-radius: 6px; }
 .week .cal-thumb .badge { font-size: 11px; padding: 2px 5px; }
+.video-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 100%; background: #0e0e11; color: #fff; overflow: hidden; }
+.video-tile .name { max-width: 100%; padding: 0 6px; font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.cal-thumb .video-tile svg { max-width: 70%; max-height: 70%; }
+.shot .video-tile, .lib-pick .video-tile { aspect-ratio: 1; height: auto; }
+.file-name { overflow-wrap: anywhere; }
 .row-thumb { flex: none; width: 40px; height: 40px; border-radius: 6px; overflow: hidden; background: var(--sunk); display: inline-block; }
 .row-thumb img, .row-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 .previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; align-items: start; }

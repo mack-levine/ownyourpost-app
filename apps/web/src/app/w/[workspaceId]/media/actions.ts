@@ -13,6 +13,8 @@ function back(workspaceId: string, form: FormData | undefined, notice: string, n
   const q = new URLSearchParams({ notice });
   if (FILTERS.has(show)) q.set('show', show);
   if (n !== undefined) q.set('n', String(n));
+  const count = Number(form?.get('count'));
+  if (Number.isSafeInteger(count) && count > 0) q.set('count', String(count));
   redirect(`/w/${workspaceId}/media?${q}`);
 }
 

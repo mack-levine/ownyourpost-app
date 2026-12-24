@@ -33,7 +33,7 @@ export interface ComposerAccount {
 }
 /** Platforms where a link can be moved into a reply. */
 const LINK_REPLY = new Set(['x', 'bluesky', 'threads']);
-export interface LibraryPhoto { id: string; url: string; alt: string | null; video?: boolean }
+export interface LibraryPhoto { id: string; url: string; alt: string | null; video?: boolean; name?: string }
 
 interface Photo {
   key: string; preview: string; alt: string; assetId?: string; error?: string; video?: boolean;
@@ -799,7 +799,7 @@ export function Composer({ workspaceId, business, color, accounts, library, labe
                     type="button" disabled={used} aria-pressed={choosing.has(l.id)} title={l.alt ?? undefined}
                     onClick={() => setChoosing((s) => { const n = new Set(s); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; })}
                   >
-                    <MediaView src={l.url} video={l.video} alt={l.alt ?? `${l.video ? 'Video' : 'Photo'} without a description`} />
+                    <MediaView src={l.url} video={l.video} name={l.name} alt={l.alt ?? ((l.video && l.name) || `${l.video ? 'Video' : 'Photo'} without a description`)} />
                   </button>
                 </li>
               );

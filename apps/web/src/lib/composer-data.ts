@@ -1,5 +1,6 @@
 import 'server-only';
 import { listPinterestBoards, threadParts } from '@sentstamp/connectors';
+import { fileName } from '@/app/ui/media-view';
 import type { ComposerAccount, LibraryPhoto, PinBoards } from '@/app/w/[workspaceId]/posts/new/composer';
 import { COMPOSER_ACCOUNT_COLUMNS, composerAccount } from '@/lib/composer-accounts';
 import { signedMediaUrls } from '@/lib/media-server';
@@ -33,7 +34,7 @@ interface MediaRow { id: string; r2_key: string; alt_text: string | null; mime: 
 export async function asLibraryPhotos(rows: MediaRow[]): Promise<LibraryPhoto[]> {
   const shown = rows.filter((m) => m.mime.startsWith('image/') || m.mime.startsWith('video/'));
   const urls = await signedMediaUrls(shown.map((m) => m.r2_key));
-  return shown.flatMap((m) => (urls.get(m.r2_key) ? [{ id: m.id, url: urls.get(m.r2_key)!, alt: m.alt_text, video: m.mime.startsWith('video/') }] : []));
+  return shown.flatMap((m) => (urls.get(m.r2_key) ? [{ id: m.id, url: urls.get(m.r2_key)!, alt: m.alt_text, video: m.mime.startsWith('video/'), name: fileName(m.r2_key) }] : []));
 }
 
 /** What the composer needs about a business: its accounts, its recent photos, its labels and its rules. */

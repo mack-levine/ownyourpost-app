@@ -105,7 +105,6 @@ export function CalendarGrid({ workspaceId, view, cells, canEdit, weekQuery, all
                     {p.thumb && (
                       <span className="cal-thumb">
                         <MediaView src={p.thumb.url} video={p.thumb.video} alt="" />
-                        {p.thumb.video && <span className="badge" aria-hidden="true">▶</span>}
                         {p.thumb.more > 0 && <span className="badge more" aria-hidden="true">+{p.thumb.more}</span>}
                       </span>
                     )}

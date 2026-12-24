@@ -1,6 +1,7 @@
 import 'server-only';
 import { signedMediaUrls } from './media-server';
 
+/** `url` is empty for a video: previews show a play mark and need no link. */
 export interface Thumb { url: string; video: boolean; more: number }
 interface WithMedia { id: string; post_media?: { position: number; media_assets?: { r2_key: string; mime: string } | null }[] | null }
 
@@ -8,7 +9,7 @@ interface WithMedia { id: string; post_media?: { position: number; media_assets?
 export const POST_MEDIA_SELECT = 'post_media(position, media_assets(r2_key, mime))';
 
 /**
- * The first photo or video of each post, as a short-lived link, for the small previews on calendars and
+ * The first photo (as a link) or video (no link) of each post, for the small previews on calendars and
  * lists. Call only with posts read through the signed-in person's own client, so row security has
  * already allowed them. One storage call for the lot.
  */
@@ -21,10 +22,10 @@ export async function firstMedia(posts: WithMedia[]): Promise<Map<string, Thumb>
   }
   const out = new Map<string, Thumb>();
   if (!first.size) return out;
-  const urls = await signedMediaUrls([...new Set([...first.values()].map((f) => f.key))]);
+  const urls = await signedMediaUrls([...new Set([...first.values()].filter((f) => !f.video).map((f) => f.key))]);
   for (const [id, f] of first) {
-    const url = urls.get(f.key);
-    if (url) out.set(id, { url, video: f.video, more: f.count - 1 });
+    const url = f.video ? '' : urls.get(f.key);
+    if (url !== undefined) out.set(id, { url, video: f.video, more: f.count - 1 });
   }
   return out;
 }

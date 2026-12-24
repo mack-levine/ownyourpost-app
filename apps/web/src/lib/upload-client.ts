@@ -129,7 +129,8 @@ export async function uploadMedia(workspaceId: string, f: ReadyFile, onProgress?
   const plan = await postJson<Plan>(base, { filename: f.name, mime: f.type, bytes: f.blob.size });
   let parts: { partNumber: number; etag: string }[] | undefined;
   if (plan.method === 'single') {
-    await putWithRetry(plan.url, f.blob, { 'content-type': f.type });
+    // Without cache-control, storage marks the file "no-cache" and the browser asks about it on every view.
+    await putWithRetry(plan.url, f.blob, { 'content-type': f.type, 'cache-control': 'max-age=3600' });
   } else {
     parts = [];
     const numbers = Array.from({ length: plan.partCount }, (_, i) => i + 1);
