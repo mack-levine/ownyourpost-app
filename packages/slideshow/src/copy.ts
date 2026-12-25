@@ -1,4 +1,4 @@
-import { findBanned, scrubText } from './banned.ts';
+import { BANNED_PHRASES, findBanned, scrubText } from './banned.ts';
 import { blank, hasBlank } from './blanks.ts';
 import type { Aspect, BrandBrief, FormatSlide, SlideshowDraft, SlideshowFormat, SlideDraft, TextProvider } from './types.ts';
 
@@ -179,8 +179,7 @@ export function writerPrompt(brand: BrandBrief, format: SlideshowFormat, angle: 
     system: [
       'You write photo-slideshow copy for one brand. Simple words. Actual details from the brief. No slogans.',
       'Never invent prices, dates, street addresses, statistics, or quotes. If a fact is missing, write around it.',
-      'Do not use these phrases, even altered: ' + brand.extraBanned.concat([]).join(', '),
-      'The banned list is also supplied in the user message. Obey it.',
+      'Do not use these phrases, even altered: ' + [...new Set([...BANNED_PHRASES, ...brand.extraBanned])].join('; '),
       child,
       'Return only JSON: {"hook":"","caption":"","hashtags":[""],"slides":[{"role":"","text":""}]}',
       'slides must have exactly the number of roles given, in that order.',
@@ -200,7 +199,6 @@ export function writerPrompt(brand: BrandBrief, format: SlideshowFormat, angle: 
       `Niche: ${brand.niche || format.niche}`,
       `Format: ${format.name} (${format.kind}). ${format.summary}`,
       angle.trim() ? `Angle from the owner: ${angle.trim()}` : '',
-      'Banned phrases: ' + [...new Set(brand.extraBanned)].join('; '),
       'Slide roles:',
       roles,
     ].filter(Boolean).join('\n'),
@@ -227,16 +225,28 @@ function asSlides(v: unknown, roles: FormatSlide[]): { role: string; text: strin
   return out;
 }
 
-export function parseModelSlideshow(raw: string, brand: BrandBrief, format: SlideshowFormat): SlideshowDraft | null {
+function readReply(raw: string): ModelJson | null {
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
   if (start < 0 || end <= start) return null;
-  let json: ModelJson;
   try {
-    json = JSON.parse(raw.slice(start, end + 1)) as ModelJson;
+    return JSON.parse(raw.slice(start, end + 1)) as ModelJson;
   } catch {
     return null;
   }
+}
+
+/** Banned phrases in the hook, caption and slides of a model reply, before any line is blanked. One entry per flagged line. */
+function bannedInReply(raw: string, brand: BrandBrief, format: SlideshowFormat): string[][] {
+  const json = readReply(raw);
+  if (!json) return [];
+  const lines = [json.hook, json.caption, ...(asSlides(json.slides, format.slides) ?? []).map((s) => s.text)];
+  return lines.map((l) => (typeof l === 'string' ? findBanned(l, brand.extraBanned) : [])).filter((found) => found.length);
+}
+
+export function parseModelSlideshow(raw: string, brand: BrandBrief, format: SlideshowFormat): SlideshowDraft | null {
+  const json = readReply(raw);
+  if (!json) return null;
   const parsed = asSlides(json.slides, format.slides);
   if (!parsed) return null;
   const slides: SlideDraft[] = parsed.map((s, i) => {
@@ -285,14 +295,22 @@ export async function writeSlideshow(
       local.notes = ['The model reply was not usable. These slides were written from the format instead.', ...local.notes];
       return local;
     }
-    for (const s of parsed.slides) {
-      if (findBanned(s.text, brief.extraBanned).length) {
-        const local = writeLocal(brief, format);
-        local.notes = ['The model used a banned phrase. These slides were written from the format instead.', ...local.notes];
-        return local;
-      }
-    }
-    return parsed;
+    const banned = bannedInReply(raw, brief, format);
+    if (!banned.length) return parsed;
+    // One chance to reword. If it fails, the first reply stands with its flagged lines left blank.
+    const again = await text.complete({
+      system: prompt.system,
+      user: [
+        prompt.user,
+        `Your last reply: ${raw}`,
+        `It used these phrases: ${[...new Set(banned.flat())].join('; ')}. Reword only the lines that use them. Keep the facts in them, and keep every other line exactly as it is. Return the whole JSON again.`,
+      ].join('\n'),
+    }).catch(() => '');
+    const reworded = parseModelSlideshow(again, brief, format);
+    const blanks = (d: SlideshowDraft) => [d.caption, ...d.slides.map((s) => s.text)].filter(hasBlank).length;
+    const better = reworded && bannedInReply(again, brief, format).length < banned.length
+      && blanks(reworded) <= blanks(parsed);
+    return better ? reworded : parsed;
   } catch (e) {
     const local = writeLocal(brief, format);
     const why = e instanceof Error && e.message ? ` (${e.message.slice(0, 240)})` : '';
