@@ -1,6 +1,14 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+const root = dirname(fileURLToPath(import.meta.url));
+
 export default defineConfig({
+  resolve: {
+    // Next.js app code imports `@/…`; tests that load those modules need the same alias.
+    alias: { '@': resolve(root, 'apps/web/src') },
+  },
   test: {
     include: ['packages/*/src/**/*.test.ts', 'apps/*/src/**/*.test.ts'],
     testTimeout: 30_000,
